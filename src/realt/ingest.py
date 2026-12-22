@@ -15,8 +15,9 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any
 
+from realt import geo
 from realt.db import tx
-from realt.model import ORIGIN_RANK, Gone, Observation, Segment
+from realt.model import ORIGIN_RANK, Fact, Gone, Observation, Segment
 
 # Изменения этих полей попадают в историю. Фото, заголовок и координаты — нет: в них много шума.
 TRACKED = (
@@ -55,6 +56,7 @@ class Ingest:
         self, obs: Observation, at: str, *, segment: Segment | None = None, detail: bool = False
     ) -> int:
         """Записать наблюдение живого объявления. Возвращает id."""
+        _check_place(obs)
         with tx(self.db):
             row = self.db.execute(
                 "SELECT * FROM listing WHERE source=? AND key=?", (obs.source, obs.key)
@@ -222,6 +224,16 @@ class Ingest:
                 None if new is None else json.dumps(new, ensure_ascii=False),
             ),
         )
+
+
+def _check_place(obs: Observation) -> None:
+    """Агентства путают округ в каталоге. Если точка карточки явно в другом месте, верим точке."""
+    lat, lng = obs.get("lat"), obs.get("lng")
+    if lat is None or lng is None:
+        return
+    district = geo.true_district(obs.get("district"), lat, lng)
+    if district and district != obs.get("district"):
+        obs.facts["district"] = [Fact(value=district, raw=f"точка {lat:.4f}, {lng:.4f}", origin="structured")]
 
 
 def _later(at: str, *, hours: int) -> str:

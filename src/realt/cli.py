@@ -165,7 +165,12 @@ def _digest(args: argparse.Namespace, settings: Settings, db: sqlite3.Connection
         }
         analysis = analyse(db, moment.astimezone(UTC))
         path = Path(config("digest").get("criteria", "~/.config/realt/criteria.toml")).expanduser()
-        return analysis, pick_top(analysis, shown, load_criteria(path), since)
+        # Только с открытой карточкой: по одной строке каталога не видно, готово ли жильё.
+        opened = {
+            r[0] for r in db.execute("SELECT DISTINCT object_id FROM listing WHERE detail_at IS NOT NULL")
+        }
+        picks = pick_top(analysis, shown, load_criteria(path), since, limit=40)
+        return analysis, [p for p in picks if p.object_id in opened][:3]
 
     if args.preview:
         analysis, picks = make(datetime.now(digest.CYPRUS), args.days)
