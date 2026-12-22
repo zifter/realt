@@ -8,6 +8,7 @@ from typing import Any
 import httpx
 import pytest
 
+from realt.http import FetchError
 from realt.sources import telegram
 
 GROUP = telegram.GROUPS["tg_cyprus_prop"]
@@ -78,6 +79,33 @@ def test_pacing_is_respected(monkeypatch: pytest.MonkeyPatch) -> None:
         )
 
     pauses: list[float] = []
-    rows = telegram.call("list_messages", {"chat_id": GROUP.chat}, httpx.MockTransport(handle), pauses.append)
-    assert rows == [{"id": 1}]
+    reply = telegram.call(
+        "list_messages", {"chat_id": GROUP.chat}, httpx.MockTransport(handle), pauses.append
+    )
+    assert reply == {"results": [{"id": 1}]}
     assert 10.0 in pauses
+
+
+def test_feed_after_cursor_is_read_to_the_end(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Форма ответа get_messages_after: messages и has_more, у сообщений с одним фото нет текста."""
+    asked: list[int] = []
+
+    def answer(tool: str, args: dict[str, Any]) -> dict[str, Any]:
+        assert tool == "get_messages_after"
+        asked.append(args["after_id"])
+        rows = [{"id": args["after_id"] + n, "media": "photo"} for n in (1, 2)]
+        return {"chat_type": "supergroup", "has_more": len(asked) < 3, "messages": rows}
+
+    monkeypatch.setattr(telegram, "call", answer)
+    rows = telegram.fetch(GROUP, 10)
+    assert asked == [10, 12, 14]
+    assert [r["id"] for r in rows] == [11, 12, 13, 14, 15, 16]
+    assert all(telegram.parse_message(GROUP, r) is None for r in rows)
+
+
+def test_unknown_answer_is_error_not_silence(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(telegram, "call", lambda *_: {"items": []})
+    with pytest.raises(FetchError):
+        telegram.fetch(GROUP, 10)
+    monkeypatch.setattr(telegram, "call", lambda *_: {})  # «сообщений нет»
+    assert telegram.fetch(GROUP, 10) == []

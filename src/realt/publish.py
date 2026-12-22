@@ -46,12 +46,13 @@ def publish(settings: Settings, app: Path = APP) -> str:
         timeout=1200,
         env=env,
     )
+    live = None
     for _ in range(12):  # новая версия расходится по сети не мгновенно
         live = fetch("manifest.json")
         if live and live.get("generated_at") == expected["generated_at"]:
             return f"на сайте данные от {live['data_at']}"
         time.sleep(10)
-    raise StepFailed("после публикации сайт отдаёт прежние данные")
+    raise StepFailed("после публикации сайт " + ("отдаёт прежние данные" if live else "не открывается"))
 
 
 def fetch(name: str) -> dict[str, Any] | None:

@@ -81,7 +81,7 @@ def test_crash_while_sending_is_not_resent(db: sqlite3.Connection) -> None:
 
 def test_stale_card_is_dropped(db: sqlite3.Connection) -> None:
     enqueue(db, "k", "day", datetime.now(UTC) - timedelta(minutes=1), TEXT)
-    assert flush(db, bot(ok), lambda _: None) == {}
+    assert flush(db, bot(ok), lambda _: None) == {"expired": 1}
     assert rows(db)[0][0] == "expired"
 
 
@@ -100,3 +100,10 @@ def test_errors_do_not_reveal_token(db: sqlite3.Connection) -> None:
 def test_only_sending_methods(method: str) -> None:
     with pytest.raises(PermissionError):
         bot(ok).send({"method": method, "text": "x"})
+
+
+def test_card_interrupted_while_sending_is_not_shown_again(db: sqlite3.Connection) -> None:
+    enqueue(db, "k", "day", LATER, TEXT)
+    db.execute("UPDATE outbox SET status='sending'")
+    assert flush(db, bot(ok), lambda _: None) == {"unknown": 1}
+    assert db.execute("SELECT object_id FROM digest_shown").fetchone()[0] == 5

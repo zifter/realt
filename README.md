@@ -49,7 +49,7 @@ criteria = "~/.config/realt/criteria.toml"    # личные критерии о
 
 ```sh
 deploy/install.sh                 # поставить текущий коммит и включить расписание
-deploy/install.sh --rollback      # вернуть предыдущую версию
+deploy/install.sh --rollback      # вернуть предыдущую версию (база остаётся; копия до обновления — в before-update/)
 
 R=~/.local/share/realt/current/.venv/bin/realt
 $R health                         # что не обновилось; код выхода 1 при проблеме

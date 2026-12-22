@@ -17,11 +17,18 @@ class StepFailed(Exception):
     """Понятная причина сбоя шага: попадает в журнал и в проверку здоровья."""
 
 
+class Skipped(Exception):
+    """Шаг не выполнялся: не время или уже сделано. Не успех и не сбой."""
+
+
 def step(db: sqlite3.Connection, name: str, action: Callable[[], str]) -> bool:
     with tx(db):
         ident = db.execute("INSERT INTO job(name, started_at) VALUES (?,?)", (name, now())).lastrowid
     try:
         status, detail = "ok", action()
+    except Skipped as reason:
+        status, detail = "skipped", str(reason)
+        log.info("%s: %s", name, detail)
     except Exception as error:  # журнал важнее: следующие шаги должны выполниться
         status, detail = (
             "failed",
@@ -35,7 +42,7 @@ def step(db: sqlite3.Connection, name: str, action: Callable[[], str]) -> bool:
             "UPDATE job SET finished_at=?, status=?, detail=? WHERE id=?",
             (now(), status, detail[:500], ident),
         )
-    return status == "ok"
+    return status != "failed"
 
 
 def command(

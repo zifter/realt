@@ -12,6 +12,7 @@ from urllib.parse import urlsplit
 
 from realt.db import now, tx
 from realt.ingest import Ingest
+from realt.jobs import StepFailed
 from realt.model import Gone, Observation
 from realt.sources import text
 
@@ -61,6 +62,8 @@ def import_history(db: sqlite3.Connection, path: Path) -> dict[str, int]:
     """Повторный запуск ничего не дублирует: после первого импорта в базе есть завершённый прогон."""
     if db.execute("SELECT 1 FROM run WHERE kind='import' AND status='ok'").fetchone():
         return {"skipped": 1}
+    if db.execute("SELECT 1 FROM listing").fetchone():
+        raise StepFailed("историю переносят только в пустую базу: иначе старые цены заменят сегодняшние")
     old = sqlite3.connect(f"file:{path}?mode=ro&immutable=1", uri=True)
     old.row_factory = sqlite3.Row
     skipped = observations = 0

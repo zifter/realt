@@ -128,6 +128,8 @@ class Estatebud(Source):
         tree = text.soup(html)
         if re.search(r"Property ID does not exist", html):
             return Gone(reason="not_exists")
+        for node in tree.css(f"{self.card_css}, [class*=similar], [class*=related]"):
+            node.decompose()  # «продано» у похожих объектов к этому объявлению не относится
         badges = _badges(tree)
         pin = _pin(tree, html)
         for node in tree.css(text.NOISE):

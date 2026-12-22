@@ -9,11 +9,11 @@ import subprocess
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from realt.db import now
+from realt.db import connect, now
 from realt.settings import Settings, config
 
 # Шаг -> через сколько часов без успеха это проблема.
-JOB_LIMITS = {"collect": 26, "publish": 26, "backup": 36}
+JOB_LIMITS = {"collect": 26, "publish": 26, "backup": 36, "digest": 50}
 SOURCE_HOURS = 50
 
 
@@ -24,17 +24,20 @@ def report(db: sqlite3.Connection, settings: Settings) -> dict[str, Any]:
     def stale(stamp: str | None, hours: float) -> bool:
         return not stamp or moment - datetime.fromisoformat(stamp) > timedelta(hours=hours)
 
+    # У только что установленного монитора шаги ещё не успели выполниться — это не поломка.
+    born = db.execute("SELECT MIN(started_at) FROM job").fetchone()[0]
     jobs = {}
     for name, hours in JOB_LIMITS.items():
         last = db.execute(
-            "SELECT status, detail FROM job WHERE name=? AND status<>'running' ORDER BY id DESC LIMIT 1",
+            """SELECT status, detail FROM job WHERE name=? AND status NOT IN ('running','skipped')
+               ORDER BY id DESC LIMIT 1""",
             (name,),
         ).fetchone()
         good = db.execute(
             "SELECT MAX(finished_at) FROM job WHERE name=? AND status='ok'", (name,)
         ).fetchone()[0]
         jobs[name] = {"last_ok": good, "status": last["status"] if last else None}
-        if stale(good, hours):
+        if stale(good or born, hours):
             reason = f": {last['detail']}" if last and last["status"] == "failed" else ""
             problems.append(f"{name}: нет успеха больше {hours} ч{reason}")
 
@@ -59,8 +62,20 @@ def report(db: sqlite3.Connection, settings: Settings) -> dict[str, Any]:
     return {"at": now(), "ok": not problems, "problems": problems, "jobs": jobs, "sources": sources}
 
 
-def check(db: sqlite3.Connection, settings: Settings) -> dict[str, Any]:
-    result = report(db, settings)
+def check(settings: Settings) -> dict[str, Any]:
+    """База открывается только на чтение: проверка работает и тогда, когда база повреждена."""
+    try:
+        db = connect(settings.db, readonly=True)
+        try:
+            if (state := db.execute("PRAGMA quick_check(1)").fetchone()[0]) != "ok":
+                raise sqlite3.DatabaseError(state)
+            result = report(db, settings)
+        finally:
+            db.close()
+    except sqlite3.Error as error:
+        problem = f"база не читается: {error}"[:200]
+        result = {"at": now(), "ok": False, "problems": [problem], "jobs": {}, "sources": {}}
+    settings.home.mkdir(parents=True, exist_ok=True, mode=0o700)
     settings.health.write_text(json.dumps(result, ensure_ascii=False, indent=1) + "\n", "utf-8")
     if result["problems"] and config("health").get("notify", True):
         text = "; ".join(result["problems"])[:200].replace("\\", " ").replace('"', "'")

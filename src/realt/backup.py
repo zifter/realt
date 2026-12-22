@@ -95,6 +95,11 @@ def expired(names: list[str], keep: int) -> list[str]:
     return ours[:-keep] if len(ours) > keep else []
 
 
+def abandoned(name: str) -> bool:
+    """Хвост нашей же прерванной отправки."""
+    return name.endswith(".part") and NAME.fullmatch(name.removesuffix(".part")) is not None
+
+
 def create(settings: Settings) -> str:
     target = Target.load()
     settings.backups.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -125,13 +130,12 @@ def upload(target: Target, path: Path) -> None:
     part = f"{target.directory}/{path.name}.part"
     command(["scp", "-q", *target.options(), str(path), f"{target.host}:{part}"], timeout=900)
     digest = hashlib.sha256(path.read_bytes()).hexdigest()
-    done = f"{target.directory}/{path.name}"
-    remote = target.ssh(
-        f"chmod 600 {shlex.quote(part)} && mv {shlex.quote(part)} {shlex.quote(done)} && sha256sum {shlex.quote(done)}"
-    )
-    if remote.split()[:1] != [digest]:
+    if target.ssh(f"chmod 600 {shlex.quote(part)} && sha256sum {shlex.quote(part)}").split()[:1] != [digest]:
+        target.ssh(f"rm -- {shlex.quote(part)}")
         raise StepFailed("контрольная сумма копии на сервере не совпала")
-    old = expired(target.ssh(f"ls -1 {folder}").split(), target.keep_remote)
+    target.ssh(f"mv {shlex.quote(part)} {shlex.quote(f'{target.directory}/{path.name}')}")
+    names = target.ssh(f"ls -1 {folder}").split()
+    old = expired(names, target.keep_remote) + [n for n in names if abandoned(n)]
     if old:
         target.ssh("rm -- " + " ".join(shlex.quote(f"{target.directory}/{n}") for n in old))
 

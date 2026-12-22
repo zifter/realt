@@ -63,6 +63,11 @@ def test_changed_page_is_error_not_removal() -> None:
         )
 
 
+def test_empty_catalog_is_error() -> None:
+    with pytest.raises(FetchError):
+        offer.parse_list("<html><div class='list-cls-box'></div></html>", SEGMENT)
+
+
 def agency(status: str = "Resale", extra: str = "") -> str:
     rows = {
         "Type": "Apartment",
@@ -106,6 +111,16 @@ def test_explicit_end_of_sale(html: str, reason: str) -> None:
     assert Purple().parse_detail(html, "7", "https://purpleinternational.eu/property/7") == Gone(
         reason=reason
     )
+
+
+def test_sold_neighbour_does_not_end_the_sale() -> None:
+    similar = '<div class="similar-properties"><span class="badge">Sold</span></div>'
+    listing = (
+        '<div class="estatebud-listing"><div class="estatebud-column"><i class="label">Sold</i></div></div>'
+    )
+    for extra in (similar, listing):
+        page = Option().parse_detail(agency(extra=extra), "7", "https://optionestates.com/property-7/")
+        assert isinstance(page, Observation)
 
 
 @pytest.mark.parametrize("place", ["Limassol, Ypsonas", "Ypsonas, Limassol", "Ypsonas"])

@@ -17,16 +17,20 @@ from typing import Any
 from realt.db import connect, now, tx
 from realt.http import Blocked, BudgetExceeded, Client, FetchError, backoff_left, mark_ok, set_backoff
 from realt.ingest import Ingest
+from realt.jobs import StepFailed
 from realt.model import Gone, Observation, Segment
 from realt.sources import telegram
 from realt.sources.base import CORE, Source
 from realt.sources.registry import WEB
 
 log = logging.getLogger("realt.collect")
+# Так выглядит неожиданная вёрстка внутри адаптера. Ошибки базы и сети сюда не входят.
+PARSER_BUGS = (ValueError, TypeError, AttributeError, LookupError)
 
 DETAIL_REFRESH_DAYS = 45
 TELEGRAM_FRESH_DAYS = 45
 MAX_DETAIL_ATTEMPTS = 5
+MANY_GONE = 8  # столько снятых подряд — повод проверить, не сломался ли сам сайт
 
 
 @dataclass(frozen=True)
@@ -45,6 +49,8 @@ def collect(path: Path, only: Iterable[str] | None = None, limits: Limits | None
     limits = limits or Limits()
     started, clock = now(), time.monotonic()
     wanted = set(only or ())
+    if unknown := wanted - {*telegram.GROUPS, *WEB}:
+        raise StepFailed(f"нет такого источника: {', '.join(sorted(unknown))}")
     names = [n for n in (*telegram.GROUPS, *WEB) if not wanted or n in wanted]
     db = connect(path)
     try:
@@ -61,10 +67,8 @@ def collect(path: Path, only: Iterable[str] | None = None, limits: Limits | None
         with ThreadPoolExecutor(max_workers=limits.workers) as pool:
             results = dict(zip(names, pool.map(lambda n: _one(path, run_id, n, limits), names), strict=True))
         usage = resource.getrusage(resource.RUSAGE_SELF)
-        good = sum(r in ("ok", "backoff", "partial") for r in results.values())
-        status = (
-            "ok" if all(r in ("ok", "backoff") for r in results.values()) else "partial" if good else "failed"
-        )
+        got = set(results.values())  # пауза после отказа — не беда, но и не свежие данные
+        status = "failed" if not got & {"ok", "partial"} else "ok" if got <= {"ok", "backoff"} else "partial"
         stats = {
             "sources": results,
             "seconds": round(time.monotonic() - clock, 1),
@@ -103,17 +107,18 @@ def _one(path: Path, run_id: int, name: str, limits: Limits) -> str:
                 crawl = Crawl(db, WEB[name](), ingest, limits)
                 try:
                     crawl.run()
+                except BudgetExceeded as problem:
+                    if not crawl.useful:
+                        raise FetchError(f"{problem}: за прогон ничего не обновлено") from problem
+                    status, error = "partial", str(problem)
                 finally:
                     crawl.client.close()
                     requests, size = crawl.client.requests, crawl.client.bytes
-            if status == "ok":
+            if status != "backoff" and requests:
                 mark_ok(db, name)
         except Blocked as problem:
             until = set_backoff(db, name, problem)
             status, error = "blocked", f"{problem}; пауза до {until.isoformat(timespec='minutes')}"
-        except BudgetExceeded as problem:
-            status, error = "partial", str(problem)
-            mark_ok(db, name)
         except FetchError as problem:
             status, error = "failed", str(problem)
         except Exception as problem:  # один сломанный источник не должен останавливать остальные
@@ -170,22 +175,29 @@ class Crawl:
             max_seconds=limits.seconds,
         )
         self.details_left = source.detail_budget if limits.details is None else limits.details
+        self.started = now()
+        self.useful = False  # хоть один сегмент обойдён целиком или хоть одна карточка прочитана
+        self._trusted = False
 
     def run(self) -> None:
-        started = now()
+        started = self.started = now()
         segments = self.source.segments()
+        due = [s for s in segments if self.limits.force or self._due(s)]
         done: list[Segment] = []
-        for segment in segments:
-            if not self.limits.force and not self._due(segment):
-                continue
+        for segment in due:
             if self._scan(segment):
                 done.append(segment)
+                self.useful = True
+        if due and not done:
+            raise FetchError("; ".join(self.ingest.count.errors)[:300] or "каталог не обойдён")
         for segment in done:
             self._check_vanished("segment=?", (segment.id,), started)
         if {s.id for s in segments if s.price_min == CORE[0]} <= {s.id for s in done}:
             # История прежнего монитора без сегмента: обойдены все сегменты — значит, в каталоге её нет.
             self._check_vanished("segment IS NULL", (), started)
         self._details()
+        if not self.useful and self.ingest.count.detail_errors:
+            raise FetchError("; ".join(self.ingest.count.errors)[:300] or "ни одна карточка не прочитана")
 
     def _due(self, segment: Segment) -> bool:
         row = self.db.execute(
@@ -227,6 +239,10 @@ class Crawl:
         except FetchError as error:
             self.ingest.count.errors.append(f"{segment.id}: {error}")
             return False
+        except PARSER_BUGS as error:
+            log.exception("%s: разбор каталога", segment.id)
+            self.ingest.count.errors.append(f"{segment.id}: разбор: {type(error).__name__}")
+            return False
         complete = total is None or cards >= total * 0.9
         suspicious = complete and self._suspicious(segment, len(seen))
         with tx(self.db):
@@ -262,21 +278,60 @@ class Crawl:
                 AND last_seen<? AND (next_check_at IS NULL OR next_check_at<=?) ORDER BY last_seen""",
             (self.name, *args, started, started),
         ).fetchall()
-        for row in rows:
-            if self.details_left <= 0:
-                return
-            self.details_left -= 1
-            try:
-                answer = self.source.detail(self.client, row["key"], row["url"])
-            except (Blocked, BudgetExceeded):
-                raise
-            except FetchError as error:
-                self.ingest.unconfirmed(row["id"], now(), str(error)[:200])
-                continue
-            if isinstance(answer, Gone):
-                self.ingest.gone(row["id"], answer, now())
-            else:
-                self._keep(row["id"], answer)
+        gone: list[tuple[int, Gone]] = []
+        try:
+            for row in rows:
+                if self.details_left <= 0:
+                    break
+                self.details_left -= 1
+                try:
+                    answer = self._open(row)
+                except (Blocked, BudgetExceeded):
+                    raise
+                except FetchError as error:
+                    self.ingest.unconfirmed(row["id"], now(), str(error)[:200])
+                    continue
+                self.useful = True
+                if isinstance(answer, Gone):
+                    gone.append((row["id"], answer))
+                    if len(gone) >= MANY_GONE and not self._site_is_fine():
+                        gone.clear()
+                        self.ingest.count.errors.append(
+                            "сайт отвечает «снято» на всё подряд: снятие не считаем"
+                        )
+                        return
+                else:
+                    self._keep(row["id"], answer)
+        finally:
+            for ident, answer in gone:
+                self.ingest.gone(ident, answer, now())
+
+    def _open(self, row: sqlite3.Row) -> Observation | Gone:
+        """Карточка. Ошибка в разборе одной карточки не должна останавливать весь источник."""
+        try:
+            return self.source.detail(self.client, row["key"], row["url"])
+        except PARSER_BUGS as error:
+            log.exception("%s %s: разбор карточки", self.name, row["key"])
+            raise FetchError(f"разбор карточки: {type(error).__name__}") from error
+
+    def _site_is_fine(self) -> bool:
+        """Контрольный вопрос: карточка, которую каталог показал только что, должна открываться."""
+        if self._trusted:
+            return True
+        row = self.db.execute(
+            """SELECT id, key, url FROM listing WHERE source=? AND status='active'
+               ORDER BY last_seen DESC, detail_at IS NULL, id LIMIT 1""",
+            (self.name,),
+        ).fetchone()
+        if row is None:
+            return False
+        try:
+            self._trusted = isinstance(self._open(row), Observation)
+        except (Blocked, BudgetExceeded):
+            raise
+        except FetchError:
+            return False
+        return self._trusted
 
     def _keep(self, listing_id: int, obs: Observation) -> None:
         with tx(self.db):
@@ -287,7 +342,7 @@ class Crawl:
         """Карточки: сначала целевые цены и новые объявления, затем освежение давно не открывавшихся."""
         stale = (datetime.now(UTC) - timedelta(days=DETAIL_REFRESH_DAYS)).isoformat(timespec="seconds")
         rows = self.db.execute(
-            """SELECT id, key, url FROM listing WHERE source=? AND status='active' AND detail_attempts<?
+            """SELECT id, key, url, last_seen FROM listing WHERE source=? AND status='active' AND detail_attempts<?
                AND (detail_at IS NULL OR detail_at<?)
                ORDER BY detail_at IS NOT NULL, detail_attempts,
                  NOT (json_extract(current, '$.price_eur') BETWEEN ? AND ?), first_seen DESC, id LIMIT ?""",
@@ -296,7 +351,12 @@ class Crawl:
         failures = 0
         for row in rows:
             try:
-                answer = self.source.detail(self.client, row["key"], row["url"])
+                answer = self._open(row)
+                if isinstance(answer, Gone):
+                    if row["last_seen"] >= self.started:
+                        raise FetchError(f"каталог показывает, а карточка отвечает «{answer.reason}»")
+                    if not self._site_is_fine():
+                        raise FetchError("контрольная карточка тоже не открылась")
             except (Blocked, BudgetExceeded):
                 raise
             except FetchError as error:
@@ -314,6 +374,7 @@ class Crawl:
                     return
                 continue
             failures = 0
+            self.useful = True
             if isinstance(answer, Gone):
                 self.ingest.gone(row["id"], answer, now())
             else:

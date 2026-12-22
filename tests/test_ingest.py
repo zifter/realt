@@ -117,3 +117,35 @@ def test_map_point_corrects_wrong_district(
 ) -> None:
     ingest.observe(seen("detail", district=claimed, lat=lat, lng=lng), T1, detail=True)
     assert json.loads(db.execute("SELECT current FROM listing").fetchone()[0])["district"] == expected
+
+
+def test_value_removed_from_page_is_forgotten(db: sqlite3.Connection, ingest: Ingest) -> None:
+    ingest.observe(seen("detail", vat="extra", year_built=2020), T1, detail=True)
+    ident = ingest.observe(seen("detail", year_built=2020), T2, detail=True)
+    current = json.loads(db.execute("SELECT current FROM listing WHERE id=?", (ident,)).fetchone()[0])
+    assert "vat" not in current and current["year_built"] == 2020
+
+
+def test_unconfirmed_listing_does_not_return(db: sqlite3.Connection, ingest: Ingest) -> None:
+    """Сайт не ответил, потом ответил: семье это не «снова в продаже»."""
+    ident = ingest.observe(seen(), T1)
+    ingest.unconfirmed(ident, T2, "HTTP 503")
+    ingest.observe(seen(), T3)
+    assert [e[0] for e in events(db)] == ["new", "missing"]
+    assert db.execute("SELECT status, missing_scans FROM listing").fetchone()[:] == ("active", 0)
+
+
+def test_unconfirmed_is_asked_less_and_less(db: sqlite3.Connection, ingest: Ingest) -> None:
+    ident = ingest.observe(seen(), T1)
+    waits = []
+    for _ in range(6):
+        ingest.unconfirmed(ident, T1, "HTTP 503")
+        waits.append(db.execute("SELECT next_check_at FROM listing").fetchone()[0])
+    assert waits == sorted(waits) and waits[0] < waits[3]
+    assert waits[-1] == "2026-01-11T07:00:00+00:00"
+
+
+def test_catalog_section_does_not_flip_the_kind(db: sqlite3.Connection, ingest: Ingest) -> None:
+    for at, kind in ((T1, "house"), (T1, "apartment"), (T2, "house")):
+        ingest.observe(seen(kind=kind), at)
+    assert [e[0] for e in events(db)] == ["new"]

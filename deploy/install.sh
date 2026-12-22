@@ -18,6 +18,15 @@ switch_to() {  # переключение одной операцией: зап�
   echo "версия: ${1:t}"
 }
 
+load() {  # после bootout прежняя задача закрывается не мгновенно
+  for pause in 1 2 4 8 0; do
+    launchctl bootstrap "gui/$UID" "$1" 2>/dev/null && return
+    sleep $pause
+  done
+  echo "launchd не принял ${1:t}" >&2
+  return 1
+}
+
 schedule() {
   mkdir -p "$STATE/logs" "$AGENTS"
   for job in $JOBS; do
@@ -27,8 +36,7 @@ schedule() {
     if ! cmp -s "$plist.new" "$plist" || ! launchctl print "gui/$UID/$label" >/dev/null 2>&1; then
       mv -f "$plist.new" "$plist"
       launchctl bootout "gui/$UID/$label" 2>/dev/null || true
-      launchctl bootstrap "gui/$UID" "$plist"
-      echo "включено: $label"
+      load "$plist" && echo "включено: $label"
     else
       rm -f "$plist.new"
     fi
@@ -55,8 +63,16 @@ if [[ ! -e "$release/.ready" ]]; then
   "$release/.venv/bin/realt" --help >/dev/null
   touch "$release/.ready"
 fi
-[[ -L "$APP/current" ]] && readlink "$APP/current" > "$APP/previous"
-switch_to "$release"
+active="$(readlink "$APP/current" 2>/dev/null || true)"
+if [[ "$active" != "$release" ]]; then
+  # Новая версия может изменить схему базы: сначала копия, сделанная прежней версией.
+  if [[ -n "$active" && -f "$STATE/realt.sqlite3" ]]; then
+    mkdir -p "$STATE/before-update"
+    sqlite3 "$STATE/realt.sqlite3" ".backup '$STATE/before-update/realt.sqlite3'"
+  fi
+  [[ -n "$active" ]] && echo "$active" > "$APP/previous"
+  switch_to "$release"
+fi
 schedule
 # Держим три последние версии, кроме действующей и предыдущей.
 for old in $(ls -1dt "$APP"/releases/*(/) | tail -n +4); do
