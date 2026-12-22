@@ -56,6 +56,14 @@ def test_offer_detail_keeps_facts_but_not_private_seller() -> None:
     assert "Частное" not in obs.model_dump_json()
 
 
+def test_offer_price_note_and_plot() -> None:
+    page = """<script type="application/ld+json">%s</script>
+    <p class="ad_price">Price: €430.000 <small>(VAT excluded)</small></p><table class="tmp_list">
+    <tr><td>Plot area (sqm)</td><td>241 m²</td></tr><tr><td>Energy Efficiency</td><td>A+</td></tr></table>"""
+    obs = offer.parse_detail(page % json.dumps(LD), "1", "https://www.offer.com.cy/en/x/21-1/")
+    assert (obs.get("vat"), obs.get("plot_m2"), obs.get("energy")) == ("extra", 241, "A+")
+
+
 def test_changed_page_is_error_not_removal() -> None:
     with pytest.raises(FetchError):
         offer.parse_detail(

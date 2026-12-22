@@ -72,6 +72,8 @@ class Ingest:
         full — места, которые мы сейчас прочитали целиком: чего в них больше нет, то источник убрал.
         """
         _check_place(obs)
+        if obs.get("kind") == "apartment":
+            obs.facts.pop("plot_m2", None)  # у квартиры агентства пишут так общую площадь, а не участок
         if detail:
             full = DETAIL
         elif segment:

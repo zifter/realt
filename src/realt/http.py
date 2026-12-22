@@ -46,7 +46,6 @@ class Page:
     url: str
     status: int
     text: str
-    not_modified: bool = False
     content: bytes = b""
 
 
@@ -81,21 +80,15 @@ class Client:
 
     # -- публичное ---------------------------------------------------------------
 
-    def get(self, url: str, *, headers: dict[str, str] | None = None, conditional: bool = False) -> Page:
+    def get(self, url: str, *, headers: dict[str, str] | None = None) -> Page:
         robots = self.robots(url)
         if not robots.allows(url):
             raise Blocked(f"robots.txt запрещает {urlsplit(url).path}")
-        extra = dict(headers or {})
-        if conditional:
-            extra |= self._validators(url)
-        response = self._with_retries(url, extra)
-        if conditional and response.status_code == 200:
-            self._remember(url, response)
+        response = self._with_retries(url, headers or {})
         return Page(
             url=str(response.url),
             status=response.status_code,
             text=response.text,
-            not_modified=response.status_code == 304,
             content=response.content,
         )
 
@@ -171,21 +164,6 @@ class Client:
             if attempt < 2:
                 self.sleep(5 * 3**attempt)
         raise FetchError(problem)
-
-    def _validators(self, url: str) -> dict[str, str]:
-        row = self.db.execute("SELECT etag, last_modified FROM http_validator WHERE url=?", (url,)).fetchone()
-        if not row:
-            return {}
-        pairs = {"If-None-Match": row["etag"], "If-Modified-Since": row["last_modified"]}
-        return {k: v for k, v in pairs.items() if v}
-
-    def _remember(self, url: str, response: httpx.Response) -> None:
-        etag, modified = response.headers.get("etag"), response.headers.get("last-modified")
-        if etag or modified:
-            with tx(self.db):
-                self.db.execute(
-                    "INSERT OR REPLACE INTO http_validator VALUES (?,?,?,?)", (url, etag, modified, now())
-                )
 
 
 def _retry_after(response: httpx.Response) -> int | None:

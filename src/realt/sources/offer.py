@@ -52,7 +52,7 @@ class Offer(Source):
             page += 1
 
     def detail(self, client: Client, key: str, url: str) -> Observation | Gone:
-        response = client.get(url, conditional=False)
+        response = client.get(url)
         if response.status == 410:
             return Gone(reason="http_410")
         if response.status == 404:
@@ -81,6 +81,8 @@ def parse_list(html: str, segment: Segment) -> ListPage:
         obs.add("kind", segment.kind)
         price = text.clean(card.css_first(".price"))
         obs.add("price_eur", text.euros(price), price)
+        if hit := text.vat(price):
+            obs.add("vat", hit.value, hit.raw)
         for field, css in (("bedrooms", ".beds"), ("year_built", ".year")):
             raw = text.clean(card.css_first(css))
             obs.add(field, text.whole(raw), raw)
@@ -152,8 +154,8 @@ def parse_detail(html: str, key: str, url: str) -> Observation:
         (
             "Pool",
             "Furnished",
-            "Plot Size (m²)",
-            "Plot Area (m²)",
+            "Plot area (sqm)",
+            "Energy Efficiency",
             "Bathroom(s)",
             "Bathrooms",
             "Floor",
@@ -162,8 +164,11 @@ def parse_detail(html: str, key: str, url: str) -> Observation:
     )
     obs.add("pool", _POOL.get(table.get("pool", "").lower()), table.get("pool"), "detail")
     obs.add("furnished", _YES_NO.get(table.get("furnished", "").lower()), table.get("furnished"), "detail")
-    for name in ("plot size (m²)", "plot area (m²)"):
-        obs.add("plot_m2", text.square(table.get(name)), table.get(name), "detail")
+    obs.add("plot_m2", text.square(table.get("plot area (sqm)")), table.get("plot area (sqm)"), "detail")
+    if re.fullmatch(r"[A-G]\+?", energy := table.get("energy efficiency", "")):
+        obs.add("energy", energy, origin="detail")
+    if hit := text.vat(text.clean(tree.css_first(".ad_price"))):  # пометка прямо у цены
+        obs.add("vat", hit.value, hit.raw, "detail")
     for name in ("bathroom(s)", "bathrooms"):
         obs.add("bathrooms", text.whole(table.get(name)), table.get(name), "detail")
     if table.get("condition") and (hit := text.condition(table["condition"], status_field=True)):
