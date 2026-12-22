@@ -1,0 +1,513 @@
+// Сгенерировано из contracts/export.schema.json командой npm run types. Не править руками.
+
+/**
+ * Момент времени в UTC, ISO 8601: 2026-12-22T07:00:00Z или +00:00.
+ */
+export type Time = string;
+export type Kind = "apartment" | "house";
+export type District = "paphos" | "limassol";
+export type Slug = string;
+export type EuroOrNull = number | null;
+/**
+ * extra — цена без НДС; included — с НДС; none — НДС нет; null — неизвестно.
+ */
+export type Vat = "extra" | "included" | "none" | null;
+export type Euro = number;
+export type NumberOrNull = number | null;
+export type Condition = "new" | "under_construction" | "off_plan" | "resale" | null;
+export type Verdict = "below" | "near" | "above" | "insufficient";
+export type Confidence = "high" | "medium" | "low" | null;
+export type Count = number;
+export type Url = string;
+export type FactField =
+  | "price_eur"
+  | "vat"
+  | "kind"
+  | "subtype"
+  | "bedrooms"
+  | "bathrooms"
+  | "covered_m2"
+  | "plot_m2"
+  | "year_built"
+  | "condition"
+  | "title_deed"
+  | "furnished"
+  | "pool"
+  | "floor"
+  | "energy"
+  | "area_id";
+export type FactValue = string | number | boolean;
+export type Text = string;
+export type QualityCode =
+  | "sea"
+  | "school"
+  | "kindergarten"
+  | "supermarket"
+  | "pharmacy"
+  | "clinic"
+  | "hospital"
+  | "food"
+  | "park"
+  | "bus"
+  | "motorway_access"
+  | "motorway_noise";
+/**
+ * @minItems 2
+ * @maxItems 2
+ */
+export type LatLng = [number, number];
+export type ShareOrNull = number | null;
+/**
+ * insufficient — выборки не хватает, числа рядом равны null.
+ */
+export type SampleStatus = "ok" | "insufficient";
+/**
+ * Доля 0..1.
+ */
+export type Share = number;
+export type Day = string;
+
+/**
+ * Выгрузка Realt, версия 1. Каждое свойство корня — отдельный файл каталога выгрузки: manifest → manifest.json, objects → objects.json и так далее; object → objects/<id>.json.
+ */
+export interface Export {
+  manifest: Manifest;
+  objects: ObjectsFile;
+  object: ObjectFile;
+  areas: AreasFile;
+  market: MarketFile;
+  trends: TrendsFile;
+  official: OfficialFile;
+  method: MethodFile;
+  sources: SourcesFile;
+}
+export interface Manifest {
+  contract: 1;
+  /**
+   * true только у тестового набора. Сборка сайта для публикации такой набор отвергает.
+   */
+  synthetic: boolean;
+  generated_at: Time;
+  /**
+   * Момент времени в UTC, ISO 8601: 2026-12-22T07:00:00Z или +00:00.
+   */
+  data_at: string;
+  /**
+   * Через сколько часов после data_at сайт предупреждает, что данные устарели.
+   */
+  stale_after_hours: number;
+  /**
+   * Подпись геоданных, например «OpenStreetMap contributors, ODbL 1.0, 2026-12-21».
+   */
+  geo_source: string;
+}
+/**
+ * Все объекты со статусом active и missing.
+ */
+export interface ObjectsFile {
+  objects: RealtObject[];
+  /**
+   * Склеенные объекты: старый id → действующий id.
+   */
+  aliases: {
+    [k: string]: number;
+  };
+}
+/**
+ * Объект целиком для карты, списка и фильтров. null — неизвестно.
+ */
+export interface RealtObject {
+  /**
+   * Постоянный номер: на нём держатся ссылки /o/<id> из Telegram.
+   */
+  id: number;
+  /**
+   * missing — пропал из каталога, но источник не подтвердил снятие. removed бывает только в objects/<id>.json.
+   */
+  status: "active" | "missing" | "removed";
+  kind: Kind;
+  subtype: string | null;
+  district: District;
+  area_id: Slug | null;
+  geo: Geo | null;
+  price_eur: EuroOrNull;
+  vat: Vat;
+  /**
+   * Последнее изменение цены: была from_eur, стала price_eur.
+   */
+  price_change: {
+    at: Time;
+    from_eur: Euro;
+  } | null;
+  bedrooms: number | null;
+  covered_m2: NumberOrNull;
+  plot_m2: NumberOrNull;
+  /**
+   * Цена за м² крытой площади, €.
+   */
+  ppm2: number | null;
+  year_built: number | null;
+  condition: Condition;
+  /**
+   * Когда объявление появилось. null, если оно уже висело при первом обходе источника: тогда мы этого не знаем.
+   */
+  listed_at: Time | null;
+  first_seen: Time;
+  /**
+   * Момент времени в UTC, ISO 8601: 2026-12-22T07:00:00Z или +00:00.
+   */
+  checked_at: string;
+  /**
+   * id источников с живыми объявлениями этого объекта.
+   *
+   * @minItems 1
+   */
+  sources: [Slug, ...Slug[]];
+  valuation: ValuationBrief;
+}
+export interface Geo {
+  lat: number;
+  lng: number;
+  /**
+   * approx — точку дал источник; area — точки нет, взят центр района.
+   */
+  precision: "approx" | "area";
+  /**
+   * Насколько точка может отстоять от настоящего места.
+   */
+  radius_m: number;
+}
+export interface ValuationBrief {
+  verdict: Verdict;
+  confidence: Confidence;
+  /**
+   * Отклонение цены от похожих, %; минус — дешевле.
+   */
+  diff_pct: number | null;
+  n: Count;
+}
+/**
+ * objects/<id>.json. Есть у каждого объекта из objects.json и ещё 180 дней у снятых, чтобы старые ссылки открывались.
+ */
+export interface ObjectFile {
+  object: RealtObject;
+  /**
+   * @minItems 1
+   */
+  listings: [Listing, ...Listing[]];
+  /**
+   * По возрастанию времени.
+   */
+  prices: PricePoint[];
+  /**
+   * По возрастанию времени.
+   */
+  events: Event[];
+  facts: Fact[];
+  valuation: Valuation;
+  places: Place[];
+}
+export interface Listing {
+  source: Slug;
+  url: Url;
+  status: "active" | "missing" | "removed";
+  price_eur: EuroOrNull;
+  vat: Vat;
+  first_seen: Time;
+  checked_at: Time;
+}
+export interface PricePoint {
+  at: Time;
+  price_eur: Euro;
+  source: Slug;
+}
+export interface Event {
+  at: Time;
+  kind: "new" | "price_down" | "price_up" | "changed" | "missing" | "removed" | "returned";
+  source: Slug;
+  field: FactField | null;
+  old: FactValue | null;
+  new: FactValue | null;
+}
+/**
+ * Действующее значение поля и откуда оно. Поле, которого нет в списке, сайт показывает как неизвестное.
+ */
+export interface Fact {
+  field: FactField;
+  value: FactValue;
+  source: Slug;
+  /**
+   * structured, detail, list — отдельное поле источника; text — разобрано из описания; legacy — из прежнего монитора.
+   */
+  origin: "structured" | "detail" | "list" | "text" | "legacy";
+  /**
+   * Другие источники, где значение отличается.
+   */
+  others: {
+    source: Slug;
+    value: FactValue;
+  }[];
+}
+export interface Valuation {
+  verdict: Verdict;
+  confidence: Confidence;
+  diff_pct: NumberOrNull;
+  expected_eur: EuroOrNull;
+  /**
+   * [низ, верх] обычной цены похожих.
+   */
+  range_eur: [Euro, Euro] | null;
+  n: Count;
+  /**
+   * Где искали похожие: в районе, в поясе (берег, город, пригород, деревни, холмы, горы) или по всему округу.
+   */
+  level: "area" | "zone" | "district" | null;
+  /**
+   * @maxItems 12
+   */
+  peers: Peer[];
+  factors: {
+    code: "size" | "age" | "condition" | "plot" | "bedrooms" | "area" | "vat" | "kind";
+    pct: number;
+  }[];
+  /**
+   * Готовые предложения по-русски, без разметки.
+   *
+   * @maxItems 8
+   */
+  reasons: Text[];
+  warnings: ("vat_unknown" | "vat_extra" | "area_ambiguous" | "approx_location" | "size_missing" | "outlier")[];
+  /**
+   * Почему оценки нет. Заполнено только при verdict = insufficient.
+   */
+  refusal: "no_price" | "no_size" | "no_area" | "few_peers" | "outlier" | "wide_spread" | "removed" | null;
+}
+export interface Peer {
+  id: number;
+  price_eur: Euro;
+  ppm2: EuroOrNull;
+  bedrooms: number | null;
+  covered_m2: NumberOrNull;
+  year_built: number | null;
+  area_id: Slug | null;
+}
+export interface Place {
+  code: QualityCode;
+  /**
+   * По прямой от точки объекта; при precision = area — от центра района.
+   */
+  meters: number;
+}
+/**
+ * Все районы справочника, в том числе без объявлений. Цены по району лежат в market.json.
+ */
+export interface AreasFile {
+  areas: Area[];
+  /**
+   * Веса по умолчанию: код → вес.
+   */
+  quality_weights: {
+    [k: string]: number;
+  };
+}
+export interface Area {
+  id: Slug;
+  district: District;
+  name: Text;
+  zone: "coast" | "city" | "suburb" | "village" | "hills" | "mountains";
+  center: LatLng | null;
+  construction: Construction;
+  quality: Quality;
+}
+/**
+ * Стройка по объявлениям. known — у скольких из n известно состояние.
+ */
+export interface Construction {
+  n: Count;
+  known: Count;
+  new: Count;
+  under_construction: Count;
+  off_plan: Count;
+  resale: Count;
+  share_new_build: ShareOrNull;
+  status: SampleStatus;
+}
+/**
+ * score = сумма(score × weight) / сумма(weight) по известным компонентам.
+ */
+export interface Quality {
+  score: number | null;
+  coverage: Share;
+  components: QualityComponent[];
+}
+export interface QualityComponent {
+  code: QualityCode;
+  label: Text;
+  value: NumberOrNull;
+  unit: "m" | "count";
+  score: number | null;
+  weight: number;
+  note: string | null;
+}
+export interface MarketFile {
+  rows: MarketRow[];
+}
+/**
+ * Один срез. null в area_id, kind, bedrooms, age — «все». Срезы: округ; округ+тип; округ+тип+спальни; округ+тип+возраст; район; район+тип; район+тип+спальни.
+ */
+export interface MarketRow {
+  district: District;
+  area_id: Slug | null;
+  kind: "apartment" | "house" | null;
+  bedrooms: number | null;
+  age: "new_build" | "y0_5" | "y6_15" | "y16_30" | "y31_plus" | "unknown" | null;
+  n: Count;
+  status: SampleStatus;
+  reason: string | null;
+  price: Quantiles;
+  ppm2: Quantiles;
+  covered_m2: Quantiles;
+  /**
+   * Через сколько дней снимают половину объявлений. n — сколько объявлений появилось при нас, только по ним и считаем. censored — доля ещё не снятых: их срок не завершён. median_days = null, пока половина не снята.
+   */
+  exposure: {
+    n: Count;
+    median_days: NumberOrNull;
+    basis: "published" | "first_seen" | null;
+    censored: ShareOrNull;
+  };
+  /**
+   * Снижения за последние 30 дней: n из tracked объявлений, которые видели всё это время. share = null, если таких мало.
+   */
+  drops: {
+    n: Count;
+    tracked: Count;
+    share: ShareOrNull;
+    median_pct: NumberOrNull;
+  };
+}
+export interface Quantiles {
+  n: Count;
+  p10: NumberOrNull;
+  p25: NumberOrNull;
+  median: NumberOrNull;
+  p75: NumberOrNull;
+  p90: NumberOrNull;
+}
+export interface TrendsFile {
+  series: TrendSeries[];
+}
+export interface TrendSeries {
+  district: District;
+  kind: "apartment" | "house" | null;
+  status: SampleStatus;
+  need_days: Count;
+  have_days: Count;
+  points: {
+    day: Day;
+    n: Count;
+    median_ppm2: NumberOrNull;
+    /**
+     * Индекс по одним и тем же объектам, первый день = 100.
+     */
+    matched_index: number | null;
+    mix_effect_pct: NumberOrNull;
+  }[];
+}
+export interface OfficialFile {
+  series: OfficialSeries[];
+}
+export interface OfficialSeries {
+  id: Slug;
+  title: Text;
+  publisher: Text;
+  url: Url;
+  period: Text;
+  published: Day | null;
+  retrieved: Day;
+  licence: Text;
+  limits: Text;
+  /**
+   * Подпись единицы: «€/м²», «2010 = 100», «сделок», «%».
+   */
+  unit: string;
+  points: {
+    /**
+     * 2026, 2026-Q3 или 2026-11.
+     */
+    period: string;
+    district: "paphos" | "limassol" | null;
+    value: number;
+  }[];
+}
+export interface MethodFile {
+  version: Text;
+  notes: {
+    title: Text;
+    text: string;
+  }[];
+  model_check: ModelCheckRow[];
+}
+/**
+ * Ошибка оценки на отложенных объектах. null в district и kind — «все».
+ */
+export interface ModelCheckRow {
+  district: "paphos" | "limassol" | null;
+  kind: "apartment" | "house" | null;
+  n: Count;
+  /**
+   * Половина оценок ошибается не больше чем на столько процентов.
+   */
+  median_ape: number | null;
+  p80_ape: NumberOrNull;
+  refused_share: ShareOrNull;
+}
+export interface SourcesFile {
+  sources: Source[];
+  activity: ActivityDay[];
+}
+export interface Source {
+  id: Slug;
+  name: Text;
+  kind: "portal" | "agency" | "telegram" | "legacy";
+  homepage: Url;
+  /**
+   * connected — собираем; closed — источник закрыт для программ; manual — нужно действие владельца.
+   */
+  status: "connected" | "closed" | "manual";
+  policy: Text;
+  checked_on: Day;
+  /**
+   * Итог последнего обхода; null у неподключённых.
+   */
+  health: "ok" | "partial" | "blocked" | "backoff" | "failed" | "never" | null;
+  last_ok_at: Time | null;
+  /**
+   * Короткое объяснение сбоя для посетителя. Без адресов серверов, путей и текста исключений.
+   */
+  problem: string | null;
+  /**
+   * Живых объявлений.
+   */
+  active: number;
+  /**
+   * Доля живых объявлений, где поле известно.
+   */
+  coverage: {
+    [k: string]: Share;
+  };
+}
+/**
+ * Сколько событий за день по всем источникам.
+ */
+export interface ActivityDay {
+  day: Day;
+  /**
+   * Без первого обхода источника: он не новинки.
+   */
+  new: number;
+  price_down: Count;
+  price_up: Count;
+  removed: Count;
+  returned: Count;
+}

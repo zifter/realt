@@ -1,0 +1,206 @@
+/* Карта со списком занимает ровно экран, сколько бы строк ни заняли предупреждения сверху. */
+#app:has(> .home) { display: flex; flex-direction: column; height: 100dvh; }
+#app > .top, .banners { flex: none; }
+.home { flex: 1; display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 0; }
+.filterbar { display: flex; align-items: center; gap: 8px; padding: 9px 16px; background: var(--surface); border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: none; }
+.filterbar-wide, .filterbar-quick { display: flex; gap: 8px; flex: none; }
+.reset { flex: none; padding: 8px; }
+.only-narrow { display: none !important; }
+.split { display: grid; grid-template-columns: minmax(420px, 36%) minmax(0, 1fr); min-height: 0; }
+.list-pane, .object-pane { overflow-y: auto; overscroll-behavior: contain; background: var(--surface); border-right: 1px solid var(--line); min-width: 0; }
+.map-slot { position: relative; min-width: 0; background: var(--sunk); }
+.map-wait { position: absolute; inset: 0; display: grid; place-items: center; color: var(--ink-3); }
+
+.list-head { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 52px; padding: 8px 8px 8px 16px; background: var(--surface); border-bottom: 1px solid var(--line); }
+.list-count { display: grid; color: var(--ink-3); font-size: 13px; line-height: 1.35; }
+.list-head .sort { min-width: 0; }
+.list-count { flex: none; }
+.list-count > span { white-space: nowrap; }
+.list-count strong { color: var(--ink); font-size: 15px; }
+.place-note { padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--bg); color: var(--ink-2); font-size: 13px; }
+.rows { container-type: inline-size; }
+.row { display: grid; grid-template-columns: minmax(0, 1fr) 132px; gap: 4px 16px; padding: 13px 16px; border-bottom: 1px solid var(--line); text-decoration: none; scroll-margin-top: 60px; }
+.row:focus-visible { outline-offset: -3px; }
+.row[data-hot] { background: var(--accent-soft); }
+.row-main { display: grid; align-content: start; gap: 2px; min-width: 0; }
+.row-price { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; font-size: 19px; line-height: 1.25; letter-spacing: -0.01em; }
+.row-price strong { font-weight: 650; }
+.vat { color: var(--ink-3); font-size: 13px; letter-spacing: 0; }
+.delta { padding: 1px 6px; border-radius: 5px; background: var(--sunk); font-size: 13px; letter-spacing: 0; font-weight: 560; }
+.delta-down { background: var(--ink); color: var(--surface); }
+.row-title { overflow-wrap: anywhere; }
+.row-about { color: var(--ink-3); font-size: 13px; overflow-wrap: anywhere; }
+.row-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.tag { padding: 1px 7px; border-radius: 5px; background: var(--sunk); color: var(--ink-2); font-size: 12px; }
+.row-side { display: grid; align-content: start; gap: 5px; }
+.row-ppm2 { white-space: nowrap; color: var(--ink-2); font-size: 13px; line-height: 24px; font-variant-numeric: tabular-nums; }
+@container (max-width: 390px) {
+  .row { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .row-side { grid-template-columns: minmax(64px, 132px) auto 1fr; align-items: center; gap: 10px; }
+  .row-side .scale { order: -1; width: 100%; }
+  .row-side .verdict { order: -1; white-space: nowrap; }
+  .row-ppm2 { justify-self: end; line-height: 1.2; }
+}
+.more { margin: 16px; }
+
+/* Панели фильтров */
+.panel { position: fixed; inset: auto; margin: 0; width: 320px; max-height: min(70dvh, 560px); overflow: auto; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--ink); box-shadow: var(--shadow); }
+.panel:popover-open { display: grid; gap: 18px; }
+.panel-wide { width: 360px; }
+.filter-section { display: grid; gap: 8px; justify-items: start; }
+.filter-section h3, .range legend { padding: 0; font-size: 14px; font-weight: 620; }
+.range { display: grid; gap: 8px; margin: 0; padding: 0; border: 0; min-width: 0; }
+.range legend { margin-bottom: 6px; }
+.range-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.number { display: flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: 8px; color: var(--ink-3); }
+.number:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
+.number > span { white-space: nowrap; }
+.number input { width: 100%; min-width: 0; padding: 6px 0; border: 0; outline: 0; background: none; color: var(--ink); font-variant-numeric: tabular-nums; }
+.number input::placeholder { color: var(--ink-3); opacity: 0.8; }
+.bins { display: flex; align-items: flex-end; gap: 2px; height: 44px; }
+.bins i { flex: 1; border-radius: 2px 2px 0 0; background: var(--none); }
+.bins i[data-in] { background: var(--ink-3); }
+.checks { display: grid; gap: 2px; width: 100%; }
+.check { display: flex; align-items: center; gap: 10px; min-height: 36px; cursor: pointer; }
+.check input { width: 18px; height: 18px; margin: 0; accent-color: var(--ink); }
+.check i { width: 12px; height: 12px; border-radius: 50%; }
+.check-count { margin-left: auto; color: var(--ink-3); font-size: 13px; font-variant-numeric: tabular-nums; }
+.area-choice { display: grid; gap: 8px; width: 100%; }
+.area-list { max-height: 320px; overflow-y: auto; overscroll-behavior: contain; padding-right: 6px; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* Карта */
+.map-pane, .map-canvas { position: absolute; inset: 0; }
+.map-canvas.maplibregl-map { position: absolute; font: inherit; }
+.map-tools { position: absolute; top: 12px; right: 12px; display: grid; justify-items: end; gap: 6px; }
+.tool { min-width: 40px; height: 40px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); font-size: 20px; line-height: 1; box-shadow: 0 1px 4px rgb(0 0 0 / 0.12); }
+.tool-wide { order: 3; padding: 0 12px; font-size: 14px; }
+.legend { position: absolute; left: 12px; bottom: 12px; display: flex; flex-wrap: wrap; gap: 2px 12px; max-width: calc(100% - 90px); padding: 6px 10px; border-radius: 8px; background: color-mix(in srgb, var(--surface) 92%, transparent); color: var(--ink-2); font-size: 12px; }
+.legend li { display: inline-flex; align-items: center; gap: 5px; }
+.legend i { width: 10px; height: 10px; border-radius: 50%; }
+/* Стили карты приходят позже наших, поэтому правила ниже сильнее на один класс. */
+.map-canvas .maplibregl-ctrl-attrib, .map-canvas .maplibregl-ctrl-attrib.maplibregl-compact { background: color-mix(in srgb, var(--surface) 90%, transparent); color: var(--ink-2); font: inherit; font-size: 11px; }
+.map-canvas .maplibregl-ctrl-attrib a { color: inherit; }
+:root[data-theme="dark"] .maplibregl-ctrl-attrib-button { filter: invert(1); }
+
+.pin {
+  position: relative; display: block; padding: 4px 8px; border: 0; border-radius: 7px; background: var(--surface); color: var(--ink); font-size: 13px; line-height: 18px; font-weight: 620; white-space: nowrap;
+  font-variant-numeric: tabular-nums; box-shadow: 0 0 0 1px var(--line-strong), 0 2px 5px rgb(0 0 0 / 0.18);
+}
+.pin::before { content: ""; position: absolute; inset: -6px; }
+.pin:not(.pin-many) { margin-top: -5px; }
+.pin:not(.pin-many)::after { content: ""; position: absolute; left: 50%; bottom: -4px; width: 8px; height: 8px; margin-left: -4px; background: inherit; transform: rotate(45deg); border-radius: 0 0 2px; }
+.pin-below { background: var(--below-fill); color: #fff; box-shadow: 0 0 0 1.5px var(--surface), 0 2px 5px rgb(0 0 0 / 0.25); }
+.pin-above { background: var(--above-fill); color: #fff; box-shadow: 0 0 0 1.5px var(--surface), 0 2px 5px rgb(0 0 0 / 0.25); }
+.pin-insufficient { background: var(--sunk); color: var(--ink-2); font-weight: 500; }
+.pin-many { display: inline-flex; align-items: baseline; gap: 5px; padding: 5px 9px 8px; border-radius: 9px; overflow: hidden; }
+.pin-many b { font-size: 15px; font-weight: 700; }
+.pin-many > span { color: var(--ink-2); font-size: 12px; font-weight: 500; }
+.pin-many > i { position: absolute; left: 0; right: 0; bottom: 0; display: flex; gap: 1px; height: 4px; }
+.maplibregl-marker { cursor: pointer; }
+.pin[data-hot], .pin[data-chosen] { z-index: 5; box-shadow: 0 0 0 3px var(--accent), 0 3px 10px rgb(0 0 0 / 0.3); }
+.pin[data-chosen] { z-index: 6; background: var(--ink); color: var(--surface); }
+.pin-many[data-chosen] > span { color: inherit; }
+.map-canvas[data-dim] .pin:not([data-chosen], [data-peer], [data-hot]) { opacity: 0.5; }
+
+/* Карточка объекта */
+.object-bar { position: sticky; top: 0; z-index: 3; display: flex; justify-content: space-between; min-height: 48px; padding: 0 16px 0 10px; background: var(--surface); border-bottom: 1px solid var(--line); }
+.object-bar .link { min-height: 48px; text-decoration: none; }
+.object-focus { outline: none; }
+.object-head { display: grid; gap: 4px; padding: 18px 20px 20px; }
+.object-price .row-price { font-size: 30px; line-height: 1.15; letter-spacing: -0.02em; }
+.object-price .vat, .object-price .delta { font-size: 15px; }
+.object h1 { font-size: 18px; font-weight: 560; letter-spacing: 0; }
+.object-where { display: grid; color: var(--ink-2); }
+.object-checked { color: var(--ink-3); font-size: 13px; }
+.status { justify-self: start; margin-bottom: 6px; padding: 5px 10px; border-radius: 7px; background: var(--warn-soft); color: var(--warn); font-size: 14px; }
+.status-removed { background: var(--ink); color: var(--surface); }
+.block { display: grid; align-content: start; gap: 12px; padding: 22px 20px; border-top: 1px solid var(--line); min-width: 0; }
+.block > * { min-width: 0; }
+.sources { display: grid; gap: 10px; }
+.sources .button { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.sources li { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; }
+.source-note { color: var(--ink-2); font-size: 13px; }
+
+.worth { position: relative; display: block; padding: 34px 0 26px; }
+.worth-price { position: absolute; top: 0; transform: translateX(-50%); padding: 3px 9px; border-radius: 7px; background: var(--ink); color: var(--surface); font-size: 14px; white-space: nowrap; }
+.worth-rail {
+  position: relative; display: block; height: 26px;
+  background: linear-gradient(90deg, var(--line-strong) 1px, transparent 1px) 2% 100% / 6.857% 7px repeat-x, linear-gradient(var(--line-strong), var(--line-strong)) 0 100% / 100% 1px no-repeat;
+}
+.worth-range { position: absolute; top: 4px; height: 14px; border-radius: 4px; background: var(--sunk); box-shadow: inset 0 0 0 1px var(--line-strong); }
+.worth-mid { position: absolute; left: 50%; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--ink-3); }
+.worth-dot { position: absolute; top: 3px; width: 16px; height: 16px; margin-left: -8px; border-radius: 50%; box-shadow: 0 0 0 2px var(--surface) !important; }
+.worth-labels { position: absolute; left: 0; right: 0; bottom: 0; height: 20px; color: var(--ink-3); font-size: 12px; }
+.worth-labels span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+.worth-note { display: flex; flex-wrap: wrap; gap: 4px 18px; color: var(--ink-2); font-size: 14px; }
+.reasons, .plain { display: grid; gap: 6px; }
+.warnings { display: grid; gap: 6px; padding: 10px 12px; border-radius: 8px; background: var(--warn-soft); color: var(--warn); font-size: 14px; }
+.pairs { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 2px 28px; margin: 6px 0; }
+.pairs > div, .facts > div { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; border-bottom: 1px solid var(--line); }
+.pairs dt, .facts dt { color: var(--ink-2); }
+.pairs dd { font-variant-numeric: tabular-nums; }
+.facts dd { text-align: right; }
+.facts .muted { font-size: 12px; }
+.differs { display: block; color: var(--warn); font-size: 13px; }
+.unknown { display: grid; gap: 3px; padding: 12px; border: 1px dashed var(--line-strong); border-radius: 8px; }
+.peers { font-size: 14px; }
+.peers caption { padding-bottom: 6px; text-align: left; font-weight: 620; }
+.peers th, .peers td { padding: 6px 10px 6px 0; border-top: 1px solid var(--line); vertical-align: top; }
+.peers thead th { border: 0; color: var(--ink-3); font-size: 13px; }
+.peers tbody th { white-space: nowrap; }
+.peer-self { font-weight: 620; }
+.events { display: grid; gap: 6px; }
+.events li { display: grid; grid-template-columns: 104px 1fr; gap: 10px; font-size: 14px; }
+.events time { color: var(--ink-3); }
+
+.switch { position: fixed; left: 50%; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); z-index: 15; min-height: 46px; padding: 0 20px; border: 0; border-radius: 23px; background: var(--ink); color: var(--surface); font-weight: 560; box-shadow: var(--shadow); transform: translateX(-50%); }
+.peek { position: absolute; left: 10px; right: 10px; bottom: calc(76px + env(safe-area-inset-bottom, 0px)); z-index: 8; display: none; border-radius: 12px; background: var(--surface); box-shadow: var(--shadow); }
+.peek-link { flex: 1; display: grid; gap: 2px; padding: 12px 0 12px 14px; text-decoration: none; min-width: 0; }
+.peek-price { font-size: 19px; font-weight: 650; }
+.peek-worth { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; margin-top: 4px; }
+
+.sheet { width: 100%; max-width: 560px; height: calc(100dvh - 24px); max-height: none; margin: auto auto 0; padding: 0; border: 0; border-radius: 16px 16px 0 0; background: var(--surface); color: var(--ink); overflow: hidden; }
+.sheet:focus-visible { outline: none; }
+.sheet[open] { transition: transform 280ms cubic-bezier(0.32, 0.72, 0, 1); @starting-style { transform: translateY(60px); } }
+.sheet::backdrop { background: rgb(10 18 16 / 0.5); }
+.sheet-body { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; height: 100%; }
+.sheet-head { display: flex; align-items: center; justify-content: space-between; padding: 8px 8px 8px 16px; border-bottom: 1px solid var(--line); }
+.sheet-scroll { display: grid; align-content: start; gap: 24px; padding: 18px 16px 24px; overflow-y: auto; overscroll-behavior: contain; }
+.sheet-foot { display: grid; grid-template-columns: auto 1fr; gap: 8px; padding: 10px 16px calc(10px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--line); }
+.sheet .segments { max-width: 100%; }
+
+@media (max-width: 1179px) {
+  .filterbar-wide { display: none; }
+  .only-narrow { display: inline-flex !important; }
+  .switch.only-narrow, .object-bar .only-narrow { display: none !important; }
+  .split { grid-template-columns: minmax(340px, 42%) minmax(0, 1fr); }
+  .list-ppm2 { display: none; }
+  .legend { bottom: 44px; }
+}
+@media (max-width: 719px) {
+  /* Список прокручивает саму страницу: так прячется адресная строка браузера. */
+  #app:has(> .home) { display: block; height: auto; }
+  .home { display: block; }
+  .filterbar { position: sticky; top: var(--top); z-index: 10; padding: 7px 12px; }
+  .split { display: block; min-height: calc(100dvh - var(--top) - 56px); background: var(--surface); }
+  .list-pane, .object-pane { overflow: visible; border: 0; }
+  .list-pane { padding-bottom: 80px; }
+  .list-head { position: static; padding-left: 12px; }
+  .row, .place-note { padding-left: 12px; padding-right: 12px; }
+  .switch.only-narrow, .object-bar .only-narrow { display: inline-flex !important; align-items: center; gap: 8px; }
+  .map-slot { display: none; }
+  .home[data-object]:not([data-view="map"]) .filterbar, .home[data-object]:not([data-view="map"]) .switch { display: none !important; }
+  .object-bar { top: var(--top); }
+  #app:has(> .home[data-view="map"]) { display: flex; height: 100dvh; }
+  .home[data-view="map"] { display: grid; }
+  .home[data-view="map"] .split { display: grid; grid-template-columns: 1fr; }
+  .home[data-view="map"] .map-slot { display: block; }
+  .home[data-view="map"] .list-pane, .home[data-view="map"] .object-pane { display: none; }
+  .peek { display: flex; }
+  .legend { left: 8px; bottom: 74px; max-width: 170px; }
+  /* Снизу кнопка «Список» и карточка, поэтому авторство карты стоит вверху слева. */
+  .map-canvas .maplibregl-ctrl-bottom-right { inset: 0 auto auto 0; }
+  .map-canvas .maplibregl-ctrl-bottom-right .maplibregl-ctrl { margin: 10px 0 0 10px; }
+  .home[data-object] .legend { display: none; }
+}
