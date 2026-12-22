@@ -171,3 +171,13 @@ def count_within(kind: str, lat: float, lng: float, meters: float) -> int:
         for j in range(col - reach, col + reach + 1)
         for point in grid.get((i, j), ())
     )
+
+
+def locate(fields: dict[str, Any]) -> Area | None:
+    """Район объявления: по адресу источника, а если адрес слишком общий — по точке на карте."""
+    district = fields.get("district")
+    district = district if district in ("paphos", "limassol") else None
+    if area := resolve(fields.get("area_raw"), district):
+        return area
+    lat, lng = fields.get("lat"), fields.get("lng")
+    return nearest(lat, lng, district) if lat and lng else None

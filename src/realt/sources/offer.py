@@ -10,7 +10,7 @@ from zoneinfo import ZoneInfo
 from realt.http import Client, FetchError
 from realt.model import Gone, ListPage, Observation, Segment, SourceMeta
 from realt.sources import text
-from realt.sources.base import CONTEXT, DISTRICTS, KINDS, ParseError, Source, describe, json_ld
+from realt.sources.base import ParseError, Source, describe, json_ld
 
 BASE = "https://www.offer.com.cy"
 PATHS = {"apartment": "apartments", "house": "houses-villas"}
@@ -36,15 +36,6 @@ class Offer(Source):
     hosts = frozenset({"www.offer.com.cy"})
     interval = 2.0
     detail_budget = 400
-
-    def segments(self) -> list[Segment]:
-        extra = [
-            self._segment(district, kind, low, high, every_hours=6 * 24)
-            for low, high in CONTEXT
-            for district in DISTRICTS
-            for kind in KINDS
-        ]
-        return super().segments() + extra
 
     def scan(self, client: Client, segment: Segment) -> Iterator[ListPage]:
         assert segment.kind

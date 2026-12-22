@@ -29,12 +29,21 @@ class Source(ABC):
     interval: float = 2.0
     detail_budget: int = 200
 
+    districts: tuple[District | None, ...] = DISTRICTS
+    core_hours = 10
+    with_context = True
+
     def segments(self) -> list[Segment]:
-        found = []
-        for district in DISTRICTS:
-            for kind in KINDS:
-                found.append(self._segment(district, kind, *CORE, every_hours=10))
-        return found
+        """Целевые цены — каждый прогон, соседние — раз в неделю."""
+        bands = [(CORE, self.core_hours)] + (
+            [(band, 6 * 24) for band in CONTEXT] if self.with_context else []
+        )
+        return [
+            self._segment(district, kind, *band, every_hours=hours)
+            for band, hours in bands
+            for district in self.districts
+            for kind in KINDS
+        ]
 
     @staticmethod
     def _segment(

@@ -12,7 +12,7 @@ from selectolax.lexbor import LexborHTMLParser
 from realt.http import Client, FetchError
 from realt.model import Gone, ListPage, Observation, Segment, SourceMeta
 from realt.sources import text
-from realt.sources.base import DISTRICTS, KINDS, ParseError, Source, describe
+from realt.sources.base import ParseError, Source, describe
 
 LABELS = (
     "Type", "Property type", "Bedrooms", "Bathrooms", "Floor", "Covered", "Covered area", "Total covered area",
@@ -41,9 +41,6 @@ class Estatebud(Source):
     district_ids: dict[str, str]
     interval = 2.5
     page_size = 48
-
-    def segments(self) -> list[Segment]:
-        return [self._segment(d, k, 200_000, 450_000, every_hours=10) for d in DISTRICTS for k in KINDS]
 
     def parse_list(self, html: str, segment: Segment) -> ListPage:
         tree = text.soup(html)
@@ -342,10 +339,8 @@ class Option(EstatebudWordPress):
     base = "https://optionestates.com"
     catalog = "https://optionestates.com/properties/"
     district_ids = {}  # noqa: RUF012
-
-    def segments(self) -> list[Segment]:
-        # Каталог маленький: берём целиком, округ узнаём по адресу карточки.
-        return [self._segment(None, k, 200_000, 450_000, every_hours=10) for k in KINDS]
+    # Каталог маленький: берём целиком, округ узнаём по адресу карточки.
+    districts = (None,)
 
 
 class Purple(EstatebudSite):
@@ -381,7 +376,9 @@ class Fox(EstatebudSite):
     hosts = frozenset({"foxrealty.eu"})
     base = "https://foxrealty.eu"
     category = "sale"
-    interval = 2.5
+    # В выдаче всего 9 карточек на страницу: чтобы не грузить сайт, обходим раз в сутки и без соседних цен.
+    core_hours = 22
+    with_context = False
     detail_budget = 60
     link_re = re.compile(r"/cyprus-[a-z-]+-for-sale/[^/\"']+/([\w-]+)(?=[\"'/?#]|$)")
     district_ids = {"limassol": "5", "paphos": "3"}  # noqa: RUF012
