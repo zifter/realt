@@ -84,6 +84,18 @@ def test_removed_object_keeps_its_page(db: sqlite3.Connection, tmp_path: Path) -
     assert page["events"][-1]["kind"] == "removed"
 
 
+def test_live_object_outside_the_list_has_no_page(db: sqlite3.Connection, tmp_path: Path) -> None:
+    """Контракт: страница без места в списке бывает только у снятых."""
+    put(db, "vivo", "1")
+    put(db, "vivo", "2", bedrooms=3)
+    put(db, "vivo", "2", T2, bedrooms=3, price_eur=470_000)
+    lost = put(db, "vivo", "3", "2025-11-01T07:00:00+00:00", bedrooms=1)
+    Ingest(db, None).unconfirmed(lost, T1, "HTTP 503")
+    data = export(db, tmp_path / "out")
+    assert [o["id"] for o in data["objects"]["objects"]] == list(data["files"])
+    assert len(data["files"]) == 1
+
+
 def test_merged_number_becomes_alias(db: sqlite3.Connection, tmp_path: Path) -> None:
     put(db, "vivo", "1")
     put(db, "offer", "9")

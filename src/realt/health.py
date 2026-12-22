@@ -37,9 +37,10 @@ def report(db: sqlite3.Connection, settings: Settings) -> dict[str, Any]:
             "SELECT MAX(finished_at) FROM job WHERE name=? AND status='ok'", (name,)
         ).fetchone()[0]
         jobs[name] = {"last_ok": good, "status": last["status"] if last else None}
-        if stale(good or born, hours):
-            reason = f": {last['detail']}" if last and last["status"] == "failed" else ""
-            problems.append(f"{name}: нет успеха больше {hours} ч{reason}")
+        if last and last["status"] == "failed":
+            problems.append(f"{name}: последний запуск не удался: {last['detail']}")
+        elif stale(good or born, hours):
+            problems.append(f"{name}: нет успеха больше {hours} ч")
 
     sources = {}
     for row in db.execute(

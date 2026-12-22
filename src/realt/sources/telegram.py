@@ -138,7 +138,7 @@ def _rows(reply: dict[str, Any], key: str) -> list[dict[str, Any]]:
     return [row for row in rows if isinstance(row, dict) and isinstance(row.get("id"), int)]
 
 
-def fetch(group: Group, after_id: int | None, days: int = 60, pages: int = 30) -> list[dict[str, Any]]:
+def fetch(group: Group, after_id: int | None, days: int = 40, pages: int = 30) -> list[dict[str, Any]]:
     """Новые сообщения после курсора; при первом запуске — предложения за последние недели."""
     if after_id:
         return _after(group, after_id, pages)
@@ -206,15 +206,17 @@ def parse_message(group: Group, message: dict[str, Any]) -> Observation | None:
     if not SALE.search(flat) or NOT_SALE.search(head) or NOT_HOME.search(head):
         return None
     obs = Observation(source=group.meta.id, key=fingerprint(flat), url=f"https://t.me/{group.chat}/{ident}")
-    house, flat_kind = HOUSE.search(head) or HOUSE.search(flat), FLAT.search(head)
-    kind = "apartment" if flat_kind else "house" if house else None
-    named = flat_kind or house
-    obs.add("kind", kind, named.group(0) if named else None, "text")
+    kind = named = None
+    for part in (head, flat):  # начало сообщения важнее: дальше бывает «готовность дома» и «рядом дома»
+        for value, words in (("apartment", FLAT), ("house", HOUSE)):
+            if kind is None and (named := words.search(part)):
+                kind = value
+                obs.add("kind", kind, named.group(0), "text")
     prices = {value for line in body.splitlines() for value in text.all_euros(line) if value >= 50_000}
     if len(prices) == 1:
         price = prices.pop()
         obs.add("price_eur", price, price, "text")
-    beds = re.search(r"\b(\d)\s*[-‑]?\s*х?\s*(?:спал\w*|bed\w*)", flat, re.I)
+    beds = re.search(r"\b(\d)\s*[-‑]?\s*х?\s*(?:спал\w*|сп\b|bed\w*)", flat, re.I)
     if beds:
         obs.add("bedrooms", int(beds.group(1)), beds.group(0), "text")
     elif hit := re.search(r"\bстуди\w+|\bstudio\b", head, re.I):
@@ -254,18 +256,27 @@ def parse_message(group: Group, message: dict[str, Any]) -> Observation | None:
     return obs
 
 
+_SIZE = r"(?<![\d.,])(\d{2,3}(?:[.,]\d{1,2})?)\s*"
+_AREAS = tuple(
+    re.compile(pattern, re.I)
+    for pattern in (
+        _SIZE + r"(?:м2|м²|м\.?\s?кв|кв\.?\s?м|m2|m²|sq\.?\s?m)",
+        r"(?:площад\w*|internal|covered)\D{0,30}" + _SIZE + r"[мm]\b",  # «площадь квартиры 80 м»
+        _SIZE + r"[мm]\.?\s+(?:крыт|внутр)",  # «78м крытых»
+    )
+)
+
+
 def _covered(body: str, kind: str | None) -> str | None:
     """Площадь самого жилья: участок, веранда и терраса не считаются."""
     for line in re.split(r"[\n•▪✅]", body):
         if re.search(r"участ|веранд|террас|плот|plot|veranda|terrace|балкон|патио", line, re.I):
-            line = re.split(r"[+(]|веранд|террас|балкон", line, maxsplit=1)[0]
+            line = re.split(r"[+(]|плюс|веранд|террас|балкон|veranda|terrace", line, flags=re.I)[0]
             if re.search(r"участ|плот|plot", line, re.I):
                 continue
-        match = re.search(
-            r"\b(\d{2,3}(?:[.,]\d)?)\s*(?:м2|м²|м\.?\s?кв|кв\.?\s?м|m2|m²|sq\.?\s?m)", line, re.I
-        )
-        if match:
-            return match.group(1).replace(",", ".")
+        for pattern in _AREAS:
+            if match := pattern.search(line):
+                return match.group(1).replace(",", ".")
     return None
 
 

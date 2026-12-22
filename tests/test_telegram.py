@@ -109,3 +109,19 @@ def test_unknown_answer_is_error_not_silence(monkeypatch: pytest.MonkeyPatch) ->
         telegram.fetch(GROUP, 10)
     monkeypatch.setattr(telegram, "call", lambda *_: {})  # «сообщений нет»
     assert telegram.fetch(GROUP, 10) == []
+
+
+@pytest.mark.parametrize(
+    ("text", "kind", "beds", "size"),
+    [
+        ("FOR SALE | 2 Bedrooms apartment, Erimi, Limassol\n€250,000 + VAT\n86.33 m² Internal Area\n12.03 m² Covered Veranda", "apartment", 2, 86.3),
+        ("Продажа. Лимассол, Закаки\n€420,000\n2сп квартира\n78м крытых плюс 26м крытые балконы\n2-й этаж", "apartment", 2, 78),
+        ("7 - ПРОДАЖА - Лимассол, Закаки\nЦена 415 000 € + НДС, заселение весной, вид на море, премиум отделка, кладовая, крытая парковка, лифт\n• 3 спальни\n• Площадь квартиры 80 м + крытая веранда 14 м\nГотовность дома - весна", "apartment", 3, 80),
+        ("Продажа 1-сп апартаменты, Закаки, Лимассол, 64 м², 3 этаж, вид на море, 220 000€", "apartment", 1, 64),
+        ("Продаётся дом, Эрими, Лимассол, 3 спальни\nУчасток 450 м2\nКладовая 4.65 m²\nЦена 390 000 евро", "house", 3, None),
+    ],
+)  # fmt: skip
+def test_size_and_kind_in_free_text(text: str, kind: str, beds: int, size: float | None) -> None:
+    obs = telegram.parse_message(GROUP, message(text))
+    assert obs
+    assert (obs.get("kind"), obs.get("bedrooms"), obs.get("covered_m2")) == (kind, beds, size)

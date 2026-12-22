@@ -88,7 +88,11 @@ class Exporter:
             if item.status != "removed" and in_range and not lost:
                 objects.append(self.object(item))
                 live.append(item)
-            elif (item.ended_at or removed_after) >= removed_after and self._was_in_range(ident):
+            elif (  # живой, но не показанный в списке (цена ушла из диапазона, давно не подтверждён) страницы не имеет
+                item.status == "removed"
+                and (item.ended_at or removed_after) >= removed_after
+                and self._was_in_range(ident)
+            ):
                 past.append(item)
         if not objects:
             raise StepFailed("в выгрузке нет объектов")

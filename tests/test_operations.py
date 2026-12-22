@@ -137,7 +137,13 @@ def test_health_sees_stale_and_broken_steps(db: sqlite3.Connection, tmp_path: Pa
     old = (datetime.now(UTC) - timedelta(hours=60)).isoformat(timespec="seconds")
     db.execute("UPDATE job SET finished_at=? WHERE name='digest'", (old,))
     [problem] = health.report(db, settings)["problems"]
-    assert problem.startswith("digest")
+    assert problem == "digest: нет успеха больше 50 ч"
+
+    def broken() -> str:
+        raise StepFailed("контракт")
+
+    step(db, "publish", broken)
+    assert "publish: последний запуск не удался: контракт" in health.report(db, settings)["problems"]
 
 
 def test_health_and_restore_work_without_database(
