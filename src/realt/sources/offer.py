@@ -101,11 +101,11 @@ def parse_list(html: str, segment: Segment) -> ListPage:
         photo = card.css_first("img.js-gallery-img")
         if photo is not None and photo.attributes.get("src"):
             obs.add("photo_url", BASE + (photo.attributes["src"] or "").replace("/s_", "/"))
-        describe(obs, title, text.clean(card.css_first(".tags")))
+        describe(obs, title, text.clean(card.css_first(".tags")), "list")
         if obs.get("price_eur"):
             observations.append(obs)
     pages = [int(n) for n in re.findall(r"[?&]page=(\d+)", html)]
-    if not cards and "list-cls-box" not in html and "No results" not in html and pages:
+    if not cards:  # пустых сегментов у этой доски не бывает: ноль карточек — это новая вёрстка или сбой
         raise ParseError("в каталоге нет карточек")
     return ListPage(observations=observations, pages=max(pages, default=1), cards=len(cards))
 

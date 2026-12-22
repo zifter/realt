@@ -143,6 +143,9 @@ class Client:
             response._content = b"".join(chunks)
             if response.is_redirect and response.has_redirect_location:
                 url = str(response.next_request.url) if response.next_request else url
+                rules = self._robots.get(urlsplit(url).hostname or "")
+                if rules and not rules.allows(url):
+                    raise FetchError("robots.txt запрещает адрес перенаправления")
                 continue
             return response
         raise FetchError("слишком много редиректов")
@@ -162,6 +165,8 @@ class Client:
                     raise Blocked("проверка на бота", _retry_after(response))
                 if code < 500:
                     return response
+                if (_retry_after(response) or 0) > 30:
+                    raise Blocked(f"HTTP {code}: сайт просит подождать", _retry_after(response))
                 problem = f"HTTP {code}"
             if attempt < 2:
                 self.sleep(5 * 3**attempt)

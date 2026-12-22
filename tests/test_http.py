@@ -95,3 +95,24 @@ def test_robots_longest_rule_wins() -> None:
     assert robots.allows("https://example.org/wp-admin/admin-ajax.php?action=x")
     assert not robots.allows("https://example.org/wp-admin/options.php")
     assert not robots.allows("https://example.org/a?secret=1")
+
+
+def test_robots_is_checked_after_redirect(db: sqlite3.Connection) -> None:
+    def handle(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/robots.txt":
+            return httpx.Response(200, text="User-agent: *\nDisallow: /private\n")
+        return httpx.Response(302, headers={"location": "/private/1"})
+
+    with pytest.raises(FetchError, match=r"robots\.txt"):
+        client(db, handle).get("https://example.org/a")
+
+
+def test_long_retry_after_stops_the_source(db: sqlite3.Connection) -> None:
+    def handle(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/robots.txt":
+            return httpx.Response(404)
+        return httpx.Response(503, headers={"retry-after": "3600"})
+
+    with pytest.raises(Blocked) as caught:
+        client(db, handle).get("https://example.org/a")
+    assert caught.value.retry_after == 3600

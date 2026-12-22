@@ -119,14 +119,22 @@ def flush(
     db: sqlite3.Connection, bot: Bot, sleep: Callable[[float], None] = time.sleep, spacing: float = 3
 ) -> dict[str, int]:
     """Отправить всё, что ждёт. Статус sending пишется до запроса: сбой посередине не даст второй отправки."""
-    with tx(db):
-        db.execute(
-            "UPDATE outbox SET status='unknown', error='прервано во время отправки' WHERE status='sending'"
-        )
-        db.execute("UPDATE outbox SET status='expired' WHERE status='pending' AND expires_at<=?", (now(),))
     done: dict[str, int] = {}
+    with tx(db):
+        for row in db.execute("SELECT id, payload FROM outbox WHERE status='sending'").fetchall():
+            db.execute(
+                "UPDATE outbox SET status='unknown', error='прервано во время отправки' WHERE id=?",
+                (row["id"],),
+            )
+            _shown(db, json.loads(row["payload"]))  # могло дойти: второй раз не показываем
+            done["unknown"] = done.get("unknown", 0) + 1
     for row in db.execute("SELECT * FROM outbox WHERE status='pending' ORDER BY id").fetchall():
         payload = json.loads(row["payload"])
+        if row["expires_at"] <= now():
+            with tx(db):
+                db.execute("UPDATE outbox SET status='expired' WHERE id=?", (row["id"],))
+            done["expired"] = done.get("expired", 0) + 1
+            continue
         for attempt in range(row["attempts"] + 1, MAX_ATTEMPTS + 1):
             with tx(db):
                 db.execute("UPDATE outbox SET status='sending', attempts=? WHERE id=?", (attempt, row["id"]))
@@ -141,14 +149,19 @@ def flush(
                     "UPDATE outbox SET status=?, sent_at=?, message_id=?, error=? WHERE id=?",
                     (status, now() if status == "sent" else None, reply.message_id, reply.error, row["id"]),
                 )
-                if status in ("sent", "unknown") and payload.get("object_id"):
-                    db.execute(
-                        "INSERT OR REPLACE INTO digest_shown VALUES (?,?,?,?)",
-                        (payload["object_id"], now(), payload.get("price_eur"), payload.get("reason", "")),
-                    )
+                if status in ("sent", "unknown"):
+                    _shown(db, payload)
             if status != "pending":
                 break
             sleep(wait)
         done[status] = done.get(status, 0) + 1
         sleep(spacing)
     return done
+
+
+def _shown(db: sqlite3.Connection, payload: dict[str, Any]) -> None:
+    if payload.get("object_id"):
+        db.execute(
+            "INSERT OR REPLACE INTO digest_shown VALUES (?,?,?,?)",
+            (payload["object_id"], now(), payload.get("price_eur"), payload.get("reason", "")),
+        )
