@@ -56,6 +56,13 @@ def test_exposure_does_not_mix_two_kinds_of_dates() -> None:
     assert (answer["basis"], answer["n"], answer["median_days"]) == ("published", 9, 21)
 
 
+def test_auto_refreshed_dates_make_exposure_unknown() -> None:
+    boards = [item(k, published_at=D1) for k in range(20)]
+    few = [item(k, refreshed=True) for k in range(30, 35)]
+    assert m.exposure([*boards, *few], NOW)["median_days"] == 21
+    assert m.exposure([*boards, *few, item(40, refreshed=True)], NOW)["n"] == 0
+
+
 def test_drops_need_two_days_of_watching() -> None:
     once = item(1, tracks=(track([(D1, 300_000), (D1[:12] + "8" + D1[13:], 290_000)], D1, D1),))
     fell = item(2, tracks=(track([(D1, 300_000), (D10, 270_000)], D1, D22),))

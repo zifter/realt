@@ -16,7 +16,7 @@ from dataclasses import dataclass, replace
 from typing import Any, NamedTuple
 
 from realt.analytics.items import Item
-from realt.analytics.stats import quantile, solve, weighted_quantile
+from realt.analytics.stats import median, quantile, solve, weighted_quantile
 
 MIN_PEERS = 8  # меньше независимых похожих — оценки нет
 MAX_PEERS = 24
@@ -27,6 +27,8 @@ MAX_SPREAD = 0.60  # ширина «обычных» цен относитель
 OUTLIER = 0.55  # отклонение, при котором вероятнее ошибка в данных, чем выгодная цена
 MIN_GAP = 0.07  # отличие меньше 7 % — «как у похожих», даже если диапазон узкий
 NOISY = (11.0, 16.0)  # обычная ошибка, %: выше первой нет высокой уверенности, выше второй — и средней
+STRETCH = (0.18, 0.25)  # сумма поправок: больше первой — не высокая уверенность, больше второй — низкая
+BIG_GAP = 0.25  # при таком отличии чаще всего есть причина, которой нет в данных
 MIN_CHECK = 20  # меньше проверенных объектов — ошибку не называем
 MIN_MODEL = 40  # меньше объектов с площадью — поправки не считаем
 SHRINK = 6.0  # сколько объектов нужно району, чтобы его уровень цен учитывался наполовину
@@ -202,7 +204,7 @@ class Peer:
 
 
 class Pool:
-    """Живые объекты одного снимка, разложенные по районам, поясам и округам."""
+    """Живые объекты одного снимка, разложенные по районам и поясам."""
 
     def __init__(self, items: Iterable[Item], year: int) -> None:
         self.items = [i for i in items if i.status != "removed" and usable(i)]
@@ -224,12 +226,12 @@ class Pool:
             found.append(("area", ("area", kind, district, item.area_id)))
         if item.zone:
             found.append(("zone", ("zone", kind, district, item.zone)))
-        return [*found, ("district", ("district", kind, district))]
+        return found
 
     def similar(self, item: Item, model: Model) -> tuple[str, list[Peer]]:
-        """Сначала тот же район, если похожих мало — тот же пояс, затем весь округ."""
+        """Сначала тот же район, если похожих мало — тот же пояс. Весь округ слишком разный: лучше отказ."""
         mine = Ready.of(item, model)
-        level, peers = "district", []
+        level, peers = "area", []
         for place, key in self.places(item):
             level = place
             peers = _distinct(p for other in self.shelves[key] if (p := _peer(mine, other)))
@@ -301,11 +303,16 @@ def warnings_for(item: Item) -> list[str]:
     return found
 
 
-def value(item: Item, pool: Pool, noise: float | None = None) -> dict[str, Any]:
-    """Оценка одного объекта по контракту Valuation. Объекты закрытых источников участвуют, но не показываются.
+class Noise(NamedTuple):
+    """Как сравнение обычно ошибается на таком жилье, в процентах. См. noise_by()."""
 
-    noise — обычная ошибка сравнения для такого жилья в процентах, см. noise_by().
-    """
+    error: float  # половина ошибок не больше
+    shift: float = 0.0  # обычный сдвиг: плюс — ожидаемая цена завышена
+    spread: float = 0.0  # половина ошибок вокруг сдвига не больше
+
+
+def value(item: Item, pool: Pool, noise: Noise | None = None) -> dict[str, Any]:
+    """Оценка одного объекта по контракту Valuation. Объекты закрытых источников участвуют, но не показываются."""
     warnings = warnings_for(item)
     if not item.price_eur:
         return refuse("no_price", "В объявлении нет цены.", warnings)
@@ -327,7 +334,7 @@ def value(item: Item, pool: Pool, noise: float | None = None) -> dict[str, Any]:
         warnings.append("area_ambiguous")
     level, peers = pool.similar(item, model)
     if len(peers) < MIN_PEERS:
-        text = f"Похожих объявлений только {len(peers)}, а нужно хотя бы {MIN_PEERS}."
+        text = f"Похожих объявлений в этом и похожих районах {len(peers)}, а нужно хотя бы {MIN_PEERS}."
         return refuse("few_peers", text, warnings, len(peers))
     pairs = [(p.ppm2, p.weight) for p in peers]
     middle = weighted_quantile(pairs, 0.5)
@@ -340,11 +347,11 @@ def value(item: Item, pool: Pool, noise: float | None = None) -> dict[str, Any]:
     if abs(diff) > OUTLIER:
         text = f"Цена м² отличается от похожих на {abs(round(diff * 100))} %: вероятнее ошибка в данных, чем такая цена."
         return refuse("outlier", text, [*warnings, "outlier"], len(peers))
-    gap = max(MIN_GAP, (noise or 0) / 100)
+    floor, ceiling = gates(noise)
     verdict = "near"
-    if diff < -gap and (item.ppm2 or 0) < low:
+    if diff < floor and (item.ppm2 or 0) < low:
         verdict = "below"
-    elif diff > gap and (item.ppm2 or 0) > high:
+    elif diff > ceiling and (item.ppm2 or 0) > high:
         verdict = "above"
     total = sum(p.weight for p in peers)
     factors = [
@@ -352,11 +359,14 @@ def value(item: Item, pool: Pool, noise: float | None = None) -> dict[str, Any]:
         for k, code in enumerate((*FACTORS, "area"))
         if abs(shift := sum(p.weight * p.shifts[k] for p in peers) / total) >= 0.01
     ]
+    sure = confidence(item, level, peers, width, noise)
+    if sure == "high" and abs(diff) > BIG_GAP:
+        sure = "medium"
     size = item.covered_m2
     shown = [p.item for p in peers if p.item.public][:8]
     result = {
         "verdict": verdict,
-        "confidence": confidence(item, level, len(peers), width, noise),
+        "confidence": sure,
         "diff_pct": round(diff * 100, 1),
         "expected_eur": _round(middle * size),
         "range_eur": [_round(low * size), _round(high * size)],
@@ -378,20 +388,49 @@ def value(item: Item, pool: Pool, noise: float | None = None) -> dict[str, Any]:
     return result
 
 
-def confidence(item: Item, level: str, n: int, width: float, noise: float | None = None) -> str:
-    """Сколько похожих, насколько близко они, насколько полны данные объекта и как часто ошибаемся здесь."""
-    if noise is not None and noise > NOISY[1]:
-        return "low"
+def gates(noise: Noise | None) -> tuple[float, float]:
+    """Границы отличия, за которыми цена «ниже» и «выше».
+
+    Мы собираем только часть рынка по цене. Если почти все похожие дороже нашего диапазона, любой объект из него
+    выглядит дешёвым. Поэтому отличие считаем от обычного сдвига, а не от нуля.
+    """
+    if noise is None:
+        return -MIN_GAP, MIN_GAP
+    usual = 1 / (1 + noise.shift / 100) - 1
+    return min(-MIN_GAP, usual - noise.spread / 100), max(MIN_GAP, usual + noise.spread / 100)
+
+
+def confidence(
+    item: Item, level: str, peers: Sequence[Peer], width: float, noise: Noise | None = None
+) -> str:
+    """Сколько похожих, насколько они близки, полны ли данные объекта и как часто ошибаемся на таком жилье."""
     gaps = (item.year_built is None and not item.new_build) + (item.new_build is None) + item.area_conflict
-    if level == "area" and n >= 12 and width <= 0.30 and gaps == 0 and (noise is None or noise <= NOISY[0]):
+    effort = stretch(peers)
+    error = noise.error if noise else 0
+    if error > NOISY[1] or effort > STRETCH[1] or unlike(item, peers):
+        return "low"
+    close = level == "area" and len(peers) >= 12 and width <= 0.30 and effort <= STRETCH[0]
+    if close and not gaps and error <= NOISY[0]:
         return "high"
-    if level != "district" and n >= 10 and width <= 0.42 and gaps <= 1:
-        return "medium"
-    return "low"
+    return "medium" if len(peers) >= 10 and width <= 0.42 and gaps <= 1 else "low"
+
+
+def stretch(peers: Sequence[Peer]) -> float:
+    """Сколько поправок в сумме понадобилось, чтобы сравнить: у оценщиков большие поправки — слабый аналог."""
+    total = sum(p.weight for p in peers)
+    return sum(p.weight * sum(abs(s) for s in p.shifts) for p in peers) / total
+
+
+def unlike(item: Item, peers: Sequence[Peer]) -> bool:
+    """Вторичку сравнили в основном с новостройками или наоборот."""
+    if item.new_build is None:
+        return False
+    total = sum(p.weight for p in peers)
+    return sum(p.weight for p in peers if p.item.new_build == (not item.new_build)) > total / 2
 
 
 def explain(
-    item: Item, result: dict[str, Any], peers: Sequence[Peer], noise: float | None, offset: float = 0.0
+    item: Item, result: dict[str, Any], peers: Sequence[Peer], noise: Noise | None, offset: float = 0.0
 ) -> list[str]:
     from realt.geo import areas
 
@@ -399,7 +438,6 @@ def explain(
     where = {
         "area": f"в районе «{names[item.area_id].name}»" if item.area_id in names else "в том же районе",
         "zone": "в похожих районах округа",
-        "district": "по всему округу",
     }[result["level"]]
     low, high = result["range_eur"]
     lines = [
@@ -408,10 +446,17 @@ def explain(
     ]
     diff = result["diff_pct"]
     if result["verdict"] == "near":
-        lines.append("Цена в обычном диапазоне похожих.")
+        inside = low <= (item.price_eur or 0) <= high
+        lines.append(
+            "Цена в обычном диапазоне похожих."
+            if inside
+            else "Цена немного за пределами диапазона, но отличие не больше обычной ошибки сравнения."
+        )
     else:
         side = "ниже" if diff < 0 else "выше"
         lines.append(f"Это на {abs(round(diff))} % {side} середины похожих.")
+        if abs(diff) > BIG_GAP * 100:
+            lines.append("Отличие большое: проверьте площадь, состояние и условия, причина может быть в них.")
     same = sum(p.item.vat == item.vat for p in peers)
     if item.vat == "extra":
         lines.append(f"Цена без НДС, как у {same} из {len(peers)} похожих: налог добавится к цене.")
@@ -419,8 +464,16 @@ def explain(
         lines.append("Не сказано, входит ли НДС: для новостройки это может изменить сравнение.")
     if item.year_built is None and not item.new_build:
         lines.append("Год постройки не указан, поправка на возраст неточная.")
-    if noise is not None and noise > NOISY[0]:
-        lines.append(f"Для такого жилья сравнение обычно ошибается примерно на {round(noise)} %.")
+    if unlike(item, peers):
+        what = ("новостройка", "вторичное жильё") if item.new_build else ("вторичное жильё", "новостройки")
+        lines.append(f"Это {what[0]}, а среди похожих в основном {what[1]}: сравнение неточное.")
+    if noise is not None and noise.error > NOISY[0]:
+        lines.append(f"Для такого жилья сравнение обычно ошибается примерно на {round(noise.error)} %.")
+    if noise is not None and noise.shift > MIN_GAP * 100:
+        lines.append(
+            f"Ожидаемая цена здесь обычно завышена примерно на {round(noise.shift)} %: похожие часто дороже "
+            "нашего диапазона. Вывод это учитывает."
+        )
     if offset < -SOURCE_ODD:
         lines.append(
             "Цена м² у этого источника систематически ниже, чем у других: вероятно, в площадь входят веранды. "
@@ -453,7 +506,13 @@ def value_all(
     """Оценки всех живых объектов. Похожие — только живые: снятые цены могли устареть."""
     pool = Pool(items, year)
     noise = noise_by(holdout(items, year) if misses is None else misses)
-    return {i.id: value(i, pool, noise.get((i.district, i.kind))) for i in items if i.status != "removed"}
+
+    def usual(item: Item) -> Noise | None:
+        found = noise.get((item.district, item.kind))
+        # Сдвиг измерен внутри целевого диапазона цен и вне его не действует.
+        return found if found is None or item.in_range else Noise(found.error, 0.0, found.error)
+
+    return {i.id: value(i, pool, usual(i)) for i in items if i.status != "removed"}
 
 
 def fold(item: Item, folds: int) -> int:
@@ -479,13 +538,19 @@ def holdout(items: Sequence[Item], year: int, folds: int = 5) -> list[Miss]:
     return result
 
 
-def noise_by(misses: Iterable[Miss]) -> dict[tuple[str, str | None], float]:
-    """Половина сравнений ошибается не больше чем на столько процентов, отдельно по округу и типу."""
+def noise_by(misses: Iterable[Miss]) -> dict[tuple[str, str | None], Noise]:
+    """Обычные ошибки отдельно по округу и типу жилья."""
     groups: dict[tuple[str, str | None], list[float]] = defaultdict(list)
     for item, error, _ in misses:
         if error is not None:
-            groups[item.district, item.kind].append(abs(error) * 100)
-    return {key: quantile(errors, 0.5) or 0.0 for key, errors in groups.items() if len(errors) >= MIN_CHECK}
+            groups[item.district, item.kind].append(error)
+    result = {}
+    for key, errors in groups.items():
+        if len(errors) >= MIN_CHECK:
+            shift = median(errors) or 0.0
+            around = median([abs((1 + e) / (1 + shift) - 1) for e in errors]) or 0.0
+            result[key] = Noise((median([abs(e) for e in errors]) or 0.0) * 100, shift * 100, around * 100)
+    return result
 
 
 def check(misses: Sequence[Miss]) -> list[dict[str, Any]]:
