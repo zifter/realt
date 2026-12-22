@@ -189,4 +189,9 @@ h2 { scroll-margin-top: calc(var(--top) + 14px); }
   .logo { font-size: 0; gap: 0; }
   .fresh { display: none; }
 }
+@media (max-width: 359px) {
+  .top { gap: 2px; }
+  .top nav a { padding: 0 4px; font-size: 13px; white-space: nowrap; }
+  .sort select { max-width: 160px; }
+}
 @media (min-width: 720px) and (max-width: 999px) { .top { gap: 12px; } }

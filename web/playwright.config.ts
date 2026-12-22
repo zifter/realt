@@ -12,7 +12,7 @@ export default defineConfig({
   retries: process.env.CI ? 1 : 0,
   timeout: 30_000,
   reporter: process.env.CI ? [["list"], ["github"]] : [["list"]],
-  use: { baseURL: `http://127.0.0.1:${PORT}`, channel: "chromium", locale: "ru-RU", timezoneId: "Asia/Nicosia", trace: "off" },
+  use: { baseURL: `http://127.0.0.1:${PORT}`, locale: "ru-RU", timezoneId: "Asia/Nicosia", trace: "off" },
   webServer: {
     command: `node tools/synthetic.mjs && node tools/build-site.mjs .synthetic --allow-synthetic && node tools/serve.mjs dist-test ${PORT}`,
     url: `http://127.0.0.1:${PORT}`,
@@ -20,8 +20,10 @@ export default defineConfig({
     reuseExistingServer: !process.env.CI,
   },
   projects: [
-    { name: "phone", use: { viewport: { width: 375, height: 740 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 } },
-    { name: "tablet", use: { viewport: { width: 768, height: 1024 } } },
-    { name: "desktop", use: { viewport: { width: 1440, height: 900 } } },
+    { name: "phone", use: { channel: "chromium", viewport: { width: 375, height: 740 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 } },
+    { name: "tablet", use: { channel: "chromium", viewport: { width: 768, height: 1024 } } },
+    { name: "desktop", use: { channel: "chromium", viewport: { width: 1440, height: 900 } } },
+    // Safari на айфоне. Карту на WebGL здесь не проверяем: в сборке WebKit без экрана она работает иначе, чем на телефоне.
+    { name: "iphone", testIgnore: "map.spec.ts", use: { browserName: "webkit", viewport: { width: 390, height: 664 }, hasTouch: true, isMobile: true, deviceScaleFactor: 3 } },
   ],
 });
