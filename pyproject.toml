@@ -14,7 +14,7 @@ dependencies = [
 realt = "realt.cli:main"
 
 [dependency-groups]
-dev = ["mypy>=1.18", "pytest>=8.4", "ruff>=0.14"]
+dev = ["jsonschema>=4.25", "mypy>=1.18", "pytest>=8.4", "ruff>=0.14"]
 # Нужна только для разовой пересборки data/geo из OSM-экстракта (scripts/build_geo.py).
 geo = ["osmium>=4.1", "shapely>=2.1"]
 
