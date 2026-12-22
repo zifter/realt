@@ -149,3 +149,8 @@ def test_catalog_section_does_not_flip_the_kind(db: sqlite3.Connection, ingest: 
     for at, kind in ((T1, "house"), (T1, "apartment"), (T2, "house")):
         ingest.observe(seen(kind=kind), at)
     assert [e[0] for e in events(db)] == ["new"]
+
+
+def test_apartment_has_no_plot(db: sqlite3.Connection, ingest: Ingest) -> None:
+    ingest.observe(seen(kind="apartment", plot_m2=101), T1)
+    assert "plot_m2" not in json.loads(db.execute("SELECT current FROM listing").fetchone()[0])

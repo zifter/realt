@@ -25,7 +25,7 @@ def report(db: sqlite3.Connection, settings: Settings) -> dict[str, Any]:
         return not stamp or moment - datetime.fromisoformat(stamp) > timedelta(hours=hours)
 
     # У только что установленного монитора шаги ещё не успели выполниться — это не поломка.
-    born = db.execute("SELECT MIN(started_at) FROM job").fetchone()[0]
+    born = db.execute("SELECT MIN(started_at) FROM run").fetchone()[0]
     jobs = {}
     for name, hours in JOB_LIMITS.items():
         last = db.execute(
