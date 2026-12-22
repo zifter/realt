@@ -212,10 +212,7 @@ def reachable(ident: int, sleep: Callable[[float], None]) -> bool:
 def weekly(db: sqlite3.Connection, analysis: Analysis, moment: datetime) -> str | None:
     """Обзор недели одним сообщением. Цифры — цены предложения, рядом размер выборки."""
     since = (moment - timedelta(days=7)).astimezone(UTC).isoformat(timespec="seconds")
-    alive = [
-        i for i in analysis.items.values()
-        if i.status != "removed" and i.price_eur is not None and CORE[0] <= i.price_eur <= CORE[1]
-    ]  # fmt: skip
+    alive = [i for i in analysis.on_sale if i.price_eur is not None and CORE[0] <= i.price_eur <= CORE[1]]
     if not alive:
         return None
     fresh = sum(bool(i.listed_at and i.listed_at >= since) for i in alive)
