@@ -1,0 +1,152 @@
+from __future__ import annotations
+
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+import pytest
+from pydantic import ValidationError
+
+from analytics.helpers import NOW, item
+from realt.analytics import analyse, pick_top
+from realt.analytics.items import Item
+from realt.analytics.picks import Criteria, Pick, Shown, load_criteria, select
+
+SINCE = datetime(2026, 12, 21, 9, tzinfo=UTC)
+FRESH, OLD = "2026-12-22T06:00:00+00:00", "2026-12-10T06:00:00+00:00"
+WISH = Criteria(price_max=350_000, bedrooms=(2, 3), bedrooms_best=(2,), year_min=2010, year_best=2020)
+
+
+def view(diff: float | None = -15, confidence: str = "high", **changes: Any) -> dict[str, Any]:
+    verdict = "insufficient" if diff is None else "below" if diff < -7 else "above" if diff > 7 else "near"
+    return {
+        "verdict": verdict, "confidence": None if diff is None else confidence, "diff_pct": diff,
+        "n": 14, "refusal": "few_peers" if diff is None else None,
+    } | changes  # fmt: skip
+
+
+def choose(
+    *pairs: tuple[Item, dict[str, Any]], shown: dict[int, Shown] | None = None, criteria: Criteria = WISH
+) -> list[Pick]:
+    return select(
+        [i for i, _ in pairs],
+        {i.id: v for i, v in pairs},
+        {"germasogeia": 80.0},
+        shown or {},
+        criteria,
+        SINCE,
+        NOW,
+    )
+
+
+def fresh(ident: int = 1, **changes: Any) -> Item:
+    """Разная площадь у разных номеров, чтобы объекты не считались одной и той же квартирой."""
+    return item(ident, **({"listed_at": FRESH, "title_deed": True, "covered_m2": 80 + 4 * ident} | changes))
+
+
+def test_only_new_cheaper_and_returned() -> None:
+    silent = item(1)  # висело при первом обходе
+    stale = fresh(2, listed_at=OLD)
+    cut = fresh(3, listed_at=None, price_from=330_000, price_changed_at=FRESH)
+    rise = fresh(4, listed_at=None, price_from=280_000, price_changed_at=FRESH)
+    back = fresh(5, listed_at=None, returned_at=FRESH)
+    gone = fresh(6, status="missing")
+    found = choose(*((i, view()) for i in (silent, stale, cut, rise, back, gone)))
+    assert {p.object_id: p.reason for p in found} == {3: "price_down", 5: "returned"}
+    assert next(p for p in found if p.object_id == 3).old_price_eur == 330_000
+
+
+def test_never_padded_with_weak_options() -> None:
+    dear = fresh(1), view(20)
+    blank = fresh(2, area_id=None, bedrooms=None, year_built=None, condition=None, vat=None, title_deed=None)
+    assert choose(dear, (blank, view(None))) == []
+
+
+def test_at_most_three_best_first() -> None:
+    found = choose(*((fresh(k), view(-8 - k)) for k in range(1, 7)))
+    assert [p.object_id for p in found] == [6, 5, 4]
+    assert [p.score for p in found] == sorted((p.score for p in found), reverse=True)
+
+
+def test_neighbours_from_one_project_take_one_place() -> None:
+    clones = [(fresh(k, covered_m2=80), view()) for k in range(1, 6)]
+    assert len(choose(*clones)) == 1
+
+
+def test_shown_object_returns_only_after_real_change() -> None:
+    seen = {1: Shown(OLD, 300_000)}
+    cut = {"listed_at": None, "price_from": 300_000, "price_changed_at": FRESH}
+    assert choose((fresh(1, **cut, price_eur=298_000), view()), shown=seen) == []
+    assert len(choose((fresh(1, **cut, price_eur=290_000), view()), shown=seen)) == 1
+    assert len(choose((fresh(1, listed_at=None, returned_at=FRESH), view()), shown=seen)) == 1
+
+
+def test_personal_limits_reject_known_and_keep_unknown() -> None:
+    assert choose((fresh(1, price_eur=360_000), view())) == []
+    assert choose((fresh(1, bedrooms=1), view())) == []
+    assert choose((fresh(1, year_built=2005), view())) == []
+    (kept,) = choose((fresh(1, year_built=None), view()))
+    assert "год постройки" in kept.clarify
+
+
+def test_future_completion_year_is_not_ready_housing() -> None:
+    ready = WISH.model_copy(update={"conditions": ("new", "resale")})
+    assert choose((fresh(1, condition="new", year_built=2028), view()), criteria=ready) == []
+    assert len(choose((fresh(1, condition="new", year_built=2026), view()), criteria=ready)) == 1
+
+
+def test_too_cheap_is_not_the_best() -> None:
+    odd, good = (choose((fresh(1), view(d)))[0].parts["price"] for d in (-42, -20))
+    assert odd < good
+
+
+def test_confidence_and_suspicion() -> None:
+    sure, unsure = (choose((fresh(1), view(-15, c)))[0].score for c in ("high", "low"))
+    assert sure > unsure
+    assert choose((fresh(1), view(None, refusal="outlier"))) == []
+    assert "почему так дёшево" in choose((fresh(1), view(-28)))[0].clarify
+
+
+def test_why_is_one_short_line() -> None:
+    (pick,) = choose((fresh(1, listed_at=None, price_from=330_000, price_changed_at=FRESH), view()))
+    assert pick.why == "Подешевело на 9 %, на 15 % дешевле 14 похожих, спален: 2, 2026 год"
+    assert "сколько НДС добавится к цене" in pick.clarify
+
+
+def test_criteria_file(tmp_path: Path) -> None:
+    path = tmp_path / "criteria.toml"
+    path.write_text('price_max = 250000\nkinds = ["house"]\n[weights]\nprice = 60\n', "utf-8")
+    loaded = load_criteria(path)
+    assert (loaded.price_max, loaded.kinds, loaded.weights.price, loaded.weights.area) == (
+        250_000,
+        ("house",),
+        60,
+        15,
+    )
+    path.write_text("price_maximum = 250000\n", "utf-8")
+    with pytest.raises(ValidationError):
+        load_criteria(path)
+
+
+def test_empty_database_gives_valid_empty_answers(db: Any) -> None:
+    a = analyse(db, NOW)
+    assert a.market == {"rows": []}
+    assert {r["n"] for r in a.method["model_check"]} == {0}
+    assert all(s["points"] == [] and s["status"] == "insufficient" for s in a.trends["series"])
+    assert len(a.areas["areas"]) > 100
+    assert pick_top(a, {}, Criteria(), SINCE) == []
+
+
+def test_official_series_are_documented_and_plausible(db: Any) -> None:
+    series = {s["id"]: s for s in analyse(db, NOW).official["series"]}
+    for one in series.values():
+        assert one["url"].startswith("https://") and one["licence"] and one["limits"] and one["points"]
+        keys = [(p["period"], p["district"]) for p in one["points"]]
+        assert len(keys) == len(set(keys))
+        assert all(p["value"] >= 0 for p in one["points"])
+    contracts = [
+        p["value"]
+        for p in series["dls-contracts"]["points"]
+        if p["period"].startswith("2025") and p["district"] == "paphos"
+    ]
+    assert sum(contracts) == 3567  # годовой итог из той же публикации
