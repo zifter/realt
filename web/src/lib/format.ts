@@ -41,6 +41,9 @@ export function meters(value: number): string {
   return `${tenth.format(value / 1000)}${NBSP}км`;
 }
 
+/** Готовые фразы из выгрузки: число не должно рваться между разрядами и единицей. */
+export const tidy = (text: string) => text.replace(/(\d) (?=\d{3}(?!\d))/g, `$1${NBSP}`).replace(/(\d) (?=[€%])/g, `$1${NBSP}`);
+
 const dayMonth = new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "long", timeZone: "Asia/Nicosia" });
 const dayMonthYear = new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Nicosia" });
 const dayShort = new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "short", timeZone: "Asia/Nicosia" });

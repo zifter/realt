@@ -7,7 +7,7 @@ const FILES = ["manifest", "objects", "areas", "market", "trends", "official", "
 const EMAIL = /[\w.+-]+@[\w-]+\.[a-z]{2,}/i;
 // Кипрские и международные номера. Адреса страниц проверяем отдельно: в них встречаются длинные номера объявлений.
 const PHONE = /(?:\+|\b00)\d[\d\s().-]{7,}\d|\b(?:357[\s-]?)?(?:9[4-9]|2[2-6])[\s-]?\d{3}[\s-]?\d{3}\b/;
-const URL_PII = /[\w.+-]+@[\w-]+\.[a-z]{2,}|(?:tel|phone|whatsapp|wa\.me)[=:/]/i;
+const URL_PII = /[\w.+-]+@[\w-]+\.[a-z]{2,}|[?&](?:tel|phone|mobile|whatsapp|email)=|\bwa\.me\/|\/tel:/i;
 
 let compiled;
 function validators() {
