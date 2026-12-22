@@ -33,6 +33,8 @@ export default defineConfig({
   plugins: [preact(), localFiles()],
   build: {
     target: "es2023",
+    // Больше обычного только карта, и она грузится отдельно от остального сайта.
+    chunkSizeWarningLimit: 1200,
     rolldownOptions: {
       // Рабочий файл карты называем .js: не каждый хостинг знает тип .mjs.
       output: { assetFileNames: (asset) => (asset.names.some((n) => n.endsWith(".mjs")) ? "assets/[name]-[hash].js" : "assets/[name]-[hash][extname]") },

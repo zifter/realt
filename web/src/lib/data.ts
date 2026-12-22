@@ -21,8 +21,8 @@ function resource<T>(path: string): Resource<T> {
     try {
       state.value = { state: "ready", value: await getJson<T>(path) };
     } catch (error) {
+      // Сами не повторяем: load() зовут при отрисовке, и без сети запросы пошли бы по кругу. Повтор — по кнопке.
       state.value = { state: error instanceof Missing ? "missing" : "error" };
-      if (!(error instanceof Missing)) started = false;
     }
   };
   return {

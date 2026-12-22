@@ -35,7 +35,7 @@ function Listed() {
       <div class="list-head">
         <p class="list-count" role="status">
           <strong>{objectsWord(items.length)}</strong>
-          {price == null ? null : <span>медиана {euro(price)}{meter == null ? "" : `, ${ppm2(meter)}`}</span>}
+          {price == null ? null : <span>медиана {euro(price)}{meter == null ? null : <span class="list-ppm2">, {ppm2(meter)}</span>}</span>}
         </p>
         <label class="sort">
           <span class="sr-only">Порядок</span>

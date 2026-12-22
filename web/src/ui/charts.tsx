@@ -77,7 +77,8 @@ export function LineChart({ series, show, axis, label, step = false, height = 22
   const every = Math.max(1, Math.ceil(xs.length / Math.max(2, Math.floor(width / 84))));
   // Подписи под осью не должны налезать друг на друга, даже если даты стоят неровно.
   const shown: number[] = [];
-  xs.forEach((x, i) => { if ((i % every === 0 || i === xs.length - 1) && (!shown.length || X(x) - X(shown.at(-1)!) > 64)) shown.push(x); });
+  const room = (x: number) => (shown.length ? X(x) - X(shown.at(-1)!) > (X(shown.at(-1)!) < 30 ? 100 : 76) : true);
+  xs.forEach((x, i) => { if (i % every === 0 && room(x)) shown.push(x); });
   return (
     <figure class="chart">
       {series.length > 1 ? <figcaption class="chart-legend">{series.map((s) => <span key={s.id}><i class={`key tone-${s.tone}`} />{s.name}</span>)}</figcaption> : null}

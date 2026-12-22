@@ -1,0 +1,69 @@
+import AxeBuilder from "@axe-core/playwright";
+import type { Page } from "@playwright/test";
+import { count, data, expect, isPhone, test } from "./base";
+
+// Короткие проверки с настоящим WebGL. Движение выключено, чтобы карта не перерисовывалась зря.
+test.use({ webgl: true, launchOptions: { args: process.platform === "darwin" ? ["--use-angle=metal"] : ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] } });
+test.describe.configure({ mode: "serial" });
+test.beforeEach(async ({ page }) => { await page.emulateMedia({ reducedMotion: "reduce" }); });
+
+const total = data.objects.objects.length;
+async function open(page: Page, path = "/") {
+  await page.goto(isPhone(page) ? path.replace(/$/, path.includes("?") ? "&view=map" : "?view=map") : path);
+  await expect(page.locator(".pin").first()).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator(".map-wait")).toHaveCount(0, { timeout: 20_000 });
+}
+const pinsTotal = (page: Page) => page.evaluate(() => [...document.querySelectorAll(".pin")].reduce((s, p) => s + (p.classList.contains("pin-many") ? Number(p.querySelector("b")!.textContent!.replace(/\D/g, "")) : 1), 0));
+
+test("на карте все объекты с местом, авторство видно, подписи меток читаются", async ({ page }) => {
+  await open(page);
+  const { violations } = await new AxeBuilder({ page }).include(".map-pane").withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
+  expect(violations.map((v) => `${v.id}: ${v.nodes.slice(0, 3).map((n) => `${n.target.join(" ")} ${n.any[0]?.message ?? ""}`).join(" | ")}`)).toEqual([]);
+  expect(await pinsTotal(page)).toBe(data.objects.objects.filter((o) => o.geo).length);
+  await expect(page.locator(".maplibregl-ctrl-attrib")).toContainText("OpenStreetMap");
+});
+
+test("нажатие на кластер приближает, список и адрес следуют за картой", async ({ page }) => {
+  await open(page);
+  const pins = await page.locator(".pin").count();
+  await page.locator(".pin-many").first().click();
+  await expect(page).toHaveURL(/box=/);
+  await expect.poll(() => page.locator(".pin").count()).not.toBe(pins);
+  if (isPhone(page)) await page.getByRole("button", { name: /^Список/ }).click();
+  await expect.poll(() => count(page)).toBeLessThan(total);
+  await expect(page.getByText("Показано то, что видно на карте.")).toBeVisible();
+});
+
+test("наведение связывает список и карту в обе стороны", async ({ page }) => {
+  test.skip(isPhone(page), "на телефоне наведения нет");
+  await open(page);
+  const withPlace = page.locator(".row").filter({ hasNotText: "район неизвестен" }).first();
+  await withPlace.hover();
+  await expect(page.locator(".pin[data-hot]")).toHaveCount(1);
+  await page.mouse.move(5, 5);
+  await expect(page.locator(".pin[data-hot]")).toHaveCount(0);
+  const biggest = await page.locator(".pin-many b").evaluateAll((all) => all.map((b) => Number(b.textContent!.replace(/\D/g, ""))).reduce((best, n, i, list) => (n > list[best]! ? i : best), 0));
+  await page.locator(".pin-many").nth(biggest).hover();
+  await expect(page.locator(".row[data-hot]").first()).toBeAttached();
+});
+
+test("выбор объекта на карте", async ({ page }) => {
+  const near = data.objects.objects.find((o) => o.geo?.precision === "approx")!;
+  const { lat, lng } = near.geo!;
+  await open(page, `/?box=${lat - 0.002},${lng - 0.003},${lat + 0.002},${lng + 0.003}`);
+  const pin = page.locator(".pin:not(.pin-many)").first();
+  await pin.click();
+  await expect(page).toHaveURL(/\/o\/\d+/);
+  await expect(page.locator(".pin[data-chosen]")).toHaveCount(1);
+  if (isPhone(page)) {
+    // Карта остаётся на экране, объект показан карточкой снизу.
+    await page.locator(".peek-link").click();
+    await expect(page).not.toHaveURL(/view=map/);
+  }
+  await expect(page.getByRole("heading", { level: 2, name: "История" })).toBeVisible();
+});
+
+test("округ двигает карту, фильтры оставляют только подходящие метки", async ({ page }) => {
+  await open(page, "/?d=paphos&kind=house");
+  expect(await pinsTotal(page)).toBe(data.objects.objects.filter((o) => o.geo && o.district === "paphos" && o.kind === "house").length);
+});

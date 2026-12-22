@@ -64,10 +64,10 @@ export function Skeleton({ rows = 6, label = "Загружаем" }: { rows?: nu
   );
 }
 
-export function Notice({ title, children, actions }: { title: string; children?: ComponentChildren; actions?: ComponentChildren }) {
+export function Notice({ title, children, actions, main }: { title: string; main?: boolean; children?: ComponentChildren; actions?: ComponentChildren }) {
   return (
     <div class="notice">
-      <h2>{title}</h2>
+      {main ? <h1>{title}</h1> : <h2>{title}</h2>}
       {children}
       {actions ? <div class="notice-actions">{actions}</div> : null}
     </div>

@@ -20,7 +20,7 @@ interface Sum { min: number; below: number; near: number; above: number; insuffi
 
 /** Глубже этого масштаба карта не приближается, поэтому и кластеры дальше не делим. */
 export const DEEPEST = 17;
-const RADIUS = 58;
+const RADIUS = 66;
 
 export class Clusters {
   private index: Supercluster<Leaf, Sum>;
