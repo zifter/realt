@@ -100,6 +100,32 @@ def test_undelivered_cards_are_not_reported_as_sent(fakes: Fakes, monkeypatch: p
         fakes.run()
 
 
+def test_week_in_review_counts_only_the_chosen_prices(db: sqlite3.Connection) -> None:
+    def item(price: int, **more: Any) -> Any:
+        fields = {
+            "district": "paphos",
+            "kind": "apartment",
+            "bedrooms": 2,
+            "ppm2": 3000.0,
+            "price_eur": price,
+        }
+        empty = dict.fromkeys(("listed_at", "ended_at", "price_changed_at", "price_from"))
+        return SimpleNamespace(**(empty | fields | more))
+
+    recent = (MORNING - timedelta(days=1)).astimezone(UTC).isoformat(timespec="seconds")
+    live = [item(300_000) for _ in range(10)]
+    live += [
+        item(280_000, listed_at=recent),
+        item(290_000, price_changed_at=recent, price_from=310_000),
+        item(600_000, listed_at=recent),
+    ]
+    sold = [item(350_000, ended_at=recent), item(700_000, ended_at=recent)]
+    analysis: Any = SimpleNamespace(on_sale=live, items=dict(enumerate([*live, *sold])))
+    text = digest.weekly(db, analysis, MORNING)
+    assert text and "450 тыс. €: 12. Новых за неделю: 1, подешевели: 1, сняты: 1." in text
+    assert "(12 объявл.)" in text
+
+
 def test_health_sees_stale_and_broken_steps(db: sqlite3.Connection, tmp_path: Path) -> None:
     settings = Settings(tmp_path)
     for name in health.JOB_LIMITS:
