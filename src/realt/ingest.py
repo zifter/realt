@@ -11,13 +11,14 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from collections.abc import Collection
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any
 
 from realt import geo
 from realt.db import tx
-from realt.model import ORIGIN_RANK, Fact, Gone, Observation, Segment
+from realt.model import ORIGIN_RANK, Fact, Gone, Observation, Origin, Segment
 
 # Изменения этих полей попадают в историю. Фото, заголовок и координаты — нет: в них много шума.
 TRACKED = (
@@ -46,6 +47,11 @@ class Counters:
         return {k: v for k, v in self.__dict__.items() if v}
 
 
+# Места, которые страница заменяет целиком: каталог — свою строку, карточка — всё остальное.
+LIST: tuple[Origin, ...] = ("list",)
+DETAIL: tuple[Origin, ...] = ("structured", "detail", "text")
+
+
 @dataclass
 class Ingest:
     db: sqlite3.Connection
@@ -53,10 +59,23 @@ class Ingest:
     count: Counters = field(default_factory=Counters)
 
     def observe(
-        self, obs: Observation, at: str, *, segment: Segment | None = None, detail: bool = False
+        self,
+        obs: Observation,
+        at: str,
+        *,
+        segment: Segment | None = None,
+        detail: bool = False,
+        full: Collection[Origin] = (),
     ) -> int:
-        """Записать наблюдение живого объявления. Возвращает id."""
+        """Записать наблюдение живого объявления. Возвращает id.
+
+        full — места, которые мы сейчас прочитали целиком: чего в них больше нет, то источник убрал.
+        """
         _check_place(obs)
+        if detail:
+            full = DETAIL
+        elif segment:
+            full = LIST
         with tx(self.db):
             row = self.db.execute(
                 "SELECT * FROM listing WHERE source=? AND key=?", (obs.source, obs.key)
@@ -69,10 +88,12 @@ class Ingest:
             else:
                 listing_id = int(row["id"])
                 before = json.loads(row["current"])
-                if row["status"] != "active":
+                if (
+                    row["status"] == "removed"
+                ):  # из «не подтверждено» объявление не возвращается: оно и не уходило
                     self._event(listing_id, at, "returned", old=row["status"])
                     self.count.returned += 1
-            same_origin_changed = self._store_facts(listing_id, obs, at)
+            same_origin_changed = self._store_facts(listing_id, obs, at, full)
             after = self._effective(listing_id)
             self._diff(listing_id, at, before, after, same_origin_changed, is_new=row is None)
             self.db.execute(
@@ -119,9 +140,13 @@ class Ingest:
                 )
                 self._event(listing_id, at, "missing", new=reason)
                 self.count.missing += 1
+            # Чем дольше карточка не отвечает, тем реже спрашиваем: 20 часов, 40, 80 … до десяти дней.
+            misses = self.db.execute(
+                "SELECT missing_scans FROM listing WHERE id=?", (listing_id,)
+            ).fetchone()[0]
             self.db.execute(
-                """UPDATE listing SET missing_scans=missing_scans+1, next_check_at=? WHERE id=?""",
-                (_later(at, hours=20), listing_id),
+                "UPDATE listing SET missing_scans=missing_scans+1, next_check_at=? WHERE id=?",
+                (_later(at, hours=min(20 * 2 ** min(misses, 5), 240)), listing_id),
             )
 
     def still_live(self, listing_id: int, at: str) -> None:
@@ -143,7 +168,7 @@ class Ingest:
         self._event(cursor.lastrowid, at, "new")
         return cursor.lastrowid
 
-    def _store_facts(self, listing_id: int, obs: Observation, at: str) -> set[str]:
+    def _store_facts(self, listing_id: int, obs: Observation, at: str, full: Collection[Origin]) -> set[str]:
         """Поля, где тот же источник поля теперь говорит другое."""
         known = {
             (r["field"], r["origin"]): r["value"]
@@ -152,8 +177,19 @@ class Ingest:
             )
         }
         changed = set()
+        present = {(name, fact.origin) for name, facts in obs.facts.items() for fact in facts}
+        self.db.executemany(
+            "DELETE FROM listing_fact WHERE listing_id=? AND field=? AND origin=?",
+            [
+                (listing_id, name, origin)
+                for name, origin in known
+                if origin in full and (name, origin) not in present
+            ],
+        )
         for name, facts in obs.facts.items():
             for fact in facts:
+                if name == "kind" and fact.origin == "list" and (name, fact.origin) in known:
+                    continue  # часть домов каталог показывает и среди квартир: вид из каталога берём один раз
                 value = json.dumps(fact.value, ensure_ascii=False)
                 previous = known.get((name, fact.origin))
                 if previous == value:

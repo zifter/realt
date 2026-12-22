@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 import sqlite3
 import time
@@ -20,7 +21,7 @@ import httpx
 from realt import cards, geo
 from realt.db import tx
 from realt.http import Client, FetchError
-from realt.jobs import StepFailed
+from realt.jobs import Skipped, StepFailed
 from realt.publish import SITE, live_object
 from realt.settings import Settings
 from realt.sources.base import CORE
@@ -30,6 +31,7 @@ from realt.telegram_bot import Bot, enqueue, flush
 if TYPE_CHECKING:
     from realt.analytics import Analysis, Item, Pick
 
+log = logging.getLogger("realt.digest")
 CYPRUS = ZoneInfo("Asia/Nicosia")
 OPENS, CLOSES = 9, 11  # карточки нужны утром; позже данные уже не «сегодняшние»
 FRESH_HOURS = 5
@@ -165,16 +167,24 @@ def build(
     day: datetime,
     *,
     site: bool = True,
+    sleep: Callable[[float], None] = time.sleep,
 ) -> list[dict[str, object]]:
     """Картинки и тексты апдейта. Ничего не отправляет: этим же способом делается предпросмотр."""
     folder.mkdir(parents=True, exist_ok=True)
     result: list[dict[str, object]] = []
+    # Страница на сайте есть только у открытых источников и цен из выбранного диапазона.
+    paged = {
+        p.object_id for p in picks if analysis.items[p.object_id].public and CORE[0] <= p.price_eur <= CORE[1]
+    }
+    if site:
+        dead = {i for i in paged if not reachable(i, sleep)}
+        picks = [p for p in picks if p.object_id not in dead]
+        if dead and not picks:
+            raise StepFailed("карточки на сайте не открываются")
     for index, pick in enumerate(picks, 1):
         item = analysis.items[pick.object_id]
         buttons, photo_url = links(db, item.id)
-        if site and item.public:
-            if not live_object(item.id):
-                raise StepFailed(f"карточка {item.id} на сайте ещё не открывается")
+        if site and item.id in paged:
             buttons.append(("Карточка на realt.zifter.dev", f"{SITE}/o/{item.id}"))
         counter = date(day) + (f" · {index} из {len(picks)}" if len(picks) > 1 else "")
         card = view(item, pick, analysis, day, counter, fetch_photo(db, photo_url))
@@ -187,6 +197,16 @@ def build(
             }
         )  # fmt: skip
     return result
+
+
+def reachable(ident: int, sleep: Callable[[float], None]) -> bool:
+    for attempt in range(3):
+        if attempt:
+            sleep(20)
+        if live_object(ident):
+            return True
+    log.warning("карточка %s на сайте не открывается, в апдейт не берём", ident)
+    return False
 
 
 def weekly(db: sqlite3.Connection, analysis: Analysis, moment: datetime) -> str | None:
@@ -208,7 +228,10 @@ def weekly(db: sqlite3.Connection, analysis: Analysis, moment: datetime) -> str 
         and i.price_eur
         and i.price_eur < i.price_from
     ]
-    gone = sum(bool(i.ended_at and i.ended_at >= since) for i in analysis.items.values())
+    gone = sum(
+        bool(i.ended_at and i.ended_at >= since and i.price_eur and CORE[0] <= i.price_eur <= CORE[1])
+        for i in analysis.items.values()
+    )
     lines = [
         f"<b>Обзор недели · {date(moment)}</b>",
         f"В продаже от 200 до 450 тыс. €: {len(alive)}. Новых за неделю: {fresh}, подешевели: {len(cheaper)}, сняты: {gone}.",
@@ -242,14 +265,17 @@ def run(
     batch = moment.date().isoformat()
     closes = moment.replace(hour=CLOSES, minute=0, second=0, microsecond=0)
     if not OPENS <= moment.hour < CLOSES:
-        return "не время для апдейта"
-    if not db.execute("SELECT 1 FROM outbox WHERE batch=?", (batch,)).fetchone():
+        raise Skipped("не время для апдейта: только утром, пока данные сегодняшние")
+    queued = [r[0] for r in db.execute("SELECT status FROM outbox WHERE batch=?", (batch,))]
+    if queued and not {"pending", "sending"} & set(queued):
+        raise Skipped("сегодняшний апдейт уже обработан")
+    if not queued:
         while not fresh(db):
             if clock() + timedelta(minutes=3) >= closes:
                 raise StepFailed("к 11:00 нет свежего обхода и публикации: апдейт пропущен")
             sleep(180)
         analysis, picks = make(moment)
-        messages = build(db, analysis, picks, settings.cards / batch, moment)
+        messages = build(db, analysis, picks, settings.cards / batch, moment, sleep=sleep)
         review = weekly(db, analysis, moment) if moment.isoweekday() == 7 else None
         with tx(db):
             if review:

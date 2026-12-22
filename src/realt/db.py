@@ -41,18 +41,34 @@ def migrations() -> list[tuple[int, str, str]]:
 
 
 def migrate(db: sqlite3.Connection) -> int:
-    version = int(db.execute("PRAGMA user_version").fetchone()[0])
+    """Каждая миграция — одна транзакция; версия читается под блокировкой, чтобы не применить её дважды."""
     for number, name, sql in migrations():
-        if number <= version:
+        if number <= _version(db):
             continue
         try:
-            db.executescript(f"BEGIN IMMEDIATE;\n{sql}\nPRAGMA user_version={number};\nCOMMIT;")
+            with tx(db):
+                if number > _version(db):
+                    for statement in _statements(sql):
+                        db.execute(statement)
+                    db.execute(f"PRAGMA user_version={number}")
         except sqlite3.Error as error:
-            if db.in_transaction:
-                db.execute("ROLLBACK")
             raise RuntimeError(f"migration {name} failed: {error}") from error
-        version = number
-    return version
+    return _version(db)
+
+
+def _version(db: sqlite3.Connection) -> int:
+    return int(db.execute("PRAGMA user_version").fetchone()[0])
+
+
+def _statements(sql: str) -> Iterator[str]:
+    buffer = ""
+    for line in sql.splitlines(keepends=True):
+        buffer += line
+        if sqlite3.complete_statement(buffer):
+            yield buffer
+            buffer = ""
+    if buffer.strip():
+        yield buffer
 
 
 @contextmanager

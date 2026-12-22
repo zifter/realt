@@ -28,6 +28,7 @@ STALE_HOURS = 30
 KEEP_REMOVED_DAYS = 180
 ACTIVITY_DAYS = 90
 MAX_PAGES = 16_000
+UNCONFIRMED_DAYS = 21  # столько показываем объявление, которое не удаётся проверить
 SOURCE_RADIUS_M, AREA_RADIUS_M = 500, 1500
 FACT_FIELDS = (
     "price_eur", "vat", "kind", "subtype", "bedrooms", "bathrooms", "covered_m2", "plot_m2", "year_built",
@@ -76,13 +77,15 @@ class Exporter:
         shutil.rmtree(building, ignore_errors=True)
         (building / "objects").mkdir(parents=True)
         removed_after = (self.moment - timedelta(days=KEEP_REMOVED_DAYS)).isoformat()
+        unconfirmed_after = (self.moment - timedelta(days=UNCONFIRMED_DAYS)).isoformat()
         shown = {r[0] for r in self.db.execute("SELECT DISTINCT object_id FROM digest_shown")}
         objects, live, past = [], [], []
         for ident, item in self.analysis.items.items():
             if ident <= 0 or not item.public or item.kind is None or not self.listings.get(ident):
                 continue
             in_range = item.price_eur is not None and CORE[0] <= item.price_eur <= CORE[1]
-            if item.status != "removed" and in_range:
+            lost = item.status == "missing" and item.last_seen < unconfirmed_after
+            if item.status != "removed" and in_range and not lost:
                 objects.append(self.object(item))
                 live.append(item)
             elif (item.ended_at or removed_after) >= removed_after and self._was_in_range(ident):
@@ -101,8 +104,9 @@ class Exporter:
             if r["new_id"] in written
         }
         dump(building / "objects.json", {"objects": objects, "aliases": aliases})
-        for name in ("areas", "market", "trends", "official", "method"):
+        for name in ("areas", "trends", "official", "method"):
             dump(building / f"{name}.json", getattr(self.analysis, name))
+        dump(building / "market.json", honest_exposure(self.analysis.market))
         dump(building / "sources.json", {"sources": self.sources(), "activity": self.activity()})
         dump(building / "manifest.json", self.manifest())
         old = folder.with_name(folder.name + ".old")
@@ -287,6 +291,17 @@ class Exporter:
             days[row["day"]][row["kind"]] = row["n"]
         kinds = ("new", "price_down", "price_up", "removed", "returned")
         return [{"day": day} | {k: days[day][k] for k in kinds} for day in sorted(days)]
+
+
+def honest_exposure(market: dict[str, Any]) -> dict[str, Any]:
+    """Срок продажи — только по своим наблюдениям.
+
+    Доски обновляют даты публикации пачками, а быстро проданного в сегодняшнем каталоге уже нет, поэтому
+    медиана по датам досок показывает возраст залежавшихся объявлений, а не срок продажи.
+    """
+    unknown = {"n": 0, "median_days": None, "basis": None, "censored": None}
+    rows = [r | {"exposure": unknown} if r["exposure"]["basis"] == "published" else r for r in market["rows"]]
+    return market | {"rows": rows}
 
 
 def fact(name: str, value: Any, source: str, origin: str, others: list[tuple[str, Any]]) -> dict[str, Any]:

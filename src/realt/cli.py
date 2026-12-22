@@ -10,7 +10,7 @@ import os
 import shutil
 import sqlite3
 import sys
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -75,14 +75,25 @@ def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", stream=sys.stderr)
     logging.getLogger("httpx").setLevel(logging.WARNING)
     settings = Settings.load()
+    if args.command == "health":  # эти две команды нужны как раз тогда, когда база сломана
+        result = health.check(settings)
+        _print(result)
+        return int(not result["ok"])
+    if args.command == "restore":
+        return _guard(lambda: _print(backup.restore(settings, args.destination, args.name, local=args.local)))
     db = connect(settings.db)
     try:
-        return _dispatch(args, settings, db)
+        return _guard(lambda: _dispatch(args, settings, db))
+    finally:
+        db.close()
+
+
+def _guard(action: Callable[[], int | None]) -> int:
+    try:
+        return action() or 0
     except StepFailed as error:
         print(f"ошибка: {error}", file=sys.stderr)
         return 1
-    finally:
-        db.close()
 
 
 def _dispatch(args: argparse.Namespace, settings: Settings, db: sqlite3.Connection) -> int:
@@ -104,21 +115,16 @@ def _dispatch(args: argparse.Namespace, settings: Settings, db: sqlite3.Connecti
             with single(settings.lock):
                 _print(dedupe.run(db))
         case "export":
-            print(publish.export(settings, db))
+            with single(settings.lock):
+                print(publish.export(settings, db))
         case "publish":
             with single(settings.lock):
                 ok = step(db, "export", lambda: publish.export(settings, db))
                 return int(not (ok and step(db, "publish", lambda: publish.publish(settings))))
         case "backup":
             return int(not step(db, "backup", lambda: backup.create(settings)))
-        case "restore":
-            _print(backup.restore(settings, args.destination, args.name, local=args.local))
         case "digest":
             return _digest(args, settings, db)
-        case "health":
-            result = health.check(db, settings)
-            _print(result)
-            return int(not result["ok"])
     return 0
 
 
@@ -141,7 +147,7 @@ def daily(settings: Settings, db: sqlite3.Connection, args: argparse.Namespace) 
         "SELECT 1 FROM job WHERE name='backup' AND status='ok' AND finished_at>?", (since,)
     ).fetchone():
         step(db, "backup", lambda: backup.create(settings))  # сбой копии не отменяет обход и публикацию
-    health.check(db, settings)
+    health.check(settings)
     return int(not good)
 
 
@@ -165,9 +171,13 @@ def _digest(args: argparse.Namespace, settings: Settings, db: sqlite3.Connection
         }
         analysis = analyse(db, moment.astimezone(UTC))
         path = Path(config("digest").get("criteria", "~/.config/realt/criteria.toml")).expanduser()
-        # Только с открытой карточкой: по одной строке каталога не видно, готово ли жильё.
+        # Только прочитанные целиком: по одной строке каталога не видно, готово ли жильё.
         opened = {
-            r[0] for r in db.execute("SELECT DISTINCT object_id FROM listing WHERE detail_at IS NOT NULL")
+            r[0]
+            for r in db.execute(
+                """SELECT DISTINCT object_id FROM listing
+                   WHERE detail_at IS NOT NULL OR source LIKE 'tg\\_%' ESCAPE '\\'"""
+            )
         }
         picks = pick_top(analysis, shown, load_criteria(path), since, limit=40)
         return analysis, [p for p in picks if p.object_id in opened][:3]

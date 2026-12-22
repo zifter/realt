@@ -49,7 +49,7 @@ GROUPS = {
             "Cyprus_Prop",
             "Telegram: CypRus Недвижка",
             None,
-            "Публичная группа, аккаунт уже в ней состоит. Продажа и аренда вперемешку, берём только продажу. "
+            "Публичная группа. Продажа и аренда вперемешку, берём только продажу. "
             "Показываем факты и ссылку на сообщение, без текста, имён и телефонов.",
         ),
         Group(
@@ -57,7 +57,7 @@ GROUPS = {
             "arenda_cy",
             "Telegram: Paphos Property",
             "paphos",
-            "Публичная группа, аккаунт уже в ней состоит. Почти вся лента — аренда и поиск жилья; "
+            "Публичная группа. Почти вся лента — аренда и поиск жилья; "
             "продажа встречается редко. Показываем факты и ссылку, без текста, имён и телефонов.",
         ),
     )
@@ -74,7 +74,7 @@ def call(
     arguments: dict[str, Any],
     transport: httpx.BaseTransport | None = None,
     sleep: Callable[[float], None] = time.sleep,
-) -> list[dict[str, Any]]:
+) -> dict[str, Any]:
     """Один вызов локального сервиса. Всё, кроме чтения двух групп, запрещено кодом."""
     global _last
     if tool not in READ_TOOLS or arguments.get("chat_id") not in {g.chat for g in GROUPS.values()}:
@@ -95,7 +95,7 @@ def call(
             _last = time.monotonic()
             wait = re.search(r"Rate limit exceeded.*?waiting (\d+) seconds", answer)
             if not wait:
-                return _rows(answer)
+                return _reply(answer)
             sleep(int(wait.group(1)) + 5.0)
     raise FetchError("Telegram-сервис просит подождать")
 
@@ -118,26 +118,36 @@ def _post(endpoint: str, body: dict[str, Any], transport: httpx.BaseTransport | 
         raise FetchError("ответ Telegram-сервиса не разобран") from None
 
 
-def _rows(answer: str) -> list[dict[str, Any]]:
+def _reply(answer: str) -> dict[str, Any]:
     if answer.startswith("No messages found"):
-        return []
+        return {}
     try:
-        rows = json.loads(answer)["results"]
-    except (KeyError, TypeError, ValueError):
-        raise FetchError("ответ Telegram-сервиса не разобран") from None
-    return [row for row in rows if isinstance(row, dict)]
+        data = json.loads(answer)
+    except ValueError:
+        data = None
+    if not isinstance(data, dict):
+        raise FetchError("ответ Telegram-сервиса не разобран")
+    return data
 
 
-def fetch(group: Group, after_id: int | None, days: int = 60) -> list[dict[str, Any]]:
+def _rows(reply: dict[str, Any], key: str) -> list[dict[str, Any]]:
+    """Сообщения из ответа. Другая форма ответа — ошибка, а не «сообщений нет»."""
+    rows = reply.get(key, [] if not reply else None)
+    if not isinstance(rows, list):
+        raise FetchError("ответ Telegram-сервиса не разобран")
+    return [row for row in rows if isinstance(row, dict) and isinstance(row.get("id"), int)]
+
+
+def fetch(group: Group, after_id: int | None, days: int = 60, pages: int = 30) -> list[dict[str, Any]]:
     """Новые сообщения после курсора; при первом запуске — предложения за последние недели."""
     if after_id:
-        return call("get_messages_after", {"chat_id": group.chat, "after_id": after_id, "limit": 1000})
+        return _after(group, after_id, pages)
     found: dict[int, dict[str, Any]] = {}
     end = datetime.now(UTC).date() + timedelta(days=1)
     for _ in range(-(-days // 10)):
         start = end - timedelta(days=10)
         for query in ("продажа", "продается", "продаётся", "for sale"):
-            for row in call(
+            reply = call(
                 "list_messages",
                 {
                     "chat_id": group.chat,
@@ -146,11 +156,24 @@ def fetch(group: Group, after_id: int | None, days: int = 60) -> list[dict[str, 
                     "from_date": start.isoformat(),
                     "to_date": end.isoformat(),
                 },
-            ):
-                if isinstance(row.get("id"), int):
-                    found[row["id"]] = row
+            )
+            found |= {row["id"]: row for row in _rows(reply, "results")}
         end = start
     return [found[key] for key in sorted(found)]
+
+
+def _after(group: Group, after_id: int, pages: int) -> list[dict[str, Any]]:
+    """Лента после курсора. Сервис отдаёт не больше сотни сообщений; остаток дочитает следующий прогон."""
+    found: list[dict[str, Any]] = []
+    for _ in range(pages):
+        reply = call("get_messages_after", {"chat_id": group.chat, "after_id": after_id, "limit": 100})
+        rows = _rows(reply, "messages")
+        found += rows
+        newest = max((row["id"] for row in rows), default=after_id)
+        if not reply.get("has_more") or newest <= after_id:
+            break
+        after_id = newest
+    return found
 
 
 SALE = re.compile(r"\bпрода[юётжм]\w*|\bна продажу\b|\bfor sale\b|\bselling\b", re.I)

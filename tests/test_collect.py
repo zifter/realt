@@ -4,14 +4,18 @@ from __future__ import annotations
 
 import sqlite3
 from collections.abc import Iterator
+from pathlib import Path
 from typing import Any
 
 import httpx
 import pytest
 
+from realt import collect as collector
 from realt.collect import Crawl, Limits
+from realt.db import connect
 from realt.http import Client, FetchError
 from realt.ingest import Ingest
+from realt.jobs import StepFailed
 from realt.model import Gone, ListPage, Observation, Segment, SourceMeta
 from realt.sources.base import Source
 
@@ -112,16 +116,17 @@ def test_incomplete_catalog_proves_nothing(db: sqlite3.Connection, shop: Shop, f
         shop.broken = True
     else:
         shop.total = 100
-    ingest = crawl(db, shop)
+    with pytest.raises(FetchError):  # обойти не удалось ничего — это сбой прогона, а не успех
+        crawl(db, shop)
     assert status(db, "0") == "active"
-    assert ingest.count.errors
 
 
 def test_sudden_shrink_is_a_failure_until_confirmed(db: sqlite3.Connection, shop: Shop) -> None:
     crawl(db, shop)
     shop.catalog = {"11": 300_000}
     shop.details = {str(n): Gone(reason="http_404") for n in range(11)}
-    crawl(db, shop)
+    with pytest.raises(FetchError, match="сократился"):
+        crawl(db, shop)
     assert status(db, "0") == "active"
     crawl(db, shop)
     assert status(db, "0") == "removed"
@@ -138,3 +143,46 @@ def test_unreadable_cards_do_not_loop_forever(db: sqlite3.Connection, shop: Shop
     ingest: Any = crawl(db, shop)
     assert len(shop.opened) == 8
     assert ingest.count.errors
+
+
+def test_card_shown_by_catalog_is_not_removed(db: sqlite3.Connection, shop: Shop) -> None:
+    """Каталог показывает, карточка говорит «снято»: верим каталогу и спросим ещё раз позже."""
+    shop.details = {"3": Gone(reason="redirect_to_catalog")}
+    crawl(db, shop)
+    crawl(db, shop)
+    assert status(db, "3") == "active"
+    assert db.execute("SELECT COUNT(*) FROM event WHERE kind IN ('removed','returned')").fetchone()[0] == 0
+
+
+def test_site_that_denies_everything_removes_nothing(db: sqlite3.Connection, shop: Shop) -> None:
+    shop.catalog = {str(n): 300_000 for n in range(30)}
+    crawl(db, shop)
+    for n in range(10):
+        del shop.catalog[str(n)]
+    shop.details = {str(n): Gone(reason="http_404") for n in range(30)}
+    ingest = crawl(db, shop)
+    assert ingest.count.removed == 0
+    assert any("подряд" in e for e in ingest.count.errors)
+    # Контрольная карточка открывается — значит, десять снятых настоящие.
+    shop.details = {str(n): Gone(reason="http_404") for n in range(10)}
+    assert crawl(db, shop).count.removed == 10
+
+
+def test_bug_in_one_card_does_not_stop_the_source(db: sqlite3.Connection, shop: Shop) -> None:
+    shop.details = {"5": AttributeError("новая вёрстка")}
+    ingest = crawl(db, shop)
+    assert (ingest.count.details, ingest.count.detail_errors) == (11, 1)
+    assert db.execute("SELECT detail_attempts FROM listing WHERE key='5'").fetchone()[0] == 1
+
+
+def test_dead_network_is_not_success(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, shop: Shop) -> None:
+    path = tmp_path / "x.sqlite3"
+    monkeypatch.setattr(collector, "WEB", {"shop": lambda: shop})
+    monkeypatch.setattr(shop, "scan", lambda *_: (_ for _ in ()).throw(FetchError("ConnectError")))
+    assert collector.collect(path, ["shop"])["status"] == "failed"
+    db = connect(path)
+    row = db.execute("SELECT last_ok_at, last_error FROM source_state WHERE source='shop'").fetchone()
+    assert row["last_ok_at"] is None and "ConnectError" in row["last_error"]
+    db.close()
+    with pytest.raises(StepFailed, match="нет такого источника"):
+        collector.collect(path, ["shopp"])

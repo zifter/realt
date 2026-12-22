@@ -7,7 +7,7 @@ import pytest
 
 from realt import backup
 from realt.db import connect
-from realt.jobs import StepFailed, step
+from realt.jobs import Skipped, StepFailed, step
 
 
 def test_snapshot_of_live_database(tmp_path: Path) -> None:
@@ -46,3 +46,17 @@ def test_failed_step_is_logged_and_does_not_raise(db: sqlite3.Connection) -> Non
         ("backup", "failed", "нет места"),
         ("publish", "ok", "готово"),
     ]
+
+
+def test_only_own_unfinished_upload_is_cleaned() -> None:
+    assert backup.abandoned("realt-20260101T070000Z.sqlite3.zst.age.part")
+    assert not backup.abandoned("realt-20260101T070000Z.sqlite3.zst.age")
+    assert not backup.abandoned("other.part")
+
+
+def test_skipped_step_is_neither_success_nor_failure(db: sqlite3.Connection) -> None:
+    def early() -> str:
+        raise Skipped("рано")
+
+    assert step(db, "digest", early)
+    assert db.execute("SELECT status FROM job").fetchone()[0] == "skipped"
