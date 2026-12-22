@@ -1,0 +1,103 @@
+"""История полей и жизненный цикл: главные обещания монитора."""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from typing import Any
+
+import pytest
+
+from realt.ingest import Ingest
+from realt.model import Gone, Observation, Origin
+
+T1, T2, T3 = "2026-01-01T07:00:00+00:00", "2026-01-02T07:00:00+00:00", "2026-01-03T07:00:00+00:00"
+
+
+def seen(origin: Origin = "list", **fields: Any) -> Observation:
+    obs = Observation(source="demo", key="1", url="https://example.org/1")
+    for name, value in ({"price_eur": 300_000, "bedrooms": 2} | fields).items():
+        obs.add(name, value, origin=origin)
+    return obs
+
+
+def events(db: sqlite3.Connection) -> list[tuple[Any, ...]]:
+    return [tuple(r) for r in db.execute("SELECT kind, field, old, new FROM event ORDER BY id")]
+
+
+@pytest.fixture
+def ingest(db: sqlite3.Connection) -> Ingest:
+    return Ingest(db, None)
+
+
+def test_repeat_without_changes_adds_nothing(db: sqlite3.Connection, ingest: Ingest) -> None:
+    first = ingest.observe(seen(), T1)
+    assert ingest.observe(seen(), T2) == first
+    assert events(db) == [("new", None, None, None)]
+    assert db.execute("SELECT COUNT(*) FROM price_point").fetchone()[0] == 1
+    assert db.execute("SELECT first_seen, last_seen FROM listing").fetchone()[:] == (T1, T2)
+
+
+def test_price_history_keeps_every_step(db: sqlite3.Connection, ingest: Ingest) -> None:
+    for at, price in ((T1, 300_000), (T2, 280_000), (T3, 290_000)):
+        ingest.observe(seen(price_eur=price), at)
+    assert events(db)[1:] == [
+        ("price_down", "price_eur", "300000", "280000"),
+        ("price_up", "price_eur", "280000", "290000"),
+    ]
+    assert [r[0] for r in db.execute("SELECT price_eur FROM price_point ORDER BY at")] == [
+        300_000,
+        280_000,
+        290_000,
+    ]
+
+
+def test_fresh_list_price_beats_old_detail_price(db: sqlite3.Connection, ingest: Ingest) -> None:
+    ingest.observe(seen("structured"), T1, detail=True)
+    ingest.observe(seen("list", price_eur=250_000), T2)
+    current = json.loads(db.execute("SELECT current FROM listing").fetchone()[0])
+    assert current["price_eur"] == 250_000
+
+
+def test_better_origin_is_refinement_not_change(db: sqlite3.Connection, ingest: Ingest) -> None:
+    ingest.observe(seen("list", bedrooms=2), T1)
+    ingest.observe(seen("structured", bedrooms=3), T2)
+    assert [e[0] for e in events(db)] == ["new"]
+    assert json.loads(db.execute("SELECT current FROM listing").fetchone()[0])["bedrooms"] == 3
+
+
+def test_failed_check_is_missing_not_removed(db: sqlite3.Connection, ingest: Ingest) -> None:
+    listing = ingest.observe(seen(), T1)
+    ingest.unconfirmed(listing, T2, "HTTP 503")
+    ingest.unconfirmed(listing, T3, "HTTP 503")
+    row = db.execute("SELECT status, missing_scans, next_check_at FROM listing").fetchone()
+    assert (row["status"], row["missing_scans"]) == ("missing", 2)
+    assert row["next_check_at"] > T3
+    assert [e[0] for e in events(db)] == ["new", "missing"]
+
+
+def test_removed_once_and_can_return(db: sqlite3.Connection, ingest: Ingest) -> None:
+    listing = ingest.observe(seen(), T1)
+    ingest.gone(listing, Gone(reason="http_410"), T2)
+    ingest.gone(listing, Gone(reason="http_410"), T2)
+    ingest.observe(seen(price_eur=290_000), T3)
+    assert [e[0] for e in events(db)] == ["new", "removed", "returned", "price_down"]
+    assert db.execute("SELECT status FROM listing").fetchone()[0] == "active"
+
+
+def test_raw_value_and_origin_are_kept(db: sqlite3.Connection, ingest: Ingest) -> None:
+    obs = seen()
+    obs.add("covered_m2", 85, "85 m² covered", "detail")
+    ingest.observe(obs, T1)
+    row = db.execute("SELECT origin, raw FROM listing_fact WHERE field='covered_m2'").fetchone()
+    assert tuple(row) == ("detail", "85 m² covered")
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [("bedrooms", True), ("price_eur", 5), ("year_built", 3024), ("kind", "castle"), ("lat", 60.1)],
+)
+def test_implausible_values_stay_unknown(field: str, value: Any) -> None:
+    obs = Observation(source="demo", key="1", url="https://example.org/1")
+    obs.add(field, value)
+    assert obs.get(field) is None

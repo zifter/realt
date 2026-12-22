@@ -6,3 +6,10 @@
 node_modules/
 .venv/
 __pycache__/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.wrangler/
+/web/dist/
+/web/public/data/
+/var/

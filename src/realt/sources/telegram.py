@@ -1,0 +1,232 @@
+"""Публичные Telegram-группы: только чтение через локальный сервис владельца (адрес — в личном конфиге).
+
+Сервис держит единственную сессию владельца; новую мы не создаём. Вызвать можно лишь перечисленные
+ниже инструменты чтения и лишь для двух групп. Имена, телефоны и полный текст не сохраняются.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+import httpx
+
+from realt.http import FetchError
+from realt.model import Observation, SourceMeta
+from realt.settings import config
+from realt.sources import text
+
+READ_TOOLS = frozenset({"get_messages_after", "list_messages"})
+CONTACTS = re.compile(r"https?://\S+|www\.\S+|[\w.+-]+@[\w.-]+|@\w+|\+?\d[\d\s()\-]{8,}\d")
+
+
+class Group:
+    def __init__(self, source: str, chat: str, name: str, district: str | None, policy: str) -> None:
+        self.chat = chat
+        self.district = district
+        self.meta = SourceMeta(
+            id=source,
+            name=name,
+            kind="telegram",
+            homepage=f"https://t.me/{chat}",
+            public=True,
+            policy=policy,
+            checked_on="2026-12-22",
+        )
+
+
+GROUPS = {
+    group.meta.id: group
+    for group in (
+        Group(
+            "tg_cyprus_prop",
+            "Cyprus_Prop",
+            "Telegram: CypRus Недвижка",
+            None,
+            "Публичная группа, аккаунт уже в ней состоит. Продажа и аренда вперемешку, берём только продажу. "
+            "Показываем факты и ссылку на сообщение, без текста, имён и телефонов.",
+        ),
+        Group(
+            "tg_paphos",
+            "arenda_cy",
+            "Telegram: Paphos Property",
+            "paphos",
+            "Публичная группа, аккаунт уже в ней состоит. Почти вся лента — аренда и поиск жилья; "
+            "продажа встречается редко. Показываем факты и ссылку, без текста, имён и телефонов.",
+        ),
+    )
+}
+
+
+def call(
+    tool: str, arguments: dict[str, Any], transport: httpx.BaseTransport | None = None
+) -> list[dict[str, Any]]:
+    """Один вызов локального сервиса. Всё, кроме чтения двух групп, запрещено кодом."""
+    if tool not in READ_TOOLS or arguments.get("chat_id") not in {g.chat for g in GROUPS.values()}:
+        raise PermissionError(f"вызов {tool} не разрешён")
+    body = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "tools/call",
+        "params": {"name": tool, "arguments": arguments},
+    }
+    endpoint = config("telegram").get("reader_url")
+    if not endpoint:
+        raise FetchError("чтение Telegram не настроено")
+    try:
+        with httpx.Client(timeout=90, transport=transport) as client:
+            response = client.post(
+                endpoint, json=body, headers={"Accept": "application/json, text/event-stream"}
+            )
+            response.raise_for_status()
+    except httpx.HTTPError as error:
+        raise FetchError(f"локальный Telegram-сервис недоступен: {type(error).__name__}") from None
+    for line in response.text.splitlines():
+        if line.startswith("data: "):
+            reply = json.loads(line[6:])
+            result = reply.get("result") or {}
+            if result.get("isError") or "result" not in reply:
+                raise FetchError("локальный Telegram-сервис вернул ошибку")
+            try:
+                reply_text = result["content"][0]["text"]
+                if reply_text.startswith("No messages found"):
+                    return []
+                data = json.loads(reply_text)
+            except (KeyError, IndexError, ValueError) as error:
+                raise FetchError("ответ Telegram-сервиса не разобран") from error
+            rows = data.get("results", []) if isinstance(data, dict) else []
+            return [row for row in rows if isinstance(row, dict)]
+    raise FetchError("пустой ответ Telegram-сервиса")
+
+
+def fetch(group: Group, after_id: int | None, days: int = 60) -> list[dict[str, Any]]:
+    """Новые сообщения после курсора; при первом запуске — предложения за последние недели."""
+    if after_id:
+        return call("get_messages_after", {"chat_id": group.chat, "after_id": after_id, "limit": 1000})
+    found: dict[int, dict[str, Any]] = {}
+    end = datetime.now(UTC).date() + timedelta(days=1)
+    for _ in range(-(-days // 10)):
+        start = end - timedelta(days=10)
+        for query in ("продажа", "продается", "продаётся", "for sale"):
+            for row in call(
+                "list_messages",
+                {
+                    "chat_id": group.chat,
+                    "limit": 400,
+                    "search_query": query,
+                    "from_date": start.isoformat(),
+                    "to_date": end.isoformat(),
+                },
+            ):
+                if isinstance(row.get("id"), int):
+                    found[row["id"]] = row
+        end = start
+    return [found[key] for key in sorted(found)]
+
+
+SALE = re.compile(r"\bпрода[юётжм]\w*|\bна продажу\b|\bfor sale\b|\bselling\b", re.I)
+NOT_SALE = re.compile(
+    r"\b(?:аренд\w*|сда[юмёе]\w*|снять|сниму|ищу|ищем|ищет|куплю|купим|rent(?:al)?|to let|looking for)\b",
+    re.I,
+)
+NOT_HOME = re.compile(
+    r"\b(?:земельн\w+|земл[яию]|участ(?:ок|ка) под|плот\b|офис\w*|магазин помещен\w*|коммерческ\w+|отел[ьяе]|"
+    r"бизнес\w*|авто\w*|мебел[ьи] б/?у|plot of land|office|shop for sale)\b",
+    re.I,
+)
+HOUSE = re.compile(
+    r"\b(?:дом|дома|вилл\w+|таунхаус\w*|бунгало|мезонет\w*|house|villa|townhouse|bungalow|maisonette)\b", re.I
+)
+FLAT = re.compile(
+    r"\b(?:квартир\w*|апартамент\w*|пентхаус\w*|студи\w+|apartment|flat|penthouse|studio)\b", re.I
+)
+
+
+def parse_message(group: Group, message: dict[str, Any]) -> Observation | None:
+    """Факты из одного сообщения или None, если это не предложение жилья на продажу."""
+    raw_text = message.get("text")
+    ident = message.get("id")
+    if not isinstance(raw_text, str) or not isinstance(ident, int) or len(raw_text) < 40:
+        return None
+    body = CONTACTS.sub(" ", raw_text)
+    flat = " ".join(body.split())
+    head = flat[:160]
+    if not SALE.search(flat) or NOT_SALE.search(head) or NOT_HOME.search(head):
+        return None
+    obs = Observation(source=group.meta.id, key=fingerprint(flat), url=f"https://t.me/{group.chat}/{ident}")
+    house, flat_kind = HOUSE.search(head) or HOUSE.search(flat), FLAT.search(head)
+    kind = "apartment" if flat_kind else "house" if house else None
+    named = flat_kind or house
+    obs.add("kind", kind, named.group(0) if named else None, "text")
+    prices = {value for line in body.splitlines() if (value := text.euros(line)) and value >= 50_000}
+    if len(prices) == 1:
+        price = prices.pop()
+        obs.add("price_eur", price, price, "text")
+    beds = re.search(r"\b(\d)\s*[-‑]?\s*х?\s*(?:спал\w*|bed\w*)", flat, re.I)
+    if beds:
+        obs.add("bedrooms", int(beds.group(1)), beds.group(0), "text")
+    elif hit := re.search(r"\bстуди\w+|\bstudio\b", head, re.I):
+        obs.add("bedrooms", 0, hit.group(0), "text")
+    area = _covered(body, kind)
+    if area:
+        obs.add("covered_m2", text.square(area), area, "text")
+    plot = re.search(r"(?:участок|plot)\D{0,12}(\d[\d ]{1,6})\s*(?:м2|м²|кв|m2|m²|sqm)", flat, re.I)
+    if plot:
+        obs.add("plot_m2", text.square(plot.group(1).replace(" ", "")), plot.group(0), "text")
+    year = re.search(r"\b((?:19[6-9]|20[0-3])\d)\s*(?:г\.?|год\w*|года постройки)", flat, re.I)
+    if year:
+        obs.add("year_built", int(year.group(1)), year.group(0), "text")
+    for field, hit_ in (
+        ("vat", text.vat(flat)),
+        ("condition", text.condition(flat)),
+        ("title_deed", text.title_deed(body) or _titul(flat)),
+        ("subtype", text.subtype(head, kind)),
+    ):
+        if hit_:
+            obs.add(field, hit_.value, hit_.raw, "text")
+    place = text.district(flat) or group.district
+    obs.add("district", place, place, "text")
+    from realt.geo import find_area  # геосправочник нужен только здесь
+
+    area_hit = find_area(flat, place if place in ("paphos", "limassol") else None)
+    if area_hit:
+        obs.add("area_raw", area_hit.raw, area_hit.raw, "text")
+        obs.add("district", area_hit.area.district, area_hit.raw, "text")
+    stamp = message.get("date")
+    if isinstance(stamp, str):
+        obs.add("published_at", stamp, stamp, "text")
+    refs = re.findall(r"\bL\.?N?\.?\s?\d{2,4}(?:/E)?\b", flat)
+    obs.add("refs", sorted(set(refs))[:3], origin="text")
+    if not obs.get("price_eur") or obs.get("district") not in ("paphos", "limassol") or not kind:
+        return None
+    return obs
+
+
+def _covered(body: str, kind: str | None) -> str | None:
+    """Площадь самого жилья: участок, веранда и терраса не считаются."""
+    for line in re.split(r"[\n•▪✅]", body):
+        if re.search(r"участ|веранд|террас|плот|plot|veranda|terrace|балкон|патио", line, re.I):
+            line = re.split(r"[+(]|веранд|террас|балкон", line, maxsplit=1)[0]
+            if re.search(r"участ|плот|plot", line, re.I):
+                continue
+        match = re.search(
+            r"\b(\d{2,3}(?:[.,]\d)?)\s*(?:м2|м²|м\.?\s?кв|кв\.?\s?м|m2|m²|sq\.?\s?m)", line, re.I
+        )
+        if match:
+            return match.group(1).replace(",", ".")
+    return None
+
+
+def _titul(flat: str) -> text.Hit | None:
+    match = re.search(r"\bтитул\b(?!\s*(?:нет|в процессе|ожида|не ))", flat, re.I)
+    return text.Hit(True, match.group(0)) if match else None
+
+
+def fingerprint(flat: str) -> str:
+    """Ключ повторных публикаций: тот же текст с другой ценой остаётся тем же объявлением."""
+    base = re.sub(r"\d{1,3}(?:[., ]\d{3})+|\d{5,}", "#", flat.lower())
+    base = re.sub(r"[^a-zа-яё0-9#]+", "", base)
+    return hashlib.sha256(base.encode()).hexdigest()[:16]
