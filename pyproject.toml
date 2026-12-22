@@ -43,3 +43,8 @@ python_version = "3.13"
 files = ["src/realt"]
 strict = true
 plugins = ["pydantic.mypy"]
+
+# Аналитика приходит отдельной веткой; без неё проверяем остальное.
+[[tool.mypy.overrides]]
+module = "realt.analytics.*"
+ignore_missing_imports = true

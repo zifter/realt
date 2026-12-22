@@ -6,12 +6,19 @@ import argparse
 import fcntl
 import json
 import logging
+import sqlite3
 import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from realt.settings import Settings
+from realt import backup, dedupe, health, publish
+from realt.collect import Limits, collect
+from realt.db import connect
+from realt.jobs import StepFailed, step
+from realt.legacy import import_history
+from realt.settings import Settings, config
 
 
 @contextmanager
@@ -27,43 +34,151 @@ def single(path: Path) -> Iterator[None]:
         yield
 
 
-def main(argv: list[str] | None = None) -> int:
+def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="realt", description="Монитор жилья: Пафос и Лимассол")
-    sub = parser.add_subparsers(dest="command", required=True)
+    sub = parser.add_subparsers(dest="command", required=True, metavar="команда")
     sub.add_parser("migrate", help="создать или обновить базу")
     p = sub.add_parser("import-legacy", help="перенести историю прежнего монитора")
     p.add_argument("path", type=Path)
-    p = sub.add_parser("collect", help="обойти источники")
-    p.add_argument("sources", nargs="*")
-    p.add_argument("--details", type=int, help="сколько карточек открыть у каждого источника")
-    p.add_argument("--seconds", type=float, default=3000)
-    p.add_argument("--requests", type=int, default=1500)
-    p.add_argument("--workers", type=int, default=2)
-    p.add_argument("--force", action="store_true", help="не ждать срока следующего обхода")
-    args = parser.parse_args(argv)
+    for name, text in (
+        ("collect", "только обойти источники"),
+        ("run", "обход, склейка, публикация, копия — как по расписанию"),
+    ):
+        p = sub.add_parser(name, help=text)
+        p.add_argument("sources", nargs="*", help="по умолчанию все")
+        p.add_argument("--details", type=int, help="сколько карточек открыть у каждого источника")
+        p.add_argument("--seconds", type=float, default=3000, help="потолок времени на источник")
+        p.add_argument("--requests", type=int, default=1500, help="потолок запросов на источник")
+        p.add_argument("--workers", type=int, default=2, help="сколько разных сайтов обходить одновременно")
+        p.add_argument("--force", action="store_true", help="не ждать срока следующего обхода каталога")
+    sub.add_parser("dedupe", help="склеить объявления одного объекта")
+    sub.add_parser("export", help="собрать выгрузку для сайта")
+    sub.add_parser("publish", help="выгрузить, собрать сайт и опубликовать")
+    sub.add_parser("backup", help="зашифрованная копия базы на сервер")
+    p = sub.add_parser("restore", help="восстановить копию в отдельный файл")
+    p.add_argument("destination", type=Path)
+    p.add_argument("--name", help="имя копии, по умолчанию последняя")
+    p.add_argument("--local", action="store_true", help="взять локальную копию вместо серверной")
+    p = sub.add_parser("digest", help="утренние карточки в Telegram")
+    p.add_argument(
+        "--preview", type=Path, metavar="КАТАЛОГ", help="только собрать картинки, ничего не отправлять"
+    )
+    p.add_argument("--days", type=int, default=7, help="для предпросмотра: за сколько дней искать варианты")
+    sub.add_parser("health", help="проверить, что всё обновляется")
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = _parser().parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", stream=sys.stderr)
     logging.getLogger("httpx").setLevel(logging.WARNING)
     settings = Settings.load()
+    db = connect(settings.db)
+    try:
+        return _dispatch(args, settings, db)
+    except StepFailed as error:
+        print(f"ошибка: {error}", file=sys.stderr)
+        return 1
+    finally:
+        db.close()
 
-    if args.command == "migrate":
-        from realt.db import connect
 
-        connect(settings.db).close()
-    elif args.command == "import-legacy":
-        from realt.db import connect
-        from realt.legacy import import_history
-
-        with single(settings.lock):
-            print(json.dumps(import_history(connect(settings.db), args.path), ensure_ascii=False))
-    elif args.command == "collect":
-        from realt.collect import Limits, collect
-
-        limits = Limits(args.details, args.seconds, args.requests, args.workers, args.force)
-        with single(settings.lock):
-            result = collect(settings.db, args.sources, limits)
-        print(json.dumps(result, ensure_ascii=False))
-        return 0 if result["status"] != "failed" else 1
+def _dispatch(args: argparse.Namespace, settings: Settings, db: sqlite3.Connection) -> int:
+    match args.command:
+        case "migrate":
+            print("база готова")
+        case "import-legacy":
+            with single(settings.lock):
+                _print(import_history(db, args.path))
+        case "collect":
+            with single(settings.lock):
+                result = collect(settings.db, args.sources, _limits(args))
+            _print(result)
+            return int(result["status"] == "failed")
+        case "run":
+            with single(settings.lock):
+                return daily(settings, db, args)
+        case "dedupe":
+            with single(settings.lock):
+                _print(dedupe.run(db))
+        case "export":
+            print(publish.export(settings, db))
+        case "publish":
+            with single(settings.lock):
+                ok = step(db, "export", lambda: publish.export(settings, db))
+                return int(not (ok and step(db, "publish", lambda: publish.publish(settings))))
+        case "backup":
+            return int(not step(db, "backup", lambda: backup.create(settings)))
+        case "restore":
+            _print(backup.restore(settings, args.destination, args.name, local=args.local))
+        case "digest":
+            return _digest(args, settings, db)
+        case "health":
+            result = health.check(db, settings)
+            _print(result)
+            return int(not result["ok"])
     return 0
+
+
+def daily(settings: Settings, db: sqlite3.Connection, args: argparse.Namespace) -> int:
+    """Полный цикл. Если обход не удался целиком, прежний сайт остаётся как есть."""
+
+    def crawl() -> str:
+        result = collect(settings.db, args.sources, _limits(args))
+        if result["status"] == "failed":
+            raise StepFailed("ни один источник не ответил")
+        return json.dumps(result, ensure_ascii=False)
+
+    good = step(db, "collect", crawl)
+    good = good and step(db, "dedupe", lambda: json.dumps(dedupe.run(db)))
+    good = good and step(db, "export", lambda: publish.export(settings, db))
+    good = good and step(db, "publish", lambda: publish.publish(settings))
+    since = (datetime.now(UTC) - timedelta(hours=20)).isoformat(timespec="seconds")
+    if not db.execute(
+        "SELECT 1 FROM job WHERE name='backup' AND status='ok' AND finished_at>?", (since,)
+    ).fetchone():
+        step(db, "backup", lambda: backup.create(settings))  # сбой копии не отменяет обход и публикацию
+    health.check(db, settings)
+    return int(not good)
+
+
+def _digest(args: argparse.Namespace, settings: Settings, db: sqlite3.Connection) -> int:
+    from realt import digest
+    from realt.analytics import Analysis, Pick, Shown, analyse, load_criteria, pick_top
+
+    def make(moment: datetime, days: int | None = None) -> tuple[Analysis, list[Pick]]:
+        row = db.execute("SELECT MAX(started_at) FROM job WHERE name='digest' AND status='ok'").fetchone()
+        weekly = moment.isoweekday() == 7
+        since = (
+            moment - timedelta(days=days or 7)
+            if days or weekly or not row[0]
+            else datetime.fromisoformat(row[0])
+        )
+        shown = {
+            r["object_id"]: Shown(r["shown_at"], r["price_eur"])
+            for r in db.execute(
+                "SELECT object_id, MAX(shown_at) AS shown_at, price_eur FROM digest_shown GROUP BY object_id"
+            )
+        }
+        analysis = analyse(db, moment.astimezone(UTC))
+        path = Path(config("digest").get("criteria", "~/.config/realt/criteria.toml")).expanduser()
+        return analysis, pick_top(analysis, shown, load_criteria(path), since)
+
+    if args.preview:
+        analysis, picks = make(datetime.now(digest.CYPRUS), args.days)
+        for path in digest.preview(db, analysis, picks, args.preview):
+            print(path)
+        return 0
+    with single(settings.home / "digest.lock"):
+        return int(not step(db, "digest", lambda: digest.run(settings, db, make)))
+
+
+def _limits(args: argparse.Namespace) -> Limits:
+    return Limits(args.details, args.seconds, args.requests, args.workers, args.force)
+
+
+def _print(value: object) -> None:
+    print(json.dumps(value, ensure_ascii=False))
 
 
 if __name__ == "__main__":

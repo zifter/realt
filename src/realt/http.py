@@ -47,6 +47,7 @@ class Page:
     status: int
     text: str
     not_modified: bool = False
+    content: bytes = b""
 
 
 @dataclass
@@ -95,6 +96,7 @@ class Client:
             status=response.status_code,
             text=response.text,
             not_modified=response.status_code == 304,
+            content=response.content,
         )
 
     def robots(self, url: str) -> Robots:

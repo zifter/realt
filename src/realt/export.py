@@ -1,0 +1,358 @@
+"""Выгрузка по контракту contracts/export.schema.json: каталог готовых JSON.
+
+Отдельный слой: он не знает, как данные попадут на сайт. Файлы можно выложить статикой, отправить в API
+или хранилище — меняется только publish.py. Несовместимое изменение формата — новый номер CONTRACT.
+"""
+
+from __future__ import annotations
+
+import json
+import shutil
+import sqlite3
+from collections import defaultdict
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+from realt import geo
+from realt.jobs import StepFailed
+from realt.model import ORIGIN_RANK
+from realt.sources.base import CORE
+from realt.sources.registry import all_meta, public_ids
+
+if TYPE_CHECKING:
+    from realt.analytics import Analysis, Item
+
+CONTRACT = 1
+STALE_HOURS = 30
+KEEP_REMOVED_DAYS = 180
+ACTIVITY_DAYS = 90
+SOURCE_RADIUS_M, AREA_RADIUS_M = 500, 1500
+FACT_FIELDS = (
+    "price_eur", "vat", "kind", "subtype", "bedrooms", "bathrooms", "covered_m2", "plot_m2", "year_built",
+    "condition", "title_deed", "furnished", "pool", "floor", "energy",
+)  # fmt: skip
+_ALIVE = {"active": 2, "missing": 1, "removed": 0}
+_PROBLEMS = {
+    "partial": "Последний обход прошёл не полностью: часть карточек обновится в следующий раз.",
+    "blocked": "Сайт отказал в доступе. Мы остановились и попробуем позже.",
+    "backoff": "Сайт недавно отказал в доступе, ждём и не обращаемся к нему.",
+    "failed": "Последний обход не удался, показаны прежние данные.",
+}
+
+
+class Exporter:
+    def __init__(self, db: sqlite3.Connection, analysis: Analysis, moment: datetime) -> None:
+        self.db, self.analysis, self.moment = db, analysis, moment
+        self.public = public_ids()
+        self.listings: dict[int, list[sqlite3.Row]] = defaultdict(list)
+        self.owner: dict[int, int] = {}
+        for row in db.execute("SELECT * FROM listing WHERE object_id IS NOT NULL ORDER BY id"):
+            if row["source"] in self.public:
+                self.listings[row["object_id"]].append(row)
+                self.owner[row["id"]] = row["object_id"]
+        self.facts = self._group("SELECT * FROM listing_fact")
+        self.prices = self._group("SELECT * FROM price_point ORDER BY at")
+        self.events = self._group("SELECT * FROM event ORDER BY at, id")
+
+    def _group(self, sql: str) -> dict[int, list[sqlite3.Row]]:
+        rows: dict[int, list[sqlite3.Row]] = defaultdict(list)
+        for row in self.db.execute(sql):
+            if row["listing_id"] in self.owner:
+                rows[row["listing_id"]].append(row)
+        return rows
+
+    # -- файлы --------------------------------------------------------------------
+
+    def write(self, folder: Path) -> dict[str, int]:
+        """Собрать каталог рядом и подменить целиком: читатель не увидит половину выгрузки."""
+        building = folder.with_name(folder.name + ".new")
+        shutil.rmtree(building, ignore_errors=True)
+        (building / "objects").mkdir(parents=True)
+        removed_after = (self.moment - timedelta(days=KEEP_REMOVED_DAYS)).isoformat()
+        objects, files = [], 0
+        for ident, item in self.analysis.items.items():
+            if ident <= 0 or not item.public or item.kind is None or not self.listings.get(ident):
+                continue
+            if item.status == "removed" and (item.ended_at or "") < removed_after:
+                continue
+            brief = self.object(item)
+            in_range = item.price_eur is not None and CORE[0] <= item.price_eur <= CORE[1]
+            if in_range and item.status != "removed":
+                objects.append(brief)
+            elif not self._was_in_range(ident):
+                continue
+            dump(building / "objects" / f"{ident}.json", self.card(item, brief))
+            files += 1
+        if not objects:
+            raise StepFailed("в выгрузке нет объектов")
+        aliases = {
+            str(r["old_id"]): r["new_id"] for r in self.db.execute("SELECT old_id, new_id FROM object_alias")
+        }
+        dump(building / "objects.json", {"objects": objects, "aliases": aliases})
+        for name in ("areas", "market", "trends", "official", "method"):
+            dump(building / f"{name}.json", getattr(self.analysis, name))
+        dump(building / "sources.json", {"sources": self.sources(), "activity": self.activity()})
+        dump(building / "manifest.json", self.manifest())
+        old = folder.with_name(folder.name + ".old")
+        shutil.rmtree(old, ignore_errors=True)
+        if folder.exists():
+            folder.rename(old)
+        building.rename(folder)
+        shutil.rmtree(old, ignore_errors=True)
+        return {"objects": len(objects), "files": files}
+
+    def manifest(self) -> dict[str, Any]:
+        finished = self.db.execute(
+            "SELECT MAX(finished_at) FROM run WHERE kind='collect' AND status IN ('ok','partial')"
+        ).fetchone()[0]
+        if not finished:
+            raise StepFailed("нет ни одного завершённого обхода")
+        return {
+            "contract": CONTRACT,
+            "synthetic": False,
+            "generated_at": stamp(self.moment.isoformat()),
+            "data_at": stamp(finished),
+            "stale_after_hours": STALE_HOURS,
+            "geo_source": geo.geo_source(),
+        }
+
+    # -- объект -------------------------------------------------------------------
+
+    def _was_in_range(self, ident: int) -> bool:
+        return any(
+            CORE[0] <= p["price_eur"] <= CORE[1] for r in self.listings[ident] for p in self.prices[r["id"]]
+        )
+
+    def object(self, item: Item) -> dict[str, Any]:
+        rows = self.listings[item.id]
+        alive = [r for r in rows if r["status"] != "removed"] or rows
+        return {
+            "id": item.id,
+            "status": item.status,
+            "kind": item.kind,
+            "subtype": item.subtype,
+            "district": item.district,
+            "area_id": item.area_id,
+            "geo": place(item),
+            "price_eur": item.price_eur,
+            "vat": item.vat,
+            "price_change": {"at": stamp(item.price_changed_at), "from_eur": item.price_from}
+            if item.price_from and item.price_changed_at
+            else None,
+            "bedrooms": item.bedrooms,
+            "covered_m2": item.covered_m2,
+            "plot_m2": item.plot_m2,
+            "ppm2": round(item.ppm2) if item.ppm2 else None,
+            "year_built": item.year_built,
+            "condition": item.condition,
+            "listed_at": stamp(item.listed_at),
+            "first_seen": stamp(item.first_seen),
+            "checked_at": stamp(item.last_seen),
+            "sources": sorted({r["source"] for r in alive}),
+            "valuation": self.valuation(item, brief=True),
+        }
+
+    def valuation(self, item: Item, *, brief: bool) -> dict[str, Any]:
+        found: dict[str, Any] = self.analysis.brief(item.id) if brief else self.analysis.valuations[item.id]
+        return found
+
+    def card(self, item: Item, brief: dict[str, Any]) -> dict[str, Any]:
+        rows = sorted(self.listings[item.id], key=lambda r: (-_ALIVE[r["status"]], r["id"]))
+        by_time = [(r["source"], r["id"]) for r in rows]
+        return {
+            "object": brief,
+            "listings": [self.listing(r) for r in rows],
+            "prices": sorted(
+                (
+                    {"at": stamp(p["at"]), "price_eur": p["price_eur"], "source": source}
+                    for source, ident in by_time
+                    for p in self.prices[ident]
+                ),
+                key=lambda p: (p["at"], p["source"]),
+            ),
+            "events": sorted(
+                (e for source, ident in by_time for row in self.events[ident] if (e := event(row, source))),
+                key=lambda e: e["at"],
+            ),
+            "facts": self.object_facts(item, rows),
+            "valuation": self.valuation(item, brief=False),
+            "places": self.analysis.places(item.id),
+        }
+
+    def listing(self, row: sqlite3.Row) -> dict[str, Any]:
+        prices = self.prices[row["id"]]
+        return {
+            "source": row["source"],
+            "url": row["url"],
+            "status": row["status"],
+            "price_eur": prices[-1]["price_eur"] if prices else None,
+            "vat": json.loads(row["current"]).get("vat"),
+            "first_seen": stamp(row["first_seen"]),
+            "checked_at": stamp(row["last_seen"]),
+        }
+
+    def object_facts(self, item: Item, rows: list[sqlite3.Row]) -> list[dict[str, Any]]:
+        """Действующее значение каждого поля, его источник и расхождения с другими источниками."""
+        found: dict[str, list[tuple[tuple[int, int, str], str, str, Any]]] = defaultdict(list)
+        for row in rows:
+            best: dict[str, tuple[int, str, Any]] = {}
+            for f in self.facts[row["id"]]:
+                rank = ORIGIN_RANK[f["origin"]]
+                if f["field"] in FACT_FIELDS and rank > best.get(f["field"], (-1, "", None))[0]:
+                    best[f["field"]] = (rank, f["origin"], json.loads(f["value"]))
+            for name, (rank, origin, value) in best.items():
+                order = (rank, _ALIVE[row["status"]], row["last_seen"])
+                found[name].append((order, row["source"], origin, value))
+        result = []
+        for name in FACT_FIELDS:
+            options = sorted(found.get(name, ()), key=lambda x: x[0], reverse=True)
+            if not options:
+                continue
+            chosen = options[0]
+            if name == "price_eur":  # цена берётся по свежести, а не по месту на странице
+                chosen = next((o for o in options if o[3] == item.price_eur), chosen)
+            others = {(o[1], o[3]) for o in options if o[3] != chosen[3]}
+            result.append(fact(name, chosen[3], chosen[1], chosen[2], sorted(others, key=str)))
+        if item.area_id:
+            source = next((r["source"] for r in rows if _area(r) == item.area_id), rows[0]["source"])
+            others = {(r["source"], a) for r in rows if (a := _area(r)) and a != item.area_id}
+            result.append(fact("area_id", item.area_id, source, "list", sorted(others)))
+        return result
+
+    # -- источники ----------------------------------------------------------------
+
+    def sources(self) -> list[dict[str, Any]]:
+        last = {
+            r["source"]: r
+            for r in self.db.execute(
+                """SELECT source, status FROM source_run WHERE id IN
+                   (SELECT MAX(id) FROM source_run WHERE status<>'running' GROUP BY source)"""
+            )
+        }
+        good = {
+            r["source"]: r["last_ok_at"]
+            for r in self.db.execute("SELECT source, last_ok_at FROM source_state")
+        }
+        live: dict[str, list[dict[str, Any]]] = defaultdict(list)
+        for row in self.db.execute("SELECT source, current FROM listing WHERE status='active'"):
+            live[row["source"]].append(json.loads(row["current"]))
+        result = []
+        for meta in all_meta():
+            health = None
+            if meta.status == "connected":
+                health = last[meta.id]["status"] if meta.id in last else "never"
+            result.append(
+                {
+                    "id": meta.id,
+                    "name": meta.name,
+                    "kind": meta.kind,
+                    "homepage": meta.homepage,
+                    "status": meta.status,
+                    "policy": meta.policy,
+                    "checked_on": meta.checked_on,
+                    "health": health,
+                    "last_ok_at": stamp(good.get(meta.id)),
+                    "problem": _PROBLEMS.get(health or ""),
+                    "active": len(live[meta.id]),
+                    "coverage": coverage(live[meta.id]),
+                }
+            )
+        return result
+
+    def activity(self) -> list[dict[str, Any]]:
+        """События по дням. Первый обход каталога — не новинки, поэтому его «new» не считаем."""
+        since = (self.moment - timedelta(days=ACTIVITY_DAYS)).date().isoformat()
+        days: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
+        for row in self.db.execute(
+            """SELECT substr(e.at,1,10) AS day, e.kind, COUNT(*) AS n FROM event e JOIN listing l ON l.id=e.listing_id
+               LEFT JOIN (SELECT source, segment, MIN(finished_at) AS at FROM segment_scan WHERE complete=1
+                          GROUP BY source, segment) b ON b.source=l.source AND b.segment=l.segment
+               WHERE e.at>=? AND e.kind IN ('new','price_down','price_up','removed','returned')
+                 AND (e.kind<>'new' OR l.source LIKE 'tg\\_%' ESCAPE '\\' OR e.at>b.at)
+               GROUP BY 1, 2""",
+            (since,),
+        ):
+            days[row["day"]][row["kind"]] = row["n"]
+        kinds = ("new", "price_down", "price_up", "removed", "returned")
+        return [{"day": day} | {k: days[day][k] for k in kinds} for day in sorted(days)]
+
+
+def fact(name: str, value: Any, source: str, origin: str, others: list[tuple[str, Any]]) -> dict[str, Any]:
+    return {
+        "field": name,
+        "value": value,
+        "source": source,
+        "origin": origin,
+        "others": [{"source": s, "value": v} for s, v in others],
+    }
+
+
+def event(row: sqlite3.Row, source: str) -> dict[str, Any] | None:
+    """Событие для показа. Причина снятия и служебные пометки остаются внутри."""
+    name, old, new = row["field"], None, None
+    if row["kind"] in ("price_down", "price_up", "changed"):
+        old = json.loads(row["old"]) if row["old"] else None
+        new = json.loads(row["new"]) if row["new"] else None
+        if name == "area_raw":
+            name, old, new = "area_id", _area_id(old), _area_id(new)
+            if old == new or new is None:
+                return None
+    else:
+        name = None
+    return {
+        "at": stamp(row["at"]),
+        "kind": row["kind"],
+        "source": source,
+        "field": name,
+        "old": old,
+        "new": new,
+    }
+
+
+def _area_id(place_name: str | None) -> str | None:
+    area = geo.resolve(place_name, None)
+    return area.id if area else None
+
+
+def _area(row: sqlite3.Row) -> str | None:
+    area = geo.locate(json.loads(row["current"]))
+    return area.id if area else None
+
+
+def place(item: Item) -> dict[str, Any] | None:
+    if item.lat is not None and item.lng is not None:
+        return {
+            "lat": round(item.lat, 4), "lng": round(item.lng, 4), "precision": "approx", "radius_m": SOURCE_RADIUS_M,
+        }  # fmt: skip
+    area = geo.areas().get(item.area_id or "")
+    if area is None or area.center is None:
+        return None
+    return {"lat": area.center[0], "lng": area.center[1], "precision": "area", "radius_m": AREA_RADIUS_M}
+
+
+def coverage(rows: list[dict[str, Any]]) -> dict[str, float]:
+    if not rows:
+        return {}
+    known = {
+        "area_id": lambda f: geo.locate(f) is not None,
+        "geo": lambda f: f.get("lat") is not None,
+    }
+    names = ("price_eur", "area_id", "geo", "bedrooms", "covered_m2", "year_built", "condition", "vat")
+    return {
+        n: round(sum(bool(known[n](f)) if n in known else f.get(n) is not None for f in rows) / len(rows), 3)
+        for n in names
+    }
+
+
+def stamp(value: str | None) -> str | None:
+    """Время контракта: UTC с точностью до секунды."""
+    if not value:
+        return None
+    moment = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    moment = moment.replace(tzinfo=UTC) if moment.tzinfo is None else moment.astimezone(UTC)
+    return moment.isoformat(timespec="seconds")
+
+
+def dump(path: Path, data: Any) -> None:
+    path.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":"), allow_nan=False), "utf-8")
