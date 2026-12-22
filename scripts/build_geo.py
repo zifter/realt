@@ -119,20 +119,14 @@ def main(path: str) -> None:
         hits.sort(key=lambda p: order.index(p[2]["place"]))
         return (round(hits[0][0], 5), round(hits[0][1], 5)) if hits else None
 
-    old = (
-        {a["id"]: a for a in json.loads((OUT / "areas.json").read_text())["areas"]}
-        if (OUT / "areas.json").exists()
-        else {}
-    )
     areas, used = [], set()
     with (ROOT / "scripts/areas.tsv").open(encoding="utf-8") as handle:
         for row in csv.reader((x for x in handle if not x.startswith("#")), delimiter="\t"):
-            ident, district, name, zone, latin, cyrillic, osm = (row + [""] * 7)[:7]
+            ident, district, name, zone, latin, cyrillic, osm, manual = (row + [""] * 8)[:8]
             aliases = [a for a in latin.split("|") if a]
-            center = None
-            if osm != "-":
+            center = tuple(float(x) for x in manual.split(",")) if manual else None
+            if center is None and osm != "-":
                 center = next((c for a in [osm, *aliases] if a and (c := locate(a, district))), None)
-            center = center or (tuple(old[ident]["center"]) if old.get(ident, {}).get("center") else None)
             areas.append({
                 "id": ident, "district": district, "name": name, "zone": zone, "aliases": aliases,
                 "stems": [s for s in cyrillic.split("|") if s], "center": center,
