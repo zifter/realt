@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 import sqlite3
 from collections import defaultdict
 from dataclasses import dataclass
@@ -66,10 +67,17 @@ def _gap(a: Card, b: Card) -> float | None:
     return geo.distance(a.get("lat"), a.get("lng"), b.get("lat"), b.get("lng"))
 
 
+def _title(card: Card) -> str:
+    """Заголовок без знаков препинания. Короткие и шаблонные ничего не доказывают."""
+    words = re.findall(r"\w+", str(card.get("title") or "").lower())
+    return " ".join(words) if len(words) >= 5 else ""
+
+
 def compare(a: Card, b: Card) -> Verdict | None:
     """Очки за совпадения. None — сравнивать нечего или объекты разные."""
-    if a.source == b.source and a.source not in BOARDS and "removed" not in (a.status, b.status):
-        return None
+    twins = a.source == b.source and "removed" not in (a.status, b.status)
+    if twins and (a.source not in BOARDS or a.get("seller") == b.get("seller")):
+        return None  # один продавец дважды: в новостройке это разные квартиры с одной ценой
     if conflict(a, b) or a.get("bedrooms") is None or b.get("bedrooms") is None:
         return None
     pa, pb = a.get("price_eur"), b.get("price_eur")
@@ -97,6 +105,9 @@ def compare(a: Card, b: Card) -> Verdict | None:
     ca, cb = a.get("covered_m2"), b.get("covered_m2")
     if ca and cb:
         add(*((3, "площадь совпадает") if abs(ca - cb) <= 1 else (1, "площадь близкая")))
+    ta, tb = _title(a), _title(b)
+    if ta and ta == tb:
+        add(2, "заголовок слово в слово")
     la, lb = a.get("plot_m2"), b.get("plot_m2")
     if la and lb and abs(la - lb) <= 2 and a.get("kind") == "house":
         add(2, "участок совпадает")
