@@ -24,7 +24,7 @@ def market() -> list[Item]:
 
 def typical(ident: int = 9001, **changes: object) -> Item:
     """Новая квартира 80 м² по обычной для придуманного рынка цене: 4000 × 0,8^-0,25 × 80."""
-    return item(ident, price_eur=338_000, **changes)
+    return item(ident, **({"price_eur": 338_000} | changes))
 
 
 def test_model_recovers_known_rules(market: list[Item]) -> None:
@@ -156,6 +156,32 @@ def test_source_with_wider_area_definition_is_corrected() -> None:
     answer = judge(subject, [*market, *wide])
     assert answer["verdict"] == "near"
     assert "area_ambiguous" in answer["warnings"]  # type: ignore[operator]
+    assert any("с верандами" in str(line) for line in answer["reasons"])  # type: ignore[union-attr]
+
+
+def test_cheap_source_is_not_mistaken_for_wide_areas() -> None:
+    """Площадь обычная, а цены всего источника ниже на 20 %: площадь не трогаем и не объявляем всё выгодным."""
+    market = town(300)
+    cheap = [
+        replace(i, id=i.id + 1000, price_eur=round((i.price_eur or 0) * 0.8), size_source="option")
+        for i in town(120, seed=11)
+    ]
+    assert v.inflation([*market, *cheap]) == {}
+    usual = judge(typical(price_eur=270_000, size_source="option"), [*market, *cheap])
+    assert usual["verdict"] == "near"
+    assert "area_ambiguous" not in usual["warnings"]  # type: ignore[operator]
+    assert any("Цены у этого источника" in str(line) for line in usual["reasons"])  # type: ignore[union-attr]
+    assert judge(typical(price_eur=215_000, size_source="option"), [*market, *cheap])["verdict"] == "below"
+
+
+def test_size_correction_disappears_with_its_cause() -> None:
+    """Источник начал писать площадь без веранд: оценка та же, поправки и пояснения больше нет."""
+    market, other = town(300), [replace(i, id=i.id + 1000, size_source="option") for i in town(120, seed=11)]
+    wide = [replace(i, covered_m2=round((i.covered_m2 or 0) * 1.3, 1)) for i in other]
+    before = judge(typical(covered_m2=104, size_source="option"), [*market, *wide])
+    after = judge(typical(covered_m2=80, size_source="option"), [*market, *other])
+    assert after["expected_eur"] == pytest.approx(before["expected_eur"], rel=0.05)
+    assert "area_ambiguous" in before["warnings"] and "area_ambiguous" not in after["warnings"]  # type: ignore[operator]
 
 
 def test_holdout_error_is_close_to_the_noise_we_added(market: list[Item]) -> None:
@@ -226,3 +252,9 @@ def test_noise_separates_shift_from_spread() -> None:
     assert noise.error == pytest.approx(20) and noise.shift == pytest.approx(20)
     assert noise.spread == pytest.approx(100 * 0.01 / 1.2, abs=0.01)
     assert v.noise_by([v.Miss(item(k), 0.1, "low") for k in range(5)]) == {}
+
+
+def test_money_looks_like_on_the_site(market: list[Item]) -> None:
+    assert v.money(365_000) == "365\u202f000\u00a0€"
+    texts = " ".join(map(str, judge(typical(), market)["reasons"]))  # type: ignore[call-overload]
+    assert "338\u202f000\u00a0€" in texts and "€3" not in texts

@@ -1296,7 +1296,7 @@
   },
   {
    "id": "cystat-permits-urban",
-   "title": "То же, городская часть округа",
+   "title": "Жильё в новых разрешениях на строительство в городах округа, по годам",
    "publisher": "Статистическая служба Кипра (CYSTAT)",
    "url": "https://cystatdb.cystat.gov.cy/pxweb/en/8.CYSTAT-DB/8.CYSTAT-DB__Construction__Building%20Permits/1440011E.px/",
    "period": "2015 — 2025",
@@ -1475,7 +1475,7 @@
   },
   {
    "id": "cystat-permits-rural",
-   "title": "То же, сельская часть округа",
+   "title": "Жильё в новых разрешениях на строительство в сёлах округа, по годам",
    "publisher": "Статистическая служба Кипра (CYSTAT)",
    "url": "https://cystatdb.cystat.gov.cy/pxweb/en/8.CYSTAT-DB/8.CYSTAT-DB__Construction__Building%20Permits/1440011E.px/",
    "period": "2015 — 2025",
