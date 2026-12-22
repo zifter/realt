@@ -1,0 +1,14 @@
+import "@fontsource-variable/geologica/wght.css";
+import "./styles/base.css";
+import "./styles/home.css";
+import "./styles/pages.css";
+import { render } from "preact";
+import { App } from "./app";
+import { sourcesFile } from "./lib/data";
+import { startRouter } from "./lib/route";
+import { startTheme } from "./lib/theme";
+
+startTheme();
+startRouter();
+sourcesFile.load();
+render(<App />, document.getElementById("app")!);
