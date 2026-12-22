@@ -13,7 +13,7 @@ from realt.analytics.items import Item
 YEAR = 2026
 
 
-def judge(subject: Item, market: list[Item], noise: float | None = None) -> dict[str, object]:
+def judge(subject: Item, market: list[Item], noise: v.Noise | None = None) -> dict[str, object]:
     return v.value(subject, v.Pool(market, YEAR), noise)
 
 
@@ -132,7 +132,7 @@ def test_removed_objects_are_neither_valued_nor_compared(market: list[Item]) -> 
 def test_noisy_segment_needs_a_bigger_gap(market: list[Item]) -> None:
     subject = replace(typical(), price_eur=285_000)
     assert judge(subject, market)["verdict"] == "below"
-    unsure = judge(subject, market, noise=22.0)
+    unsure = judge(subject, market, noise=v.Noise(22.0, 0.0, 22.0))
     assert (unsure["verdict"], unsure["confidence"]) == ("near", "low")
     assert any("ошибается" in str(line) for line in unsure["reasons"])  # type: ignore[union-attr]
 
@@ -202,7 +202,27 @@ def test_huge_gap_is_never_high_confidence(market: list[Item]) -> None:
 
 def test_text_matches_the_range(market: list[Item]) -> None:
     """Цена вышла за диапазон меньше чем на ошибку сравнения: вывод «как у похожих», но диапазон не приписываем."""
-    answer = judge(replace(typical(), price_eur=375_000), market, noise=15.0)
+    answer = judge(replace(typical(), price_eur=375_000), market, noise=v.Noise(15.0, 0.0, 15.0))
     assert answer["verdict"] == "near" and answer["range_eur"][1] < 375_000  # type: ignore[index]
     assert any("немного за пределами" in str(line) for line in answer["reasons"])  # type: ignore[union-attr]
     assert "Цена в обычном диапазоне похожих." in judge(typical(), market)["reasons"]  # type: ignore[operator]
+
+
+def test_usual_shift_is_not_a_bargain(market: list[Item]) -> None:
+    """Если в группе ожидаемая цена обычно завышена на 25 %, то минус 20 % — это норма, а не выгода."""
+    assert v.gates(None) == (-v.MIN_GAP, v.MIN_GAP)
+    floor, ceiling = v.gates(v.Noise(26.0, 25.0, 10.0))
+    assert floor == pytest.approx(-0.30) and ceiling == v.MIN_GAP
+    subject = replace(typical(), price_eur=270_000)
+    assert judge(subject, market)["verdict"] == "below"
+    answer = judge(subject, market, noise=v.Noise(26.0, 25.0, 10.0))
+    assert answer["verdict"] == "near"
+    assert any("обычно завышена" in str(line) for line in answer["reasons"])  # type: ignore[union-attr]
+
+
+def test_noise_separates_shift_from_spread() -> None:
+    errors = [0.20 + 0.01 * (k % 5 - 2) for k in range(25)]
+    noise = v.noise_by([v.Miss(item(k), e, "low") for k, e in enumerate(errors)])["limassol", "apartment"]
+    assert noise.error == pytest.approx(20) and noise.shift == pytest.approx(20)
+    assert noise.spread == pytest.approx(100 * 0.01 / 1.2, abs=0.01)
+    assert v.noise_by([v.Miss(item(k), 0.1, "low") for k in range(5)]) == {}
