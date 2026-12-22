@@ -4,8 +4,10 @@ from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 
 from analytics.helpers import NOW, item, town, track
+from realt import export
+from realt.analytics import Analysis
 from realt.analytics import market as m
-from realt.analytics.items import Item
+from realt.analytics.items import UNCONFIRMED_DAYS, Item
 from realt.analytics.trends import NEED_DAYS, price_on, series
 
 D1, D10, D22 = "2026-12-01T09:00:00+00:00", "2026-12-10T09:00:00+00:00", "2026-12-22T08:00:00+00:00"
@@ -205,3 +207,33 @@ def test_index_is_not_pulled_down_by_the_price_filter() -> None:
     ]
     whole = next(s for s in series([*down, *up], NOW) if s["district"] == "limassol" and s["kind"] is None)
     assert whole["points"][-1]["matched_index"] > 100
+
+
+def test_long_unconfirmed_objects_leave_the_market_like_on_the_site() -> None:
+    def gone(days: int, status: str = "missing", hours: int = 0) -> Item:
+        return item(500, status=status, last_seen=(NOW - timedelta(days=days, hours=hours)).isoformat())
+
+    assert UNCONFIRMED_DAYS == export.UNCONFIRMED_DAYS
+    assert gone(20).on_sale(NOW) and gone(21).on_sale(NOW)
+    assert not gone(21, hours=1).on_sale(NOW)
+    assert gone(40, status="active").on_sale(NOW) and not gone(0, status="removed").on_sale(NOW)
+
+    # Двадцать потерянных с ценой вдвое ниже: ни в медиане, ни в похожих, ни в модели их нет.
+    stock, far = town(), (NOW - timedelta(days=30)).isoformat()
+    lost = [
+        replace(i, id=i.id + 5000, status="missing", last_seen=far, price_eur=(i.price_eur or 0) // 2)
+        for i in stock[:20]
+    ]
+    clean, mixed = (Analysis({i.id: i for i in part}, NOW) for part in (stock, [*stock, *lost]))
+    assert mixed.market == clean.market
+    assert mixed.valuations == clean.valuations
+    assert mixed.areas == clean.areas and mixed.method == clean.method
+
+
+def test_unconfirmed_object_is_an_unfinished_observation() -> None:
+    """Пропало и не проверилось: до последней встречи объявление висело, но снятым его не считаем."""
+    lost = [replace(i, status="missing") for i in lived(5, 30, 0, gone=False)]
+    other = [replace(i, district="paphos", area_id="peyia") for i in lived(30, 20, 200)]
+    row = m.rows([*lost, *lived(30, 20, 100), *other, item(900)], NOW)[0]
+    assert (row["district"], row["n"]) == ("limassol", 1)
+    assert row["exposure"] == {"n": 50, "median_days": 30, "basis": "first_seen", "censored": 0.6}
