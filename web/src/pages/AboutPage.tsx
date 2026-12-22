@@ -1,6 +1,6 @@
 import type { MethodFile, Source, SourcesFile } from "../contract";
 import { manifest, methodFile, objectsFile, sourcesFile } from "../lib/data";
-import { ago, date, dateTime, num, share } from "../lib/format";
+import { ago, date, dateTime, num, share, tidy } from "../lib/format";
 import { DISTRICT, HEALTH, KINDS, SOURCE_KIND } from "../lib/labels";
 import { all, freshness, now } from "../lib/state";
 import { Ready } from "../ui/bits";
@@ -75,7 +75,7 @@ function Method({ file }: { file: MethodFile }) {
     <>
       <section class="block" aria-labelledby="method">
         <h2 id="method">Как считаем</h2>
-        <dl class="policies">{file.notes.map((n) => <div key={n.title}><dt>{n.title}</dt><dd>{n.text}</dd></div>)}</dl>
+        <dl class="policies">{file.notes.map((n) => <div key={n.title}><dt>{n.title}</dt><dd>{tidy(n.text)}</dd></div>)}</dl>
       </section>
       {file.model_check.length ? (
         <section class="block" aria-labelledby="h-check">

@@ -14,7 +14,7 @@ const LANDUSE = new Set(
 );
 // Слой → какие объекты оставить и какие свойства сохранить.
 const KEEP = {
-  earth: [(p) => p.kind === "earth", []],
+  earth: [(p) => p.kind !== "cliff", ["kind"]],
   water: [(p) => !["stream", "canal", "swimming_pool"].includes(p.kind), ["kind"]],
   landuse: [(p) => LANDUSE.has(p.kind), ["kind"]],
   roads: [

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef } from "preact/hooks";
 import type { FactField, ObjectFile, RealtObject, Valuation } from "../contract";
 import { card, objectsFile } from "../lib/data";
-import { ago, count, date, dateShort, dateTime, euro, meters, num, ppm2, signed } from "../lib/format";
+import { ago, date, dateShort, dateTime, euro, meters, num, ppm2, signed, tidy } from "../lib/format";
 import { beds, FACT, FACTOR, factValue, ORIGIN, PLACE, REFUSAL, title, VAT, verdictText, WARNING } from "../lib/labels";
 import { peers } from "../lib/peers";
 import { closeObject, go, objectHref, search, setMobileView } from "../lib/route";
@@ -102,13 +102,14 @@ function Sources({ file }: { file: ObjectFile }) {
   );
 }
 
-const SPAN = 35;
 /** Та же линейка, что в списке, но с подписями: обычный диапазон, середина и цена объекта. */
 function WorthScale({ v, price }: { v: Valuation; price: number }) {
   if (v.expected_eur == null || v.diff_pct == null) return null;
   const mid = v.expected_eur;
-  const at = (eur: number) => 50 + (Math.max(-SPAN, Math.min(SPAN, (eur / mid - 1) * 100)) / SPAN) * 48;
   const range = v.range_eur;
+  // Шкала раздвигается под диапазон: подписи под ней называют суммы, поэтому сравнивать длину с соседями не нужно.
+  const reach = Math.max(0.12, ...[price, ...(range ?? [])].map((eur) => Math.abs(eur / mid - 1))) * 1.35;
+  const at = (eur: number) => 50 + ((eur / mid - 1) / reach) * 50;
   return (
     <div class="worth" role="img" aria-label={`Цена ${euro(price)}, похожие в среднем ${euro(mid)}${range ? `, обычно от ${euro(range[0])} до ${euro(range[1])}` : ""}`}>
       <span class="worth-price" style={{ left: `${at(price)}%` }}><b>{euro(price)}</b></span>
@@ -134,8 +135,8 @@ function Worth({ v, o }: { v: Valuation; o: RealtObject }) {
     <section class="block" aria-labelledby="h-worth">
       <h2 id="h-worth">{verdictText(v.verdict, v.diff_pct)}</h2>
       {enough && o.price_eur != null ? <WorthScale v={v} price={o.price_eur} /> : null}
-      {enough ? <p class="worth-note"><ConfidenceMeter value={v.confidence} /><span>Сравнили с {count(v.n, "похожим", "похожими", "похожими")}</span></p> : v.refusal ? <p>{REFUSAL[v.refusal]}</p> : null}
-      {v.reasons.length ? <ul class="reasons">{v.reasons.map((r) => <li key={r}>{r}</li>)}</ul> : null}
+      {enough ? <p class="worth-note"><ConfidenceMeter value={v.confidence} /></p> : v.refusal ? <p>{REFUSAL[v.refusal]}</p> : null}
+      {v.reasons.length ? <ul class="reasons">{v.reasons.map((r) => <li key={r}>{tidy(r)}</li>)}</ul> : null}
       {v.warnings.length ? <ul class="warnings">{v.warnings.map((w) => <li key={w}>{WARNING[w]}</li>)}</ul> : null}
       {v.factors.length ? (
         <details>
