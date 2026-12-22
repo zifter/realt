@@ -101,3 +101,19 @@ def test_implausible_values_stay_unknown(field: str, value: Any) -> None:
     obs = Observation(source="demo", key="1", url="https://example.org/1")
     obs.add(field, value)
     assert obs.get(field) is None
+
+
+@pytest.mark.parametrize(
+    ("claimed", "lat", "lng", "expected"),
+    [
+        ("limassol", 34.91, 33.59, "other"),  # точка в Ларнаке
+        ("limassol", 34.77, 32.42, "paphos"),
+        ("limassol", 34.68, 33.04, "limassol"),
+        ("paphos", 34.835, 32.43, "paphos"),
+    ],
+)
+def test_map_point_corrects_wrong_district(
+    db: sqlite3.Connection, ingest: Ingest, claimed: str, lat: float, lng: float, expected: str
+) -> None:
+    ingest.observe(seen("detail", district=claimed, lat=lat, lng=lng), T1, detail=True)
+    assert json.loads(db.execute("SELECT current FROM listing").fetchone()[0])["district"] == expected

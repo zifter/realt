@@ -32,6 +32,11 @@ FACT_FIELDS = (
     "price_eur", "vat", "kind", "subtype", "bedrooms", "bathrooms", "covered_m2", "plot_m2", "year_built",
     "condition", "title_deed", "furnished", "pool", "floor", "energy",
 )  # fmt: skip
+# Снятое с продажи не оцениваем: сравнивать его с сегодняшними ценами нечестно.
+NOT_VALUED: dict[str, Any] = {
+    "verdict": "insufficient", "confidence": None, "diff_pct": None, "expected_eur": None, "range_eur": None, "n": 0,
+    "level": None, "peers": [], "factors": [], "reasons": [], "warnings": [], "refusal": "removed",
+}  # fmt: skip
 _ALIVE = {"active": 2, "missing": 1, "removed": 0}
 _PROBLEMS = {
     "partial": "Последний обход прошёл не полностью: часть карточек обновится в следующий раз.",
@@ -154,8 +159,8 @@ class Exporter:
         }
 
     def valuation(self, item: Item, *, brief: bool) -> dict[str, Any]:
-        found: dict[str, Any] = self.analysis.brief(item.id) if brief else self.analysis.valuations[item.id]
-        return found
+        full: dict[str, Any] = self.analysis.valuations.get(item.id) or NOT_VALUED
+        return {k: full[k] for k in ("verdict", "confidence", "diff_pct", "n")} if brief else full
 
     def card(self, item: Item, brief: dict[str, Any]) -> dict[str, Any]:
         rows = sorted(self.listings[item.id], key=lambda r: (-_ALIVE[r["status"]], r["id"]))

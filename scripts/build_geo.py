@@ -19,7 +19,8 @@ from pathlib import Path
 
 import osmium
 from shapely import wkb
-from shapely.geometry import Point
+from shapely.geometry import MultiPolygon, Point, Polygon
+from shapely.geometry.base import BaseGeometry
 from shapely.ops import unary_union
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -154,12 +155,21 @@ def main(path: str) -> None:
             })  # fmt: skip
     source = {"source": "OpenStreetMap contributors, ODbL 1.0", "extract": stamp}
     write("areas.json", source | {"areas": areas})
+    # Контуры с запасом около 1,5 км: точки в объявлениях примерные, спорить нужно только с явной ошибкой.
+    outlines = {
+        name: [
+            (round(y, 3), round(x, 3))
+            for x, y in largest(shape.buffer(0.015)).simplify(0.003).exterior.coords
+        ]
+        for name, shape in districts.items()
+    }
     write(
         "poi.json",
         source
         | {
             "points": {k: sorted(v) for k, v in sorted(poi.items())},
             "lines": {k: thin(v) for k, v in sorted(lines.items())},
+            "districts": outlines,
         },
     )
     print({k: len(v) for k, v in poi.items()}, {k: len(thin(v)) for k, v in lines.items()})
@@ -170,6 +180,11 @@ def main(path: str) -> None:
         len(areas),
         both.bounds,
     )
+
+
+def largest(shape: BaseGeometry) -> Polygon:
+    parts = list(shape.geoms) if isinstance(shape, MultiPolygon) else [shape]
+    return max((p for p in parts if isinstance(p, Polygon)), key=lambda p: p.area)
 
 
 def densify(nodes: list[tuple[float, float]], step: float = 0.001) -> list[tuple[float, float]]:

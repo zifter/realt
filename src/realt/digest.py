@@ -221,7 +221,7 @@ def weekly(db: sqlite3.Connection, analysis: Analysis, moment: datetime) -> str 
             ]
             if len(rates) >= 10:
                 lines.append(
-                    f"{name}, квартиры, {rooms(beds)}: обычно {cards.money(round(median(rates), -1))} за м² ({len(rates)} объявл.)"
+                    f"{name}, квартиры, {rooms(beds)}: обычно {cards.money(int(round(median(rates), -1)))} за м² ({len(rates)} объявл.)"
                 )
     lines += ["", "Это цены предложения в выбранном диапазоне, а не цены сделок."]
     return "\n".join(lines)

@@ -9,12 +9,14 @@ from collections import defaultdict
 from dataclasses import dataclass
 from functools import cache
 from importlib import resources
+from itertools import pairwise
 from typing import Any, NamedTuple
 
 # «Paphos» и «Limassol» в адресе чаще означают весь округ, а не центр города.
 TOO_BROAD = frozenset({"paphos", "pafos", "limassol", "lemesos"})
 # «City Center» есть в каждом городе: годится, только если адрес состоит из этих слов и округ известен.
 NEEDS_CITY = frozenset({"town center", "town centre", "city center", "city centre", "old town", "old city"})
+DISTRICTS = ("paphos", "limassol")
 _CELL = 0.02
 
 
@@ -135,6 +137,23 @@ def distance(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
     """Метры по прямой. На расстояниях до десятков километров плоского приближения достаточно."""
     x = (lng2 - lng1) * math.cos(math.radians((lat1 + lat2) / 2))
     return math.hypot(lat2 - lat1, x) * 111_195
+
+
+def inside(district: str, lat: float, lng: float) -> bool:
+    """Лежит ли точка в округе (контур с запасом около 1,5 км)."""
+    ring = _load("poi.json")["districts"][district]
+    hit = False
+    for (a, b), (c, d) in pairwise([*ring, ring[0]]):
+        if (a > lat) != (c > lat) and lng < (d - b) * (lat - a) / (c - a) + b:
+            hit = not hit
+    return hit
+
+
+def true_district(claimed: str | None, lat: float, lng: float) -> str | None:
+    """Округ, если точка явно противоречит адресу источника; None — противоречия нет."""
+    if claimed in DISTRICTS and inside(claimed, lat, lng):
+        return None
+    return next((d for d in DISTRICTS if inside(d, lat, lng)), "other")
 
 
 @cache
