@@ -239,7 +239,7 @@
           ]
         },
         "n": { "$ref": "#/$defs/Count" },
-        "level": { "description": "Где искали похожие: в районе, в поясе (берег, город, пригород, холмы) или по всему округу.", "enum": ["area", "zone", "district", null] },
+        "level": { "description": "Где искали похожие: в районе, в поясе (берег, город, пригород, деревни, холмы, горы) или по всему округу.", "enum": ["area", "zone", "district", null] },
         "peers": { "type": "array", "maxItems": 12, "items": { "$ref": "#/$defs/Peer" } },
         "factors": {
           "type": "array",
@@ -260,7 +260,7 @@
         },
         "refusal": {
           "description": "Почему оценки нет. Заполнено только при verdict = insufficient.",
-          "enum": ["no_price", "no_size", "no_area", "few_peers", "outlier", "wide_spread", null]
+          "enum": ["no_price", "no_size", "no_area", "few_peers", "outlier", "wide_spread", "removed", null]
         }
       }
     },
@@ -341,7 +341,7 @@
         "id": { "$ref": "#/$defs/Slug" },
         "district": { "$ref": "#/$defs/District" },
         "name": { "$ref": "#/$defs/Text" },
-        "zone": { "enum": ["coast", "city", "suburb", "hills"] },
+        "zone": { "enum": ["coast", "city", "suburb", "village", "hills", "mountains"] },
         "center": { "anyOf": [{ "$ref": "#/$defs/LatLng" }, { "type": "null" }] },
         "construction": { "$ref": "#/$defs/Construction" },
         "quality": { "$ref": "#/$defs/Quality" }

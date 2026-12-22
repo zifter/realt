@@ -1,0 +1,263 @@
+import { useEffect, useMemo, useRef } from "preact/hooks";
+import type { FactField, ObjectFile, RealtObject, Valuation } from "../contract";
+import { card, objectsFile } from "../lib/data";
+import { ago, count, date, dateShort, dateTime, euro, meters, num, ppm2, signed } from "../lib/format";
+import { beds, FACT, FACTOR, factValue, ORIGIN, PLACE, REFUSAL, title, VAT, verdictText, WARNING } from "../lib/labels";
+import { peers } from "../lib/peers";
+import { closeObject, go, objectHref, search, setMobileView } from "../lib/route";
+import { areaName, byId, now, setHot, sourceName } from "../lib/state";
+import { ConfidenceMeter, Icon, Notice, Skeleton } from "../ui/bits";
+import { LineChart, type Series } from "../ui/charts";
+import { PriceLine, where } from "../ui/ObjectRow";
+
+export function ObjectPage({ id }: { id: number }) {
+  const files = objectsFile.signal.value;
+  const target = files.state === "ready" ? files.value.aliases[String(id)] : undefined;
+  useEffect(() => { if (target) go(`/o/${target}${search.peek()}`, { replace: true }); }, [target]);
+
+  const file = card(id);
+  const known = byId.value.get(id) != null;
+  const settled = files.state !== "loading";
+  // Старый номер склеенного объекта сначала ищем в замене и только потом считаем пропавшим.
+  useEffect(() => { if (known || (settled && !target)) file.load(); }, [id, known, settled, target]);
+  const state = file.signal.value;
+  const heading = useRef<HTMLDivElement>(null);
+  useEffect(() => { heading.current?.focus({ preventScroll: true }); }, [id]);
+
+  const o = state.state === "ready" ? state.value.object : byId.value.get(id);
+  useEffect(() => {
+    if (!o) return;
+    const old = document.title;
+    document.title = `${o.price_eur == null ? "" : `${euro(o.price_eur)}, `}${title(o)} — Realt`;
+    return () => { document.title = old; };
+  }, [o]);
+
+  return (
+    <article class="object">
+      <div class="object-bar">
+        <button type="button" class="link back" onClick={closeObject}><Icon name="back" />К списку</button>
+        {o?.geo ? <button type="button" class="link only-narrow" onClick={() => setMobileView("map", { push: true })}><Icon name="map" />На карте</button> : null}
+      </div>
+      <div ref={heading} tabIndex={-1} class="object-focus">
+        {o ? <Head o={o} /> : null}
+        {state.state === "ready" ? <Body file={state.value} /> : state.state === "loading" ? <Skeleton rows={5} label="Загружаем карточку" /> : state.state === "missing" ? (
+          <Notice title="Такого объекта нет" actions={<a class="button" href="/">Открыть все объекты</a>}><p>Ссылка могла устареть: снятые объявления хранятся полгода.</p></Notice>
+        ) : (
+          <Notice title="Карточка не загрузилась" actions={<button type="button" class="button" onClick={() => file.retry()}>Повторить</button>}><p>Проверьте интернет и попробуйте ещё раз.</p></Notice>
+        )}
+      </div>
+    </article>
+  );
+}
+
+function Head({ o }: { o: RealtObject }) {
+  return (
+    <header class="object-head">
+      {o.status === "removed" ? <p class="status status-removed">Снято с продажи. Последний раз видели {date(o.checked_at, now.value)}</p> : null}
+      {o.status === "missing" ? <p class="status">Пропало из каталога источника. Снятие пока не подтверждено</p> : null}
+      <p class="object-price"><PriceLine o={o} /></p>
+      <h1>{title(o)}</h1>
+      <p class="object-where">
+        {o.area_id && areaName(o.area_id) ? <a href={`/areas/${o.area_id}`}>{where(o)}</a> : where(o)}
+        {o.ppm2 == null ? null : <span> · {ppm2(o.ppm2)}</span>}
+        {o.year_built ? <span> · {o.year_built} год</span> : null}
+      </p>
+      <p class="object-checked">Проверено {ago(o.checked_at, now.value)}{o.listed_at ? `, на рынке с ${date(o.listed_at, now.value)}` : `, следим с ${date(o.first_seen, now.value)}`}</p>
+    </header>
+  );
+}
+
+function Body({ file }: { file: ObjectFile }) {
+  return (
+    <>
+      <Sources file={file} />
+      <Worth v={file.valuation} o={file.object} />
+      <History file={file} />
+      <Facts file={file} />
+      <Place file={file} />
+    </>
+  );
+}
+
+function Sources({ file }: { file: ObjectFile }) {
+  const live = file.listings.filter((l) => l.status !== "removed");
+  return (
+    <section class="block" aria-labelledby="h-sources">
+      <h2 id="h-sources">{live.length > 1 ? "Где продаётся" : "Источник"}</h2>
+      <ul class="sources">
+        {file.listings.map((l) => (
+          <li key={l.url}>
+            <a class={`button ${l === live[0] ? "button-main" : ""}`} href={l.url} target="_blank" rel="noopener noreferrer nofollow">
+              {sourceName(l.source)}<Icon name="out" /><span class="sr-only">, откроется в новой вкладке</span>
+            </a>
+            <span class="source-note">
+              {l.price_eur == null ? "цена не указана" : euro(l.price_eur)}{l.vat ? `, ${VAT[l.vat]}` : ""}
+              <br />{l.status === "removed" ? "снято" : l.status === "missing" ? "нет в каталоге" : `проверено ${dateTime(l.checked_at)}`}
+            </span>
+          </li>
+        ))}
+      </ul>
+      <p class="hint">Фото и описание смотрите у источника.</p>
+    </section>
+  );
+}
+
+const SPAN = 35;
+/** Та же линейка, что в списке, но с подписями: обычный диапазон, середина и цена объекта. */
+function WorthScale({ v, price }: { v: Valuation; price: number }) {
+  if (v.expected_eur == null || v.diff_pct == null) return null;
+  const mid = v.expected_eur;
+  const at = (eur: number) => 50 + (Math.max(-SPAN, Math.min(SPAN, (eur / mid - 1) * 100)) / SPAN) * 48;
+  const range = v.range_eur;
+  return (
+    <div class="worth" role="img" aria-label={`Цена ${euro(price)}, похожие в среднем ${euro(mid)}${range ? `, обычно от ${euro(range[0])} до ${euro(range[1])}` : ""}`}>
+      <span class="worth-price" style={{ left: `${at(price)}%` }}><b>{euro(price)}</b></span>
+      <span class="worth-rail">
+        {range ? <i class="worth-range" style={{ left: `${at(range[0])}%`, right: `${100 - at(range[1])}%` }} /> : null}
+        <i class="worth-mid" />
+        <i class={`worth-dot mark-${v.verdict}`} style={{ left: `${at(price)}%` }} />
+      </span>
+      {range ? (
+        <span class="worth-labels"><span style={{ left: `${at(range[0])}%` }}>{euro(range[0])}</span><span style={{ left: `${at(range[1])}%` }}>{euro(range[1])}</span></span>
+      ) : null}
+    </div>
+  );
+}
+
+function Worth({ v, o }: { v: Valuation; o: RealtObject }) {
+  useEffect(() => {
+    peers.value = new Set(v.peers.map((p) => p.id));
+    return () => { peers.value = new Set(); };
+  }, [v]);
+  const enough = v.verdict !== "insufficient";
+  return (
+    <section class="block" aria-labelledby="h-worth">
+      <h2 id="h-worth">{verdictText(v.verdict, v.diff_pct)}</h2>
+      {enough && o.price_eur != null ? <WorthScale v={v} price={o.price_eur} /> : null}
+      {enough ? <p class="worth-note"><ConfidenceMeter value={v.confidence} /><span>Сравнили с {count(v.n, "похожим", "похожими", "похожими")}</span></p> : v.refusal ? <p>{REFUSAL[v.refusal]}</p> : null}
+      {v.reasons.length ? <ul class="reasons">{v.reasons.map((r) => <li key={r}>{r}</li>)}</ul> : null}
+      {v.warnings.length ? <ul class="warnings">{v.warnings.map((w) => <li key={w}>{WARNING[w]}</li>)}</ul> : null}
+      {v.factors.length ? (
+        <details>
+          <summary>Что учли в оценке</summary>
+          <dl class="pairs">{v.factors.map((f) => <div key={f.code}><dt>{FACTOR[f.code]}</dt><dd>{signed(f.pct)}</dd></div>)}</dl>
+          <p class="hint">На столько каждое свойство сдвигает ожидаемую цену м² относительно похожих.</p>
+        </details>
+      ) : null}
+      {v.peers.length ? <Peers v={v} o={o} /> : null}
+      <p class="hint">Сравниваем цены из объявлений, а не цены сделок. <a href="/about#method">Как считаем</a></p>
+    </section>
+  );
+}
+
+function Peers({ v, o }: { v: Valuation; o: RealtObject }) {
+  return (
+    <div class="table-scroll" tabIndex={0} role="group" aria-label="Похожие объекты">
+      <table class="peers">
+        <caption>Самые похожие</caption>
+        <thead><tr><th scope="col">Цена</th><th scope="col">За м²</th><th scope="col">Объект</th><th scope="col">Район</th></tr></thead>
+        <tbody>
+          <tr class="peer-self"><th scope="row">{o.price_eur == null ? "—" : euro(o.price_eur)}</th><td>{o.ppm2 == null ? "—" : num(o.ppm2)}</td><td>этот объект</td><td>{areaName(o.area_id) ?? "—"}</td></tr>
+          {v.peers.map((p) => (
+            <tr key={p.id} onPointerEnter={() => setHot([p.id])} onPointerLeave={() => setHot([])}>
+              <th scope="row">{byId.value.has(p.id) ? <a href={objectHref(p.id)}>{euro(p.price_eur)}</a> : euro(p.price_eur)}</th>
+              <td>{p.ppm2 == null ? "—" : num(p.ppm2)}</td>
+              <td>{[p.bedrooms == null ? null : beds(p.bedrooms), p.covered_m2 == null ? null : `${num(p.covered_m2)} м²`, p.year_built].filter(Boolean).join(", ") || "—"}</td>
+              <td>{areaName(p.area_id) ?? "—"}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+const EVENT = { new: "Появилось", price_down: "Подешевело", price_up: "Подорожало", changed: "Изменилось", missing: "Пропало из каталога", removed: "Снято с продажи", returned: "Вернулось" } as const;
+
+function History({ file }: { file: ObjectFile }) {
+  const series = useMemo<Series[]>(() => {
+    const by = new Map<string, Series>();
+    for (const p of file.prices) {
+      if (!by.has(p.source) && by.size === 3) continue;
+      const s = by.get(p.source) ?? { id: p.source, name: sourceName(p.source), tone: (by.size + 1) as 1 | 2 | 3, points: [] };
+      s.points.push({ x: Date.parse(p.at), label: dateShort(p.at), y: p.price_eur });
+      by.set(p.source, s);
+    }
+    return [...by.values()];
+  }, [file]);
+  const changed = series.some((s) => s.points.length > 1);
+  const events = file.events.filter((e) => e.kind !== "changed" || (e.field && e.new != null)).toReversed();
+  const first = file.prices[0];
+  return (
+    <section class="block" aria-labelledby="h-history">
+      <h2 id="h-history">История</h2>
+      {changed ? (
+        <LineChart series={series} show={euro} axis={(y) => `${num(y / 1000)}к`} label="История цены" step until={Date.parse(file.object.checked_at)} height={190} />
+      ) : first ? <p>Цена не менялась с {date(first.at, now.value)}, когда мы увидели объявление.</p> : <p>Цену ни разу не указывали.</p>}
+      <ol class="events">
+        {events.slice(0, 12).map((e, i) => (
+          <li key={i}>
+            <time dateTime={e.at}>{date(e.at, now.value)}</time>
+            <span>
+              {e.kind === "changed" && e.field ? `${FACT[e.field]}: ${e.old == null ? "не было" : factValue(e.field, e.old, (id) => areaName(id) ?? id)} → ${factValue(e.field, e.new!, (id) => areaName(id) ?? id)}` : EVENT[e.kind]}
+              {(e.kind === "price_down" || e.kind === "price_up") && typeof e.old === "number" && typeof e.new === "number" ? `: ${euro(e.old)} → ${euro(e.new)}` : ""}
+              {file.object.sources.length > 1 ? <span class="muted"> · {sourceName(e.source)}</span> : null}
+            </span>
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+
+const IMPORTANT: FactField[] = ["price_eur", "vat", "bedrooms", "covered_m2", "year_built", "condition", "title_deed", "area_id"];
+const ORDER: FactField[] = ["kind", "subtype", "bedrooms", "bathrooms", "covered_m2", "plot_m2", "floor", "year_built", "condition", "title_deed", "vat", "furnished", "pool", "energy"];
+
+function Facts({ file }: { file: ObjectFile }) {
+  const by = new Map(file.facts.map((f) => [f.field, f]));
+  const rows = ORDER.flatMap((field) => by.get(field) ?? []);
+  const wanted = file.object.kind === "house" ? [...IMPORTANT, "plot_m2" as const] : IMPORTANT;
+  const unknown = wanted.filter((field) => !by.has(field));
+  const name = (id: string) => areaName(id) ?? id;
+  return (
+    <section class="block" aria-labelledby="h-facts">
+      <h2 id="h-facts">Что известно</h2>
+      <dl class="facts">
+        {rows.map((f) => (
+          <div key={f.field}>
+            <dt>{FACT[f.field]}</dt>
+            <dd>
+              {factValue(f.field, f.value, name)}
+              {f.origin === "text" || f.origin === "legacy" ? <span class="muted"> {ORIGIN[f.origin]}</span> : null}
+              {f.others.map((x) => <span class="differs" key={x.source}>{sourceName(x.source)}: {factValue(f.field, x.value, name)}</span>)}
+            </dd>
+          </div>
+        ))}
+      </dl>
+      {unknown.length ? (
+        <div class="unknown"><h3>Чего мы не знаем</h3><p>{unknown.map((f) => (f === "title_deed" ? "есть ли титул" : f === "vat" ? "как учтён НДС" : FACT[f].toLowerCase())).join(", ")}. Уточните у продавца.</p></div>
+      ) : null}
+    </section>
+  );
+}
+
+function Place({ file }: { file: ObjectFile }) {
+  const { geo, area_id } = file.object;
+  const area = areaName(area_id);
+  return (
+    <section class="block" aria-labelledby="h-place">
+      <h2 id="h-place">Место</h2>
+      <p>
+        {geo == null ? "Точки на карте нет: источник назвал только округ или неточный район." : geo.precision === "area"
+          ? `Точного места в объявлении нет. На карте стоит центр района${area ? ` ${area}` : ""}, дом может быть в ${meters(geo.radius_m)} от него.`
+          : `Место примерное: дом может быть в ${meters(geo.radius_m)} от точки.`}
+      </p>
+      {file.places.length ? (
+        <dl class="pairs">{file.places.toSorted((a, b) => a.meters - b.meters).map((p) => <div key={p.code}><dt>{PLACE[p.code]}</dt><dd>{meters(p.meters)}</dd></div>)}</dl>
+      ) : null}
+      {file.places.length ? <p class="hint">По прямой {geo?.precision === "area" ? "от центра района" : "от точки"}, по данным OpenStreetMap.</p> : null}
+      {area_id && area ? <p><a href={`/areas/${area_id}`}>Район {area}: цены, стройка и что рядом</a></p> : null}
+    </section>
+  );
+}
+
