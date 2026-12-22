@@ -16,7 +16,7 @@ import sqlite3
 from collections import defaultdict
 from collections.abc import Collection, Iterable
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from realt import geo
@@ -27,6 +27,8 @@ from realt.sources.registry import public_ids
 ALIVE = {"active": 2, "missing": 1, "removed": 0}
 # Площадь у разных источников расходится сильнее — вероятно, где-то крытая, а где-то общая.
 AREA_CONFLICT = 0.08
+
+UNCONFIRMED_DAYS = 21  # пропало из каталога и столько дней не удаётся проверить — на сайте его уже нет
 
 Fact = tuple[str, str, Any, str]  # поле, место, значение, когда подтверждено
 
@@ -85,6 +87,11 @@ class Item:
     def in_range(self) -> bool:
         """В целевом диапазоне сбора. Соседние цены собираются реже и нужны только для сравнения."""
         return self.price_eur is not None and CORE[0] <= self.price_eur <= CORE[1]
+
+    def on_sale(self, now: datetime) -> bool:
+        """Есть ли объект на рынке: не снят и не пропал надолго. Так же отбирает объекты выгрузка сайта."""
+        lost = self.status == "missing" and moment(self.last_seen) < now - timedelta(days=UNCONFIRMED_DAYS)
+        return self.status != "removed" and not lost
 
     @property
     def new_build(self) -> bool | None:

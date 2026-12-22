@@ -45,7 +45,7 @@ def rows(items: Iterable[Item], now: datetime) -> list[dict[str, Any]]:
     sources = shared_sources(chosen)
     for item in chosen:
         for key in keys(item, now.year):
-            (past if item.status == "removed" else live)[key].append(item)
+            (live if item.on_sale(now) else past)[key].append(item)
     order = sorted(
         live, key=lambda k: (k[0], k[1] or "", k[2] or "", -1 if k[3] is None else k[3], k[4] or "")
     )
@@ -112,7 +112,8 @@ def exposure(items: Iterable[Item], sources: frozenset[str]) -> dict[str, Any]:
     """Через сколько дней снимают половину объявлений: оценка Каплана — Мейера.
 
     Берём только объявления, появление которых видели сами. Ещё живое — незавершённое наблюдение: известно, что
-    срок не меньше прожитого. Поэтому медиана появляется, только когда половина и правда снята.
+    срок не меньше прожитого. Так же с пропавшим, которое не удалось проверить: знаем срок до последней встречи.
+    Поэтому медиана появляется, только когда половина и правда снята.
     """
     cohort = []
     for item in items:
@@ -149,10 +150,10 @@ def drops(items: Iterable[Item], now: datetime) -> dict[str, Any]:
             for t in item.tracks
             if (then := price_on(t, day)) is not None and CORE[0] <= then <= CORE[1]
         ]
-        live += item.status != "removed"
+        live += item.on_sale(now)
         if moves:
             tracked += 1
-            live_tracked += item.status != "removed"
+            live_tracked += item.on_sale(now)
             if min(moves) < 1:
                 falls.append((min(moves) - 1) * 100)
     middle = median(falls) if len(falls) >= MIN_N else None

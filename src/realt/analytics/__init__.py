@@ -35,13 +35,18 @@ class Analysis:
     now: datetime
 
     @cached_property
+    def on_sale(self) -> list[Item]:
+        """Объекты, которые сейчас на рынке: из них состоят медианы, похожие и отбор карточек."""
+        return [i for i in self.items.values() if i.on_sale(self.now)]
+
+    @cached_property
     def _errors(self) -> list[value.Miss]:
-        return value.holdout(list(self.items.values()), self.now.year)
+        return value.holdout(self.on_sale, self.now.year)
 
     @cached_property
     def valuations(self) -> dict[int, dict[str, Any]]:
-        """Оценка каждого живого объекта, в том числе не для публикации."""
-        return value.value_all(list(self.items.values()), self.now.year, self._errors)
+        """Оценка каждого объекта на рынке, в том числе не для публикации."""
+        return value.value_all(self.on_sale, self.now.year, self._errors)
 
     def brief(self, ident: int) -> dict[str, Any]:
         full = self.valuations[ident]
@@ -62,7 +67,7 @@ class Analysis:
     @cached_property
     def areas(self) -> dict[str, Any]:
         inside: dict[str, list[Item]] = defaultdict(list)
-        for item in self.items.values():
+        for item in self.on_sale:
             if item.area_id:
                 inside[item.area_id].append(item)
         return {
@@ -93,7 +98,7 @@ class Analysis:
 
     @cached_property
     def method(self) -> dict[str, Any]:
-        live = [i for i in self.items.values() if i.status != "removed" and i.in_range]
+        live = [i for i in self.on_sale if i.in_range]
         return {
             "version": method.VERSION,
             "notes": method.notes(sum(not i.public for i in live), len(live)),
@@ -112,7 +117,7 @@ def pick_top(
     """До limit карточек из новых, подешевевших и вернувшихся после since."""
     comfort = {a["id"]: a["quality"]["score"] for a in analysis.areas["areas"]}
     return picks.select(
-        list(analysis.items.values()),
+        analysis.on_sale,
         analysis.valuations,
         comfort,
         shown,
