@@ -16,7 +16,7 @@ from dataclasses import dataclass, replace
 from typing import Any, NamedTuple
 
 from realt.analytics.items import Item
-from realt.analytics.stats import median, quantile, solve, weighted_quantile
+from realt.analytics.stats import MIN_N, median, quantile, solve, weighted_quantile
 
 MIN_PEERS = 8  # меньше независимых похожих — оценки нет
 MAX_PEERS = 24
@@ -33,7 +33,8 @@ MIN_CHECK = 20  # меньше проверенных объектов — ош�
 MIN_MODEL = 40  # меньше объектов с площадью — поправки не считаем
 SHRINK = 6.0  # сколько объектов нужно району, чтобы его уровень цен учитывался наполовину
 SOURCE_SHRINK = 20.0
-SOURCE_ODD = 0.12  # цена м² источника отличается от остальных сильнее — он иначе считает площадь
+SOURCE_ODD = 0.10  # цены источника отличаются от похожих сильнее — говорим об этом в пояснении
+SIZE_ODD = 0.12  # площадь у источника отличается от остальных сильнее — он иначе её считает
 KINDS = {"apartment": "квартир", "house": "домов"}
 FACTORS = {
     "size": ("size",),
@@ -44,7 +45,6 @@ FACTORS = {
     "kind": ("attached", "penthouse"),
 }
 ATTACHED = frozenset({"maisonette", "townhouse", "semi_detached"})
-SIZE = tuple(FACTORS).index("size")
 NAMES = tuple(name for names in FACTORS.values() for name in names)
 
 
@@ -59,7 +59,7 @@ class Model:
     areas: dict[str, float]
     zones: dict[str, float]
     districts: dict[str, float]
-    sources: dict[str, float]  # кто-то пишет площадь с верандами, кто-то без
+    sources: dict[str, float]  # у кого цены систематически выше или ниже при прочих равных
 
     def level(self, item: Item) -> float:
         base = self.districts.get(item.district, 0.0)
@@ -67,7 +67,7 @@ class Model:
         return self.areas.get(item.area_id, zone) if item.area_id else zone
 
     def oddity(self, source: str | None) -> float:
-        """Насколько цена м² у источника отличается от остальных при прочих равных."""
+        """Насколько цена м² у источника отличается от остальных при прочих равных, логарифм."""
         others = [effect for name, effect in self.sources.items() if name != source]
         if source not in self.sources or not others:
             return 0.0
@@ -98,6 +98,27 @@ def features(item: Item, year: int) -> dict[str, float]:
 def usable(item: Item) -> bool:
     low, high = PLAUSIBLE_PPM2
     return item.kind in KINDS and item.ppm2 is not None and low <= item.ppm2 <= high
+
+
+def inflation(items: Iterable[Item]) -> dict[tuple[str, str], float]:
+    """Во сколько раз (логарифм) площадь источника больше, чем у других на такое же число спален.
+
+    Сравниваем сами площади, а не цену м²: иначе дешёвое жильё источника выглядело бы ошибкой в площади. Когда
+    источник пишет площадь как все, поправка исчезает сама.
+    """
+    groups: dict[tuple[Any, ...], dict[str, list[float]]] = defaultdict(lambda: defaultdict(list))
+    for i in items:
+        if i.covered_m2 and i.size_source and i.bedrooms is not None:
+            groups[i.kind, i.district, i.bedrooms, i.new_build][i.size_source].append(math.log(i.covered_m2))
+    gaps: dict[tuple[str, str], list[float]] = defaultdict(list)
+    for key, sources in groups.items():
+        for name, sizes in sources.items():
+            others = [size for other, values in sources.items() if other != name for size in values]
+            if len(others) >= MIN_N:
+                usual = median(others) or 0.0
+                gaps[key[0], name] += [size - usual for size in sizes]
+    found = {k: (median(v) or 0.0) * len(v) / (len(v) + SOURCE_SHRINK) for k, v in gaps.items()}
+    return {k: gap for k, gap in found.items() if abs(gap) > SIZE_ODD}
 
 
 def fit(items: Iterable[Item], kind: str, year: int, rounds: int = 12, ridge: float = 2.0) -> Model | None:
@@ -179,19 +200,18 @@ class Ready:
     size: float
     age: float
     age_unknown: bool
-    shifts: tuple[float, ...]  # по порядку FACTORS, затем район
+    shifts: tuple[float, ...]  # по порядку FACTORS, затем район и источник (о нём говорим только словами)
 
     @classmethod
     def of(cls, item: Item, model: Model) -> Ready:
         row = features(item, model.year)
         shifts = [sum(model.beta[n] * row[n] for n in names) for names in FACTORS.values()]
-        shifts[SIZE] += model.sources.get(item.size_source or "", 0.0)
         return cls(
             item,
             math.log(item.covered_m2 or 1),
             row["age"],
             bool(row["age_unknown"]),
-            (*shifts, model.level(item)),
+            (*shifts, model.level(item), model.sources.get(item.size_source or "", 0.0)),
         )
 
 
@@ -207,7 +227,9 @@ class Pool:
     """Живые объекты одного снимка, разложенные по районам и поясам."""
 
     def __init__(self, items: Iterable[Item], year: int) -> None:
-        self.items = [i for i in items if i.status != "removed" and usable(i)]
+        self.shown = {i.id: i for i in items if i.status != "removed" and usable(i)}
+        self.sizes = inflation(self.shown.values())
+        self.items = [self.trim(i) for i in self.shown.values()]
         self.models = {kind: fit(self.items, kind, year) for kind in KINDS}
         self.shelves: dict[tuple[str, ...], list[Ready]] = defaultdict(list)
         for item in self.items:
@@ -217,6 +239,17 @@ class Pool:
             ready = Ready.of(item, model)
             for _, key in self.places(item):
                 self.shelves[key].append(ready)
+
+    def extra(self, item: Item) -> float:
+        """Насколько площадь объекта завышена относительно других источников, логарифм."""
+        return self.sizes.get((item.kind or "", item.size_source or ""), 0.0)
+
+    def trim(self, item: Item) -> Item:
+        """Площадь, приведённая к общему пониманию. Показываем всегда исходную, она остаётся в shown."""
+        extra = self.extra(item)
+        return (
+            replace(item, covered_m2=item.covered_m2 / math.exp(extra)) if extra and item.covered_m2 else item
+        )
 
     @staticmethod
     def places(item: Item) -> list[tuple[str, tuple[str, ...]]]:
@@ -324,14 +357,15 @@ def value(item: Item, pool: Pool, noise: Noise | None = None) -> dict[str, Any]:
             "no_area", "Район не указан: цены в округе слишком разные, чтобы сравнивать без него.", warnings
         )
     if not usable(item):
-        text = f"Цена м² выходит €{round(item.ppm2 or 0)}: похоже на ошибку в цене или площади."
+        text = f"Цена м² выходит {money(item.ppm2)}: похоже на ошибку в цене или площади."
         return refuse("outlier", text, [*warnings, "outlier"])
     model = pool.models.get(item.kind)
     if model is None:
         return refuse("few_peers", "Объявлений с известной площадью пока слишком мало.", warnings)
-    offset = model.oddity(item.size_source)
-    if abs(offset) > SOURCE_ODD and "area_ambiguous" not in warnings:
+    extra = pool.extra(item)
+    if extra and "area_ambiguous" not in warnings:
         warnings.append("area_ambiguous")
+    item = pool.trim(item)
     level, peers = pool.similar(item, model)
     if len(peers) < MIN_PEERS:
         text = f"Похожих объявлений в этом и похожих районах {len(peers)}, а нужно хотя бы {MIN_PEERS}."
@@ -341,7 +375,7 @@ def value(item: Item, pool: Pool, noise: Noise | None = None) -> dict[str, Any]:
     low, high = weighted_quantile(pairs, 0.2), weighted_quantile(pairs, 0.8)
     width = (high - low) / middle
     if width > MAX_SPREAD:
-        text = f"Цены похожих слишком разные: м² от €{round(low)} до €{round(high)}."
+        text = f"Цены похожих слишком разные: м² от {money(low)} до {money(high)}."
         return refuse("wide_spread", text, warnings, len(peers))
     diff = (item.ppm2 or 0) / middle - 1
     if abs(diff) > OUTLIER:
@@ -362,8 +396,8 @@ def value(item: Item, pool: Pool, noise: Noise | None = None) -> dict[str, Any]:
     sure = confidence(item, level, peers, width, noise)
     if sure == "high" and abs(diff) > BIG_GAP:
         sure = "medium"
-    size = item.covered_m2
-    shown = [p.item for p in peers if p.item.public][:8]
+    size = item.covered_m2 or 0.0
+    shown = [pool.shown[p.item.id] for p in peers if p.item.public][:8]
     result = {
         "verdict": verdict,
         "confidence": sure,
@@ -384,7 +418,7 @@ def value(item: Item, pool: Pool, noise: Noise | None = None) -> dict[str, Any]:
         "warnings": warnings,
         "refusal": None,
     }  # fmt: skip
-    result["reasons"] = explain(item, result, peers, noise, offset)
+    result["reasons"] = explain(item, result, peers, noise, extra, model.oddity(item.size_source))
     return result
 
 
@@ -430,7 +464,12 @@ def unlike(item: Item, peers: Sequence[Peer]) -> bool:
 
 
 def explain(
-    item: Item, result: dict[str, Any], peers: Sequence[Peer], noise: Noise | None, offset: float = 0.0
+    item: Item,
+    result: dict[str, Any],
+    peers: Sequence[Peer],
+    noise: Noise | None,
+    extra: float,
+    offset: float,
 ) -> list[str]:
     from realt.geo import areas
 
@@ -442,7 +481,7 @@ def explain(
     low, high = result["range_eur"]
     lines = [
         f"Сравнили с {result['n']} похожими объявлениями {KINDS[item.kind or 'apartment']} {where}.",
-        f"С поправкой на отличия такое жильё обычно просят за €{_money(low)}–{_money(high)}, здесь €{_money(item.price_eur)}.",
+        f"С поправкой на отличия за такое жильё обычно просят от {money(low)} до {money(high)}, здесь {money(item.price_eur)}.",
     ]
     diff = result["diff_pct"]
     if result["verdict"] == "near":
@@ -474,10 +513,18 @@ def explain(
             f"Ожидаемая цена здесь обычно завышена примерно на {round(noise.shift)} %: похожие часто дороже "
             "нашего диапазона. Вывод это учитывает."
         )
-    if offset < -SOURCE_ODD:
+    if extra:
+        side = "больше" if extra > 0 else "меньше"
+        why = ": вероятно, она с верандами" if extra > 0 else ""
         lines.append(
-            "Цена м² у этого источника систематически ниже, чем у других: вероятно, в площадь входят веранды. "
-            "Мы это учли."
+            f"Площадь у этого источника обычно на {round(abs(math.expm1(extra)) * 100)} % {side}, чем у других на такое же "
+            f"число спален{why}. Для сравнения мы привели её к общей."
+        )
+    if abs(offset) > SOURCE_ODD:
+        side = "выше" if offset > 0 else "ниже"
+        lines.append(
+            f"Цены у этого источника обычно на {round(abs(math.expm1(offset)) * 100)} % {side} похожих, причина неизвестна. "
+            "Вывод сделан с поправкой на это."
         )
     if item.area_conflict:
         lines.append("Источники называют разную площадь: возможно, где-то указана общая, а не крытая.")
@@ -488,8 +535,9 @@ def _round(amount: float) -> int:
     return int(round(amount / 1000) * 1000)
 
 
-def _money(amount: int | None) -> str:
-    return f"{amount or 0:,}".replace(",", " ")
+def money(amount: float | None) -> str:
+    """365 000 € — как на сайте и в карточках: узкий пробел между тысячами, знак в конце."""
+    return f"{round(amount or 0):,}".replace(",", "\u202f") + "\u00a0€"
 
 
 class Miss(NamedTuple):

@@ -6,19 +6,23 @@
 
 from __future__ import annotations
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Iterable, Sequence
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
-from realt.analytics.items import Item, Track, moment
+from realt.analytics.items import Item, moment
 from realt.analytics.stats import MIN_N, median, spread
+from realt.analytics.trends import DISTRICTS, price_on
 from realt.analytics.value import PLAUSIBLE_PPM2
+from realt.sources.base import CORE
 
 AGES = ("new_build", "y0_5", "y6_15", "y16_30", "y31_plus", "unknown")
+DROP_DAYS = 30
 MIN_DROPS = 20  # меньше отслеженных объектов — долю снижений не считаем
-MAX_REFRESHED = 0.2  # доля объявлений с автоматически обновлённой датой, при которой срок ещё можно считать
-MIN_KNOWN = 0.5  # состояние известно реже — доля новостроек не показательна
+MIN_COHORT = 20  # меньше объявлений с известным появлением — срок не считаем
+MIN_SHARED = 0.05  # доля источника среди новых объявлений округа, с которой он годится для сравнения округов
+MIN_KNOWN = 0.5  # признак известен реже — доля по нему не показательна
 
 
 def age_group(item: Item, year: int) -> str:
@@ -37,15 +41,15 @@ def rows(items: Iterable[Item], now: datetime) -> list[dict[str, Any]]:
     """Все непустые срезы контракта: округ и район, с типом, спальнями и возрастом."""
     live: dict[Key, list[Item]] = defaultdict(list)
     past: dict[Key, list[Item]] = defaultdict(list)
-    for item in items:
-        if not item.in_range:
-            continue
+    chosen = [i for i in items if i.in_range]
+    sources = shared_sources(chosen)
+    for item in chosen:
         for key in keys(item, now.year):
             (past if item.status == "removed" else live)[key].append(item)
     order = sorted(
         live, key=lambda k: (k[0], k[1] or "", k[2] or "", -1 if k[3] is None else k[3], k[4] or "")
     )
-    return [_row(key, live[key], past.get(key, []), now) for key in order]
+    return [_row(key, live[key], past.get(key, []), now, sources) for key in order]
 
 
 def keys(item: Item, year: int) -> list[Key]:
@@ -64,7 +68,9 @@ def keys(item: Item, year: int) -> list[Key]:
     return found
 
 
-def _row(key: Key, live: Sequence[Item], past: Sequence[Item], now: datetime) -> dict[str, Any]:
+def _row(
+    key: Key, live: Sequence[Item], past: Sequence[Item], now: datetime, sources: frozenset[str]
+) -> dict[str, Any]:
     enough = len(live) >= MIN_N
     low, high = PLAUSIBLE_PPM2
     return {
@@ -79,55 +85,84 @@ def _row(key: Key, live: Sequence[Item], past: Sequence[Item], now: datetime) ->
         "price": spread(i.price_eur for i in live if i.price_eur),
         "ppm2": spread(i.ppm2 for i in live if i.ppm2 and low <= i.ppm2 <= high),
         "covered_m2": spread(i.covered_m2 for i in live if i.covered_m2),
-        "exposure": exposure([*live, *past], now),
-        "drops": drops([*live, *past]),
+        "exposure": exposure([*live, *past], sources),
+        "drops": drops([*live, *past], now),
     }
 
 
-def exposure(items: Sequence[Item], now: datetime) -> dict[str, Any]:
-    """Сколько дней объявления на рынке. Неизвестное начало не заменяем датой первого обхода."""
-    ours = [i for i in items if i.listed_at]
-    theirs = [i for i in items if i.published_at]
-    if sum(i.refreshed for i in items) > MAX_REFRESHED * (len(theirs) + sum(i.refreshed for i in items)):
-        theirs = []  # остались бы в основном забытые объявления, и срок вышел бы завышенным
-    # Своя дата точнее, но пока её почти нет: берём то, чего больше, и не смешиваем две основы.
-    chosen, basis = (ours, "first_seen") if len(ours) >= len(theirs) else (theirs, "published")
-    days = []
-    for item in chosen:
-        start = item.listed_at if basis == "first_seen" else item.published_at
-        end = moment(item.ended_at) if item.ended_at else now
-        days.append(max((end - moment(start or "")).days, 0))
-    if not days:
-        return {"n": 0, "median_days": None, "basis": None, "censored": None}
-    middle = median(days) if len(days) >= MIN_N else None
-    return {
-        "n": len(days),
-        "median_days": None if middle is None else round(middle),
-        "basis": basis,
-        "censored": round(sum(i.ended_at is None for i in chosen) / len(chosen), 3),
-    }
+def shared_sources(items: Iterable[Item]) -> frozenset[str]:
+    """Сайты, у которых новые объявления есть в обоих округах: только на них сроки округов можно сравнить.
 
-
-def change(track: Track) -> float | None:
-    """Во сколько раз изменилась цена одного объявления за время наблюдения. None — видели один день."""
-    return track.prices[-1][1] / track.prices[0][1] if track.watched else None
-
-
-def drops(items: Sequence[Item]) -> dict[str, Any]:
-    """Доля объектов, где цена объявления стала ниже, чем при первом наблюдении."""
-    tracked, falls = 0, []
+    Сайты по-разному быстро убирают проданное. Telegram не подходит: там объявления не снимают.
+    """
+    known: Counter[str] = Counter()
+    count: Counter[tuple[str, str]] = Counter()
     for item in items:
-        moves = [m for t in item.tracks if (m := change(t)) is not None]
+        if item.listed_at:
+            known[item.district] += 1
+            count.update((item.district, s) for s in item.sources if not s.startswith("tg_"))
+    return frozenset(
+        source
+        for _, source in count
+        if all(count[d, source] and count[d, source] >= MIN_SHARED * known[d] for d in DISTRICTS)
+    )
+
+
+def exposure(items: Iterable[Item], sources: frozenset[str]) -> dict[str, Any]:
+    """Через сколько дней снимают половину объявлений: оценка Каплана — Мейера.
+
+    Берём только объявления, появление которых видели сами. Ещё живое — незавершённое наблюдение: известно, что
+    срок не меньше прожитого. Поэтому медиана появляется, только когда половина и правда снята.
+    """
+    cohort = []
+    for item in items:
+        if item.listed_at and sources & set(item.sources):
+            end = moment(item.ended_at or item.last_seen)
+            cohort.append((max((end - moment(item.listed_at)).days, 0), item.ended_at is not None))
+    if not cohort:
+        return {"n": 0, "median_days": None, "basis": None, "censored": None}
+    gone = Counter(days for days, ended in cohort if ended)
+    middle, left, removed = None, 1.0, 0
+    for days in sorted(gone):
+        at_risk = sum(d >= days for d, _ in cohort)
+        left *= 1 - gone[days] / at_risk
+        removed += gone[days]
+        if left <= 0.5:
+            # Конец кривой держится на единицах объявлений: такую медиану не показываем.
+            middle = days if at_risk >= MIN_N and removed >= MIN_N and len(cohort) >= MIN_COHORT else None
+            break
+    return {
+        "n": len(cohort),
+        "median_days": middle,
+        "basis": "first_seen",
+        "censored": round(sum(not ended for _, ended in cohort) / len(cohort), 3),
+    }
+
+
+def drops(items: Iterable[Item], now: datetime) -> dict[str, Any]:
+    """Доля объектов, подешевевших за последние 30 дней. Окно одно для всех: за месяц снижений больше, чем за день."""
+    day = now.date() - timedelta(days=DROP_DAYS)
+    tracked, live, live_tracked, falls = 0, 0, 0, []
+    for item in items:
+        moves = [
+            t.prices[-1][1] / then
+            for t in item.tracks
+            if (then := price_on(t, day)) is not None and CORE[0] <= then <= CORE[1]
+        ]
+        live += item.status != "removed"
         if moves:
             tracked += 1
+            live_tracked += item.status != "removed"
             if min(moves) < 1:
                 falls.append((min(moves) - 1) * 100)
     middle = median(falls) if len(falls) >= MIN_N else None
+    # Пока месяц видели лишь малую часть, доля говорит об одном источнике, а не о рынке.
+    enough = tracked >= MIN_DROPS and live_tracked >= MIN_KNOWN * live
     return {
         "n": len(falls),
         "tracked": tracked,
-        "share": round(len(falls) / tracked, 3) if tracked >= MIN_DROPS else None,
-        "median_pct": None if middle is None else round(middle, 1),
+        "share": round(len(falls) / tracked, 3) if enough else None,
+        "median_pct": None if middle is None or not enough else round(middle, 1),
     }
 
 

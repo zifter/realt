@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import sqlite3
+from datetime import datetime
 from typing import Any
 
 import pytest
 
 from analytics.helpers import item
+from realt.analytics import market
 from realt.analytics.items import Item, load
 from realt.ingest import Ingest
 from realt.model import Gone, Observation, Origin, Segment
@@ -102,11 +104,9 @@ def test_first_crawl_is_not_a_listing_date(db: sqlite3.Connection) -> None:
     assert fresh.listed_at == D3
 
 
-def test_board_date_is_kept_apart_from_ours(db: sqlite3.Connection) -> None:
+def test_board_date_is_not_a_listing_date(db: sqlite3.Connection) -> None:
     see(db, "offer", "a", D3, published_at="2026-10-05T12:00+03:00")
-    found = only(db)
-    assert found.listed_at is None
-    assert found.published_at == "2026-10-05T09:00:00+00:00"
+    assert only(db).listed_at is None
 
 
 def test_telegram_message_date_is_the_listing_date(db: sqlite3.Connection) -> None:
@@ -127,7 +127,6 @@ def test_price_history_and_vat_hint(db: sqlite3.Connection) -> None:
     found = only(db)
     assert (found.price_from, found.price_eur, found.price_changed_at) == (300_000, 280_000, D3)
     assert found.new_build is True
-    assert found.tracks[0].watched
 
 
 @pytest.mark.parametrize(
@@ -145,13 +144,19 @@ def test_new_build_is_inferred_only_from_clear_signs(facts: dict[str, object], e
     assert item(1, **facts).new_build is expected
 
 
-def test_bulk_refreshed_dates_are_ignored(db: sqlite3.Connection) -> None:
-    """Агентство обновило пять объявлений одной минутой: это не дата появления. Telegram — исключение."""
-    for k in range(5):
-        see(db, "offer", f"bulk{k}", D3, published_at="2026-12-22T04:30+02:00")
-        see(db, "tg_paphos", f"tg{k}", D3, published_at="2026-12-02T09:00:00+00:00")
-    see(db, "offer", "own", D3, published_at="2026-10-05T12:00+03:00")
-    found = load(db)
-    board = [(i.published_at, i.refreshed) for i in found if i.sources == ("offer",)]
-    assert board.count((None, True)) == 5 and ("2026-10-05T09:00:00+00:00", False) in board
-    assert all(i.listed_at == D2 for i in found if i.sources == ("tg_paphos",))
+def test_auto_refreshed_board_does_not_make_one_district_faster(db: sqlite3.Connection) -> None:
+    """Было на сайте: Пафос 2 дня, Лимассол 130. В Пафосе агентства чаще обновляли даты, рынок ни при чём."""
+    segment = {"paphos": "Peyia", "limassol": "Germasogeia"}
+    for district, refreshed in (("paphos", 13), ("limassol", 8)):
+        for k in range(20):
+            at = (
+                "2026-12-03T04:30+02:00"
+                if k < refreshed
+                else f"2025-1{k % 3}-0{k % 9 + 1}T10:0{k % 10}+02:00"
+            )
+            facts = {"district": district, "area_raw": segment[district], "published_at": at}
+            see(db, "offer", f"{district}{k}", D3, **facts)
+    rows = market.rows(load(db), datetime.fromisoformat(D3))
+    whole = {r["district"]: r["exposure"] for r in rows if r["area_id"] is None and r["kind"] is None}
+    unknown = {"n": 0, "median_days": None, "basis": None, "censored": None}
+    assert whole == {"paphos": unknown, "limassol": unknown}
