@@ -118,6 +118,7 @@
 .block { display: grid; align-content: start; gap: 12px; padding: 22px 20px; border-top: 1px solid var(--line); min-width: 0; }
 .block > * { min-width: 0; }
 .sources { display: grid; gap: 10px; }
+.sources .button { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
 .sources li { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; }
 .source-note { color: var(--ink-2); font-size: 13px; }
 

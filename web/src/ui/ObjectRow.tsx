@@ -15,7 +15,7 @@ export function PriceLine({ o }: { o: RealtObject }) {
   return (
     <span class="row-price">
       <strong>{o.price_eur == null ? "Цена не указана" : euro(o.price_eur)}</strong>
-      {o.vat === "extra" ? <span class="vat">+ НДС</span> : null}
+      {o.vat === "extra" && o.price_eur != null ? <span class="vat">+ НДС</span> : null}
       {change ? <span class={change < 0 ? "delta delta-down" : "delta"}>{change < 0 ? "−" : "+"}{shortEuro(Math.abs(change))}</span> : null}
     </span>
   );

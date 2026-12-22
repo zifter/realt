@@ -49,7 +49,7 @@ function Sources({ file }: { file: SourcesFile }) {
                 <tr key={s.id}>
                   <th scope="row"><a href={s.homepage} target="_blank" rel="noopener noreferrer nofollow">{s.name}</a><span class="muted">{SOURCE_KIND[s.kind]}</span></th>
                   <td class="num">{num(s.active)}</td>
-                  <td><span class={`health health-${s.health ?? "never"}`}>{s.health ? HEALTH[s.health] : HEALTH.never}</span><span class="muted">{s.last_ok_at ? ago(s.last_ok_at, now.value) : ""}{s.problem ? ` ${s.problem}` : ""}</span></td>
+                  <td><span class={`health health-${s.health ?? "never"}`}>{s.active && (s.health ?? "never") === "never" ? "Первый обход ещё идёт" : HEALTH[s.health ?? "never"]}</span><span class="muted">{s.last_ok_at ? ago(s.last_ok_at, now.value) : ""}{s.problem ? ` ${s.problem}` : ""}</span></td>
                   {FIELDS.map(([k]) => <td class="num" key={k}>{!s.active || s.coverage[k] == null ? "—" : share(s.coverage[k])}</td>)}
                 </tr>
               ))}
