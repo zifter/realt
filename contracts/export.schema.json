@@ -1,0 +1,581 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://realt.zifter.dev/contracts/export.schema.json",
+  "title": "Export",
+  "description": "Выгрузка Realt, версия 1. Каждое свойство корня — отдельный файл каталога выгрузки: manifest → manifest.json, objects → objects.json и так далее; object → objects/<id>.json.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["manifest", "objects", "object", "areas", "market", "trends", "official", "method", "sources"],
+  "properties": {
+    "manifest": { "$ref": "#/$defs/Manifest" },
+    "objects": { "$ref": "#/$defs/ObjectsFile" },
+    "object": { "$ref": "#/$defs/ObjectFile" },
+    "areas": { "$ref": "#/$defs/AreasFile" },
+    "market": { "$ref": "#/$defs/MarketFile" },
+    "trends": { "$ref": "#/$defs/TrendsFile" },
+    "official": { "$ref": "#/$defs/OfficialFile" },
+    "method": { "$ref": "#/$defs/MethodFile" },
+    "sources": { "$ref": "#/$defs/SourcesFile" }
+  },
+  "$defs": {
+    "Time": {
+      "description": "Момент времени в UTC, ISO 8601: 2026-12-22T07:00:00Z или +00:00.",
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(:\\d{2}(\\.\\d+)?)?(Z|\\+00:00)$"
+    },
+    "Day": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+    "Slug": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$" },
+    "Url": { "type": "string", "pattern": "^https://[^\\s\"<>]+$", "maxLength": 600 },
+    "Text": { "type": "string", "minLength": 1, "maxLength": 600 },
+    "Euro": { "type": "integer", "minimum": 0 },
+    "EuroOrNull": { "type": ["integer", "null"], "minimum": 0 },
+    "Share": { "description": "Доля 0..1.", "type": "number", "minimum": 0, "maximum": 1 },
+    "ShareOrNull": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
+    "Count": { "type": "integer", "minimum": 0 },
+    "NumberOrNull": { "type": ["number", "null"] },
+    "District": { "enum": ["paphos", "limassol"] },
+    "Kind": { "enum": ["apartment", "house"] },
+    "Vat": { "description": "extra — цена без НДС; included — с НДС; none — НДС нет; null — неизвестно.", "enum": ["extra", "included", "none", null] },
+    "Condition": { "enum": ["new", "under_construction", "off_plan", "resale", null] },
+    "SampleStatus": { "description": "insufficient — выборки не хватает, числа рядом равны null.", "enum": ["ok", "insufficient"] },
+    "Verdict": { "enum": ["below", "near", "above", "insufficient"] },
+    "Confidence": { "enum": ["high", "medium", "low", null] },
+    "LatLng": {
+      "type": "array",
+      "items": { "type": "number" },
+      "minItems": 2,
+      "maxItems": 2
+    },
+
+    "Manifest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["contract", "synthetic", "generated_at", "data_at", "stale_after_hours", "geo_source"],
+      "properties": {
+        "contract": { "const": 1 },
+        "synthetic": { "description": "true только у тестового набора. Сборка сайта для публикации такой набор отвергает.", "type": "boolean" },
+        "generated_at": { "$ref": "#/$defs/Time" },
+        "data_at": { "description": "Конец последнего успешного обхода: от него считается свежесть.", "$ref": "#/$defs/Time" },
+        "stale_after_hours": { "description": "Через сколько часов после data_at сайт предупреждает, что данные устарели.", "type": "integer", "minimum": 1 },
+        "geo_source": { "description": "Подпись геоданных, например «OpenStreetMap contributors, ODbL 1.0, 2026-12-21».", "$ref": "#/$defs/Text" }
+      }
+    },
+
+    "Geo": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["lat", "lng", "precision", "radius_m"],
+      "properties": {
+        "lat": { "type": "number", "minimum": 34.4, "maximum": 35.8 },
+        "lng": { "type": "number", "minimum": 32.1, "maximum": 34.7 },
+        "precision": { "description": "approx — точку дал источник; area — точки нет, взят центр района.", "enum": ["approx", "area"] },
+        "radius_m": { "description": "Насколько точка может отстоять от настоящего места.", "type": "integer", "minimum": 0 }
+      }
+    },
+    "ValuationBrief": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["verdict", "confidence", "diff_pct", "n"],
+      "properties": {
+        "verdict": { "$ref": "#/$defs/Verdict" },
+        "confidence": { "$ref": "#/$defs/Confidence" },
+        "diff_pct": { "description": "Отклонение цены от похожих, %; минус — дешевле.", "$ref": "#/$defs/NumberOrNull" },
+        "n": { "$ref": "#/$defs/Count" }
+      }
+    },
+    "RealtObject": {
+      "description": "Объект целиком для карты, списка и фильтров. null — неизвестно.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id", "status", "kind", "subtype", "district", "area_id", "geo", "price_eur", "vat", "price_change",
+        "bedrooms", "covered_m2", "plot_m2", "ppm2", "year_built", "condition",
+        "listed_at", "first_seen", "checked_at", "sources", "valuation"
+      ],
+      "properties": {
+        "id": { "description": "Постоянный номер: на нём держатся ссылки /o/<id> из Telegram.", "type": "integer", "minimum": 1 },
+        "status": { "description": "missing — пропал из каталога, но источник не подтвердил снятие. removed бывает только в objects/<id>.json.", "enum": ["active", "missing", "removed"] },
+        "kind": { "$ref": "#/$defs/Kind" },
+        "subtype": { "type": ["string", "null"], "pattern": "^[a-z_]{2,40}$" },
+        "district": { "$ref": "#/$defs/District" },
+        "area_id": { "anyOf": [{ "$ref": "#/$defs/Slug" }, { "type": "null" }] },
+        "geo": { "anyOf": [{ "$ref": "#/$defs/Geo" }, { "type": "null" }] },
+        "price_eur": { "$ref": "#/$defs/EuroOrNull" },
+        "vat": { "$ref": "#/$defs/Vat" },
+        "price_change": {
+          "description": "Последнее изменение цены: была from_eur, стала price_eur.",
+          "anyOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["at", "from_eur"],
+              "properties": { "at": { "$ref": "#/$defs/Time" }, "from_eur": { "$ref": "#/$defs/Euro" } }
+            },
+            { "type": "null" }
+          ]
+        },
+        "bedrooms": { "type": ["integer", "null"], "minimum": 0 },
+        "covered_m2": { "$ref": "#/$defs/NumberOrNull" },
+        "plot_m2": { "$ref": "#/$defs/NumberOrNull" },
+        "ppm2": { "description": "Цена за м² крытой площади, €.", "$ref": "#/$defs/EuroOrNull" },
+        "year_built": { "type": ["integer", "null"] },
+        "condition": { "$ref": "#/$defs/Condition" },
+        "listed_at": { "description": "Когда объявление появилось. null, если оно уже висело при первом обходе источника: тогда мы этого не знаем.", "anyOf": [{ "$ref": "#/$defs/Time" }, { "type": "null" }] },
+        "first_seen": { "$ref": "#/$defs/Time" },
+        "checked_at": { "description": "Последний раз, когда источник подтвердил, что объявление живо.", "$ref": "#/$defs/Time" },
+        "sources": { "description": "id источников с живыми объявлениями этого объекта.", "type": "array", "items": { "$ref": "#/$defs/Slug" }, "minItems": 1 },
+        "valuation": { "$ref": "#/$defs/ValuationBrief" }
+      }
+    },
+    "ObjectsFile": {
+      "description": "Все объекты со статусом active и missing.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["objects", "aliases"],
+      "properties": {
+        "objects": { "type": "array", "items": { "$ref": "#/$defs/RealtObject" } },
+        "aliases": {
+          "description": "Склеенные объекты: старый id → действующий id.",
+          "type": "object",
+          "additionalProperties": { "type": "integer" }
+        }
+      }
+    },
+
+    "Listing": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source", "url", "status", "price_eur", "vat", "first_seen", "checked_at"],
+      "properties": {
+        "source": { "$ref": "#/$defs/Slug" },
+        "url": { "$ref": "#/$defs/Url" },
+        "status": { "enum": ["active", "missing", "removed"] },
+        "price_eur": { "$ref": "#/$defs/EuroOrNull" },
+        "vat": { "$ref": "#/$defs/Vat" },
+        "first_seen": { "$ref": "#/$defs/Time" },
+        "checked_at": { "$ref": "#/$defs/Time" }
+      }
+    },
+    "PricePoint": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["at", "price_eur", "source"],
+      "properties": {
+        "at": { "$ref": "#/$defs/Time" },
+        "price_eur": { "$ref": "#/$defs/Euro" },
+        "source": { "$ref": "#/$defs/Slug" }
+      }
+    },
+    "FactField": {
+      "enum": [
+        "price_eur", "vat", "kind", "subtype", "bedrooms", "bathrooms", "covered_m2", "plot_m2", "year_built",
+        "condition", "title_deed", "furnished", "pool", "floor", "energy", "area_id"
+      ]
+    },
+    "FactValue": { "type": ["string", "number", "boolean"], "maxLength": 80 },
+    "Event": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["at", "kind", "source", "field", "old", "new"],
+      "properties": {
+        "at": { "$ref": "#/$defs/Time" },
+        "kind": { "enum": ["new", "price_down", "price_up", "changed", "missing", "removed", "returned"] },
+        "source": { "$ref": "#/$defs/Slug" },
+        "field": { "anyOf": [{ "$ref": "#/$defs/FactField" }, { "type": "null" }] },
+        "old": { "anyOf": [{ "$ref": "#/$defs/FactValue" }, { "type": "null" }] },
+        "new": { "anyOf": [{ "$ref": "#/$defs/FactValue" }, { "type": "null" }] }
+      }
+    },
+    "Fact": {
+      "description": "Действующее значение поля и откуда оно. Поле, которого нет в списке, сайт показывает как неизвестное.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["field", "value", "source", "origin", "others"],
+      "properties": {
+        "field": { "$ref": "#/$defs/FactField" },
+        "value": { "$ref": "#/$defs/FactValue" },
+        "source": { "$ref": "#/$defs/Slug" },
+        "origin": { "description": "structured, detail, list — отдельное поле источника; text — разобрано из описания; legacy — из прежнего монитора.", "enum": ["structured", "detail", "list", "text", "legacy"] },
+        "others": {
+          "description": "Другие источники, где значение отличается.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["source", "value"],
+            "properties": { "source": { "$ref": "#/$defs/Slug" }, "value": { "$ref": "#/$defs/FactValue" } }
+          }
+        }
+      }
+    },
+    "Peer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "price_eur", "ppm2", "bedrooms", "covered_m2", "year_built", "area_id"],
+      "properties": {
+        "id": { "type": "integer" },
+        "price_eur": { "$ref": "#/$defs/Euro" },
+        "ppm2": { "$ref": "#/$defs/EuroOrNull" },
+        "bedrooms": { "type": ["integer", "null"] },
+        "covered_m2": { "$ref": "#/$defs/NumberOrNull" },
+        "year_built": { "type": ["integer", "null"] },
+        "area_id": { "anyOf": [{ "$ref": "#/$defs/Slug" }, { "type": "null" }] }
+      }
+    },
+    "Valuation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["verdict", "confidence", "diff_pct", "expected_eur", "range_eur", "n", "level", "peers", "factors", "reasons", "warnings", "refusal"],
+      "properties": {
+        "verdict": { "$ref": "#/$defs/Verdict" },
+        "confidence": { "$ref": "#/$defs/Confidence" },
+        "diff_pct": { "$ref": "#/$defs/NumberOrNull" },
+        "expected_eur": { "$ref": "#/$defs/EuroOrNull" },
+        "range_eur": {
+          "description": "[низ, верх] обычной цены похожих.",
+          "anyOf": [
+            { "type": "array", "items": { "$ref": "#/$defs/Euro" }, "minItems": 2, "maxItems": 2 },
+            { "type": "null" }
+          ]
+        },
+        "n": { "$ref": "#/$defs/Count" },
+        "level": { "description": "Где искали похожие: в районе, в поясе (берег, город, пригород, холмы) или по всему округу.", "enum": ["area", "zone", "district", null] },
+        "peers": { "type": "array", "maxItems": 12, "items": { "$ref": "#/$defs/Peer" } },
+        "factors": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["code", "pct"],
+            "properties": {
+              "code": { "enum": ["size", "age", "condition", "plot", "bedrooms", "area", "vat", "kind"] },
+              "pct": { "type": "number" }
+            }
+          }
+        },
+        "reasons": { "description": "Готовые предложения по-русски, без разметки.", "type": "array", "maxItems": 8, "items": { "$ref": "#/$defs/Text" } },
+        "warnings": {
+          "type": "array",
+          "items": { "enum": ["vat_unknown", "vat_extra", "area_ambiguous", "approx_location", "size_missing", "outlier"] }
+        },
+        "refusal": {
+          "description": "Почему оценки нет. Заполнено только при verdict = insufficient.",
+          "enum": ["no_price", "no_size", "no_area", "few_peers", "outlier", "wide_spread", null]
+        }
+      }
+    },
+    "Place": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code", "meters"],
+      "properties": {
+        "code": { "$ref": "#/$defs/QualityCode" },
+        "meters": { "description": "По прямой от точки объекта; при precision = area — от центра района.", "$ref": "#/$defs/Count" }
+      }
+    },
+    "ObjectFile": {
+      "description": "objects/<id>.json. Есть у каждого объекта из objects.json и ещё 180 дней у снятых, чтобы старые ссылки открывались.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["object", "listings", "prices", "events", "facts", "valuation", "places"],
+      "properties": {
+        "object": { "$ref": "#/$defs/RealtObject" },
+        "listings": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/Listing" } },
+        "prices": { "description": "По возрастанию времени.", "type": "array", "items": { "$ref": "#/$defs/PricePoint" } },
+        "events": { "description": "По возрастанию времени.", "type": "array", "items": { "$ref": "#/$defs/Event" } },
+        "facts": { "type": "array", "items": { "$ref": "#/$defs/Fact" } },
+        "valuation": { "$ref": "#/$defs/Valuation" },
+        "places": { "type": "array", "items": { "$ref": "#/$defs/Place" } }
+      }
+    },
+
+    "QualityCode": {
+      "enum": ["sea", "school", "kindergarten", "supermarket", "pharmacy", "clinic", "hospital", "food", "park", "bus", "motorway_access", "motorway_noise"]
+    },
+    "QualityComponent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code", "label", "value", "unit", "score", "weight", "note"],
+      "properties": {
+        "code": { "$ref": "#/$defs/QualityCode" },
+        "label": { "$ref": "#/$defs/Text" },
+        "value": { "$ref": "#/$defs/NumberOrNull" },
+        "unit": { "enum": ["m", "count"] },
+        "score": { "type": ["number", "null"], "minimum": 0, "maximum": 100 },
+        "weight": { "type": "number", "minimum": 0 },
+        "note": { "type": ["string", "null"], "maxLength": 300 }
+      }
+    },
+    "Quality": {
+      "description": "score = сумма(score × weight) / сумма(weight) по известным компонентам.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["score", "coverage", "components"],
+      "properties": {
+        "score": { "type": ["number", "null"], "minimum": 0, "maximum": 100 },
+        "coverage": { "$ref": "#/$defs/Share" },
+        "components": { "type": "array", "items": { "$ref": "#/$defs/QualityComponent" } }
+      }
+    },
+    "Construction": {
+      "description": "Стройка по объявлениям. known — у скольких из n известно состояние.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["n", "known", "new", "under_construction", "off_plan", "resale", "share_new_build", "status"],
+      "properties": {
+        "n": { "$ref": "#/$defs/Count" },
+        "known": { "$ref": "#/$defs/Count" },
+        "new": { "$ref": "#/$defs/Count" },
+        "under_construction": { "$ref": "#/$defs/Count" },
+        "off_plan": { "$ref": "#/$defs/Count" },
+        "resale": { "$ref": "#/$defs/Count" },
+        "share_new_build": { "$ref": "#/$defs/ShareOrNull" },
+        "status": { "$ref": "#/$defs/SampleStatus" }
+      }
+    },
+    "Area": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "district", "name", "zone", "center", "construction", "quality"],
+      "properties": {
+        "id": { "$ref": "#/$defs/Slug" },
+        "district": { "$ref": "#/$defs/District" },
+        "name": { "$ref": "#/$defs/Text" },
+        "zone": { "enum": ["coast", "city", "suburb", "hills"] },
+        "center": { "anyOf": [{ "$ref": "#/$defs/LatLng" }, { "type": "null" }] },
+        "construction": { "$ref": "#/$defs/Construction" },
+        "quality": { "$ref": "#/$defs/Quality" }
+      }
+    },
+    "AreasFile": {
+      "description": "Все районы справочника, в том числе без объявлений. Цены по району лежат в market.json.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["areas", "quality_weights"],
+      "properties": {
+        "areas": { "type": "array", "items": { "$ref": "#/$defs/Area" } },
+        "quality_weights": {
+          "description": "Веса по умолчанию: код → вес.",
+          "type": "object",
+          "propertyNames": { "$ref": "#/$defs/QualityCode" },
+          "additionalProperties": { "type": "number", "minimum": 0 }
+        }
+      }
+    },
+
+    "Quantiles": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["n", "p10", "p25", "median", "p75", "p90"],
+      "properties": {
+        "n": { "$ref": "#/$defs/Count" },
+        "p10": { "$ref": "#/$defs/NumberOrNull" },
+        "p25": { "$ref": "#/$defs/NumberOrNull" },
+        "median": { "$ref": "#/$defs/NumberOrNull" },
+        "p75": { "$ref": "#/$defs/NumberOrNull" },
+        "p90": { "$ref": "#/$defs/NumberOrNull" }
+      }
+    },
+    "MarketRow": {
+      "description": "Один срез. null в area_id, kind, bedrooms, age — «все». Срезы: округ; округ+тип; округ+тип+спальни; округ+тип+возраст; район; район+тип; район+тип+спальни.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["district", "area_id", "kind", "bedrooms", "age", "n", "status", "reason", "price", "ppm2", "covered_m2", "exposure", "drops"],
+      "properties": {
+        "district": { "$ref": "#/$defs/District" },
+        "area_id": { "anyOf": [{ "$ref": "#/$defs/Slug" }, { "type": "null" }] },
+        "kind": { "enum": ["apartment", "house", null] },
+        "bedrooms": { "type": ["integer", "null"], "minimum": 0 },
+        "age": { "enum": ["new_build", "y0_5", "y6_15", "y16_30", "y31_plus", "unknown", null] },
+        "n": { "$ref": "#/$defs/Count" },
+        "status": { "$ref": "#/$defs/SampleStatus" },
+        "reason": { "type": ["string", "null"], "maxLength": 300 },
+        "price": { "$ref": "#/$defs/Quantiles" },
+        "ppm2": { "$ref": "#/$defs/Quantiles" },
+        "covered_m2": { "$ref": "#/$defs/Quantiles" },
+        "exposure": {
+          "description": "Сколько дней объявления уже висят. censored — доля ещё не снятых: срок у них продолжает расти.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["n", "median_days", "basis", "censored"],
+          "properties": {
+            "n": { "$ref": "#/$defs/Count" },
+            "median_days": { "$ref": "#/$defs/NumberOrNull" },
+            "basis": { "enum": ["published", "first_seen", null] },
+            "censored": { "$ref": "#/$defs/ShareOrNull" }
+          }
+        },
+        "drops": {
+          "description": "Снижения: n из tracked объектов, по которым есть хотя бы два наблюдения цены.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["n", "tracked", "share", "median_pct"],
+          "properties": {
+            "n": { "$ref": "#/$defs/Count" },
+            "tracked": { "$ref": "#/$defs/Count" },
+            "share": { "$ref": "#/$defs/ShareOrNull" },
+            "median_pct": { "$ref": "#/$defs/NumberOrNull" }
+          }
+        }
+      }
+    },
+    "MarketFile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["rows"],
+      "properties": { "rows": { "type": "array", "items": { "$ref": "#/$defs/MarketRow" } } }
+    },
+
+    "TrendSeries": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["district", "kind", "status", "need_days", "have_days", "points"],
+      "properties": {
+        "district": { "$ref": "#/$defs/District" },
+        "kind": { "enum": ["apartment", "house", null] },
+        "status": { "$ref": "#/$defs/SampleStatus" },
+        "need_days": { "$ref": "#/$defs/Count" },
+        "have_days": { "$ref": "#/$defs/Count" },
+        "points": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["day", "n", "median_ppm2", "matched_index", "mix_effect_pct"],
+            "properties": {
+              "day": { "$ref": "#/$defs/Day" },
+              "n": { "$ref": "#/$defs/Count" },
+              "median_ppm2": { "$ref": "#/$defs/NumberOrNull" },
+              "matched_index": { "description": "Индекс по одним и тем же объектам, первый день = 100.", "$ref": "#/$defs/NumberOrNull" },
+              "mix_effect_pct": { "$ref": "#/$defs/NumberOrNull" }
+            }
+          }
+        }
+      }
+    },
+    "TrendsFile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["series"],
+      "properties": { "series": { "type": "array", "items": { "$ref": "#/$defs/TrendSeries" } } }
+    },
+
+    "OfficialSeries": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "title", "publisher", "url", "period", "published", "retrieved", "licence", "limits", "unit", "points"],
+      "properties": {
+        "id": { "$ref": "#/$defs/Slug" },
+        "title": { "$ref": "#/$defs/Text" },
+        "publisher": { "$ref": "#/$defs/Text" },
+        "url": { "$ref": "#/$defs/Url" },
+        "period": { "$ref": "#/$defs/Text" },
+        "published": { "anyOf": [{ "$ref": "#/$defs/Day" }, { "type": "null" }] },
+        "retrieved": { "$ref": "#/$defs/Day" },
+        "licence": { "$ref": "#/$defs/Text" },
+        "limits": { "$ref": "#/$defs/Text" },
+        "unit": { "description": "Подпись единицы: «€/м²», «2010 = 100», «сделок», «%».", "$ref": "#/$defs/Text" },
+        "points": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["period", "district", "value"],
+            "properties": {
+              "period": { "description": "2026, 2026-Q3 или 2026-11.", "type": "string", "pattern": "^\\d{4}(-(Q[1-4]|\\d{2}))?$" },
+              "district": { "enum": ["paphos", "limassol", null] },
+              "value": { "type": "number" }
+            }
+          }
+        }
+      }
+    },
+    "OfficialFile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["series"],
+      "properties": { "series": { "type": "array", "items": { "$ref": "#/$defs/OfficialSeries" } } }
+    },
+
+    "ModelCheckRow": {
+      "description": "Ошибка оценки на отложенных объектах. null в district и kind — «все».",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["district", "kind", "n", "median_ape", "p80_ape", "refused_share"],
+      "properties": {
+        "district": { "enum": ["paphos", "limassol", null] },
+        "kind": { "enum": ["apartment", "house", null] },
+        "n": { "$ref": "#/$defs/Count" },
+        "median_ape": { "description": "Половина оценок ошибается не больше чем на столько процентов.", "$ref": "#/$defs/NumberOrNull" },
+        "p80_ape": { "$ref": "#/$defs/NumberOrNull" },
+        "refused_share": { "$ref": "#/$defs/ShareOrNull" }
+      }
+    },
+    "MethodFile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "notes", "model_check"],
+      "properties": {
+        "version": { "$ref": "#/$defs/Text" },
+        "notes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["title", "text"],
+            "properties": { "title": { "$ref": "#/$defs/Text" }, "text": { "type": "string", "minLength": 1, "maxLength": 3000 } }
+          }
+        },
+        "model_check": { "type": "array", "items": { "$ref": "#/$defs/ModelCheckRow" } }
+      }
+    },
+
+    "Source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "kind", "homepage", "status", "policy", "checked_on", "health", "last_ok_at", "problem", "active", "coverage"],
+      "properties": {
+        "id": { "$ref": "#/$defs/Slug" },
+        "name": { "$ref": "#/$defs/Text" },
+        "kind": { "enum": ["portal", "agency", "telegram", "legacy"] },
+        "homepage": { "$ref": "#/$defs/Url" },
+        "status": { "description": "connected — собираем; closed — источник закрыт для программ; manual — нужно действие владельца.", "enum": ["connected", "closed", "manual"] },
+        "policy": { "$ref": "#/$defs/Text" },
+        "checked_on": { "$ref": "#/$defs/Day" },
+        "health": { "description": "Итог последнего обхода; null у неподключённых.", "enum": ["ok", "partial", "blocked", "backoff", "failed", "never", null] },
+        "last_ok_at": { "anyOf": [{ "$ref": "#/$defs/Time" }, { "type": "null" }] },
+        "problem": { "description": "Короткое объяснение сбоя для посетителя. Без адресов серверов, путей и текста исключений.", "type": ["string", "null"], "maxLength": 200 },
+        "active": { "description": "Живых объявлений.", "$ref": "#/$defs/Count" },
+        "coverage": {
+          "description": "Доля живых объявлений, где поле известно.",
+          "type": "object",
+          "propertyNames": { "enum": ["price_eur", "area_id", "geo", "bedrooms", "covered_m2", "year_built", "condition", "vat"] },
+          "additionalProperties": { "$ref": "#/$defs/Share" }
+        }
+      }
+    },
+    "ActivityDay": {
+      "description": "Сколько событий за день по всем источникам.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["day", "new", "price_down", "price_up", "removed", "returned"],
+      "properties": {
+        "day": { "$ref": "#/$defs/Day" },
+        "new": { "description": "Без первого обхода источника: он не новинки.", "$ref": "#/$defs/Count" },
+        "price_down": { "$ref": "#/$defs/Count" },
+        "price_up": { "$ref": "#/$defs/Count" },
+        "removed": { "$ref": "#/$defs/Count" },
+        "returned": { "$ref": "#/$defs/Count" }
+      }
+    },
+    "SourcesFile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sources", "activity"],
+      "properties": {
+        "sources": { "type": "array", "items": { "$ref": "#/$defs/Source" } },
+        "activity": { "type": "array", "items": { "$ref": "#/$defs/ActivityDay" } }
+      }
+    }
+  }
+}
