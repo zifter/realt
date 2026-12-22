@@ -22,7 +22,7 @@ SCHEMA = Path(__file__).resolve().parents[1] / "contracts/export.schema.json"
 T1, T2 = "2026-01-01T07:00:00+00:00", "2026-01-02T07:00:00+00:00"
 NOW = datetime(2026, 1, 3, 7, tzinfo=UTC)
 FLAT: dict[str, Any] = {
-    "title": "Секретный заголовок", "seller": "Агентство Имя", "photo_url": "https://example.org/photo.jpg",
+    "title": "Секретный заголовок про квартиру у моря", "seller": "Агентство Имя", "photo_url": "https://example.org/photo.jpg",
     "district": "paphos", "kind": "apartment", "bedrooms": 2, "price_eur": 300_000, "covered_m2": 85, "area_raw": "Tala",
 }  # fmt: skip
 
@@ -49,6 +49,7 @@ def export(db: sqlite3.Connection, folder: Path) -> dict[str, Any]:
 def test_history_and_sources_reach_the_card(db: sqlite3.Connection, tmp_path: Path) -> None:
     put(db, "vivo", "1")
     put(db, "offer", "9")
+    dedupe.run(db)  # склеены до изменения цены и остаются вместе после него
     put(db, "vivo", "1", T2, price_eur=290_000)
     data = export(db, tmp_path / "out")
     [brief] = data["objects"]["objects"]
@@ -63,11 +64,11 @@ def test_history_and_sources_reach_the_card(db: sqlite3.Connection, tmp_path: Pa
 
 def test_closed_source_and_private_fields_never_leak(db: sqlite3.Connection, tmp_path: Path) -> None:
     put(db, "vivo", "1")
-    put(db, "fox", "secret-1", price_eur=300_000)
-    put(db, "fox", "secret-2", price_eur=222_000, covered_m2=60)
+    put(db, "fox", "hidden-1", price_eur=300_000)
+    put(db, "fox", "hidden-2", price_eur=222_000, covered_m2=60)
     data = export(db, tmp_path / "out")
     dump = "".join(p.read_text() for p in (tmp_path / "out").rglob("*.json"))
-    for word in ("example.org/fox", "secret-", "Секретный", "Агентство Имя", "photo.jpg", "222000"):
+    for word in ("example.org/fox", "hidden-", "Секретный", "Агентство Имя", "photo.jpg", "222000"):
         assert word not in dump
     assert len(data["files"]) == 1
 
