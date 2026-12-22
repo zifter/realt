@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 import time
 from collections.abc import Callable
@@ -138,7 +139,8 @@ def links(db: sqlite3.Connection, ident: int) -> tuple[list[tuple[str, str]], st
     ):
         buttons.append((f"Объявление: {names.get(row['source'], row['source'])}", row["url"]))
         photo = photo or json.loads(row["current"]).get("photo_url")
-    return buttons[:3], photo
+    # В каталоге агентств лежит миниатюра, рядом с тем же именем — нормальный размер.
+    return buttons[:3], re.sub(r"(?<=\d)/(?:thumb|medium)/", "/large/", photo) if photo else None
 
 
 def fetch_photo(db: sqlite3.Connection, url: str | None) -> bytes | None:
