@@ -6,6 +6,8 @@ import argparse
 import fcntl
 import json
 import logging
+import os
+import shutil
 import sqlite3
 import sys
 from collections.abc import Iterator
@@ -129,6 +131,7 @@ def daily(settings: Settings, db: sqlite3.Connection, args: argparse.Namespace) 
             raise StepFailed("ни один источник не ответил")
         return json.dumps(result, ensure_ascii=False)
 
+    rotate(settings.home / "logs")
     good = step(db, "collect", crawl)
     good = good and step(db, "dedupe", lambda: json.dumps(dedupe.run(db)))
     good = good and step(db, "export", lambda: publish.export(settings, db))
@@ -171,6 +174,14 @@ def _digest(args: argparse.Namespace, settings: Settings, db: sqlite3.Connection
         return 0
     with single(settings.home / "digest.lock"):
         return int(not step(db, "digest", lambda: digest.run(settings, db, make)))
+
+
+def rotate(folder: Path, limit: int = 5_000_000) -> None:
+    """Журналы launchd растут без конца: большой обрезаем, прежний держим рядом."""
+    for path in folder.glob("*.log"):
+        if path.stat().st_size > limit:
+            shutil.copyfile(path, path.with_suffix(".log.1"))
+            os.truncate(path, 0)
 
 
 def _limits(args: argparse.Namespace) -> Limits:
