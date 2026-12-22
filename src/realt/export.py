@@ -104,9 +104,8 @@ class Exporter:
             if r["new_id"] in written
         }
         dump(building / "objects.json", {"objects": objects, "aliases": aliases})
-        for name in ("areas", "trends", "official", "method"):
+        for name in ("areas", "market", "trends", "official", "method"):
             dump(building / f"{name}.json", getattr(self.analysis, name))
-        dump(building / "market.json", honest_exposure(self.analysis.market))
         dump(building / "sources.json", {"sources": self.sources(), "activity": self.activity()})
         dump(building / "manifest.json", self.manifest())
         old = folder.with_name(folder.name + ".old")
@@ -291,17 +290,6 @@ class Exporter:
             days[row["day"]][row["kind"]] = row["n"]
         kinds = ("new", "price_down", "price_up", "removed", "returned")
         return [{"day": day} | {k: days[day][k] for k in kinds} for day in sorted(days)]
-
-
-def honest_exposure(market: dict[str, Any]) -> dict[str, Any]:
-    """Срок продажи — только по своим наблюдениям.
-
-    Доски обновляют даты публикации пачками, а быстро проданного в сегодняшнем каталоге уже нет, поэтому
-    медиана по датам досок показывает возраст залежавшихся объявлений, а не срок продажи.
-    """
-    unknown = {"n": 0, "median_days": None, "basis": None, "censored": None}
-    rows = [r | {"exposure": unknown} if r["exposure"]["basis"] == "published" else r for r in market["rows"]]
-    return market | {"rows": rows}
 
 
 def fact(name: str, value: Any, source: str, origin: str, others: list[tuple[str, Any]]) -> dict[str, Any]:

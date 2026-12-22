@@ -1,7 +1,7 @@
 # id	округ	название	зона	синонимы латиницей через |	основы кириллицей через |	имя в OSM (если отличается)	центр вручную (широта,долгота)
 paphos-center	paphos	Пафос, центр	city	Paphos Town|Pafos Town|Paphos-City Center|Paphos City Center|Paphos Town Center|Town Center|City Center|Ktima|Paphos|Pafos|Agios Theodoros|Paphos Town Centre	центр пафоса|пафос центр|ктима	Paphos
 kato-paphos	paphos	Като-Пафос	coast	Kato Paphos|Kato Pafos|Paphos Tourist Area		Kato Paphos
-universal	paphos	Юниверсал	coast	Universal|Universal Area|Paphos - Universal Area|Paphos Universal	юниверсал|универсал	-
+universal	paphos	Юниверсал	coast	Universal|Universal Area|Paphos - Universal Area|Paphos Universal	юниверсал|универсал	-	34.7615,32.4276
 tombs-of-the-kings	paphos	Гробницы королей	coast	Tombs of the Kings|Tombs of Kings|Tomb of the Kings	гробниц|могил\w* корол|томбс	-	34.7742,32.409
 moutallos	paphos	Муталлос	city	Moutallos|Mouttalos		Moutallos
 anavargos	paphos	Анаваргос	city	Anavargos		-	34.7946,32.4511
@@ -60,7 +60,7 @@ agios-georgios	limassol	Агиос-Георгиос	city	Agios Georgios|Agios Ge
 agios-spyridon	limassol	Агиос-Спиридон	city	Agios Spyridon|Agios Spiridon|Agios Spyridonas|Ayios Spyridonas|Ayios Spyridon	спиридон	Agios Spyridon
 agios-antonios	limassol	Агиос-Антониос	city	Agios Antonios	агиос антон	Agios Antonios
 apostolos-andreas	limassol	Апостолос-Андреас	city	Apostolos Andreas	апостолос андр	Apostolos Andreas
-ekali	limassol	Экали	suburb	Ekali	экали	-
+ekali	limassol	Экали	suburb	Ekali	экали	-	34.7057,33.0194
 agia-fyla	limassol	Агия-Фила	suburb	Agia Fyla|Agia Filaxi|Agia Fylaxis|Ayia Fyla|Agia Fila	аги[ая] фил	Agia Fylaxis
 panthea	limassol	Пантеа	suburb	Panthea|Opalia Hills|Laiki Leykothea|Laiki Lefkothea	панте|лефкоте	Panthea
 mesa-geitonia	limassol	Меса-Гитония	suburb	Mesa Geitonia|Mesa Yitonia|Mesa Gitonia	меса г[еи]	Mesa Geitonia
