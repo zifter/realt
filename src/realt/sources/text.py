@@ -32,17 +32,25 @@ def clean(node: LexborNode | None) -> str:
     return " ".join(parts(node))
 
 
-def euros(text: str | None) -> int | None:
-    """Целые евро: «€415,000», «€429.000», «330 000». Дробные и диапазоны не угадываем."""
-    if not text:
-        return None
-    match = re.search(r"€\s*([\d][\d.,\s\u00a0]*)|([\d][\d.,\s\u00a0]*)\s*(?:€|евро|euro?s?\b)", text, re.I)
-    if not match:
-        return None
+_MONEY = re.compile(r"€\s*([\d][\d.,\s\u00a0]*)|([\d][\d.,\s\u00a0]*)\s*(?:€|евро|euro?s?\b)", re.I)
+
+
+def _amount(match: re.Match[str]) -> int | None:
     raw = re.sub(r"[\s\u00a0]+", " ", (match.group(1) or match.group(2)).strip(" .,"))
     if re.fullmatch(r"\d{1,3}(?:([., ])\d{3})(?:\1\d{3})*", raw) or re.fullmatch(r"\d{4,9}", raw):
         return int(re.sub(r"\D", "", raw))
     return None
+
+
+def euros(text: str | None) -> int | None:
+    """Целые евро: «€415,000», «€429.000», «330 000». Дробные и диапазоны не угадываем."""
+    match = _MONEY.search(text) if text else None
+    return _amount(match) if match else None
+
+
+def all_euros(text: str) -> set[int]:
+    """Все суммы текста: если цен несколько, выбирать одну из них нельзя."""
+    return {value for match in _MONEY.finditer(text) if (value := _amount(match))}
 
 
 def number(text: str | None) -> float | None:

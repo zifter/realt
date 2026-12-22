@@ -9,6 +9,9 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import threading
+import time
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -61,45 +64,68 @@ GROUPS = {
 }
 
 
+_turn = threading.Lock()
+PAUSE = 6.0  # аккаунт общий с другими программами: одиночные вызовы не чаще раза в несколько секунд
+_last = 0.0
+
+
 def call(
-    tool: str, arguments: dict[str, Any], transport: httpx.BaseTransport | None = None
+    tool: str,
+    arguments: dict[str, Any],
+    transport: httpx.BaseTransport | None = None,
+    sleep: Callable[[float], None] = time.sleep,
 ) -> list[dict[str, Any]]:
     """Один вызов локального сервиса. Всё, кроме чтения двух групп, запрещено кодом."""
+    global _last
     if tool not in READ_TOOLS or arguments.get("chat_id") not in {g.chat for g in GROUPS.values()}:
         raise PermissionError(f"вызов {tool} не разрешён")
+    endpoint = config("telegram").get("reader_url")
+    if not endpoint:
+        raise FetchError("чтение Telegram не настроено")
     body = {
         "jsonrpc": "2.0",
         "id": 1,
         "method": "tools/call",
         "params": {"name": tool, "arguments": arguments},
     }
-    endpoint = config("telegram").get("reader_url")
-    if not endpoint:
-        raise FetchError("чтение Telegram не настроено")
+    with _turn:
+        for _ in range(4):
+            sleep(max(0.0, _last + PAUSE - time.monotonic()))
+            answer = _post(str(endpoint), body, transport)
+            _last = time.monotonic()
+            wait = re.search(r"Rate limit exceeded.*?waiting (\d+) seconds", answer)
+            if not wait:
+                return _rows(answer)
+            sleep(int(wait.group(1)) + 5.0)
+    raise FetchError("Telegram-сервис просит подождать")
+
+
+def _post(endpoint: str, body: dict[str, Any], transport: httpx.BaseTransport | None) -> str:
     try:
         with httpx.Client(timeout=90, transport=transport) as client:
             response = client.post(
                 endpoint, json=body, headers={"Accept": "application/json, text/event-stream"}
             )
             response.raise_for_status()
+        line = next(x for x in response.text.splitlines() if x.startswith("data: "))
+        result = json.loads(line[6:])["result"]
+        if result.get("isError"):
+            raise FetchError("локальный Telegram-сервис вернул ошибку")
+        return str(result["content"][0]["text"])
     except httpx.HTTPError as error:
         raise FetchError(f"локальный Telegram-сервис недоступен: {type(error).__name__}") from None
-    for line in response.text.splitlines():
-        if line.startswith("data: "):
-            reply = json.loads(line[6:])
-            result = reply.get("result") or {}
-            if result.get("isError") or "result" not in reply:
-                raise FetchError("локальный Telegram-сервис вернул ошибку")
-            try:
-                reply_text = result["content"][0]["text"]
-                if reply_text.startswith("No messages found"):
-                    return []
-                data = json.loads(reply_text)
-            except (KeyError, IndexError, ValueError) as error:
-                raise FetchError("ответ Telegram-сервиса не разобран") from error
-            rows = data.get("results", []) if isinstance(data, dict) else []
-            return [row for row in rows if isinstance(row, dict)]
-    raise FetchError("пустой ответ Telegram-сервиса")
+    except (StopIteration, KeyError, IndexError, TypeError, ValueError):
+        raise FetchError("ответ Telegram-сервиса не разобран") from None
+
+
+def _rows(answer: str) -> list[dict[str, Any]]:
+    if answer.startswith("No messages found"):
+        return []
+    try:
+        rows = json.loads(answer)["results"]
+    except (KeyError, TypeError, ValueError):
+        raise FetchError("ответ Telegram-сервиса не разобран") from None
+    return [row for row in rows if isinstance(row, dict)]
 
 
 def fetch(group: Group, after_id: int | None, days: int = 60) -> list[dict[str, Any]]:
@@ -161,7 +187,7 @@ def parse_message(group: Group, message: dict[str, Any]) -> Observation | None:
     kind = "apartment" if flat_kind else "house" if house else None
     named = flat_kind or house
     obs.add("kind", kind, named.group(0) if named else None, "text")
-    prices = {value for line in body.splitlines() if (value := text.euros(line)) and value >= 50_000}
+    prices = {value for line in body.splitlines() for value in text.all_euros(line) if value >= 50_000}
     if len(prices) == 1:
         price = prices.pop()
         obs.add("price_eur", price, price, "text")
