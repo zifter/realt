@@ -184,7 +184,12 @@ _BED_WORDS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6}
 
 
 def bedrooms(text: str) -> Hit | None:
-    match = re.search(r"\b(\d|one|two|three|four|five|six)[\s-]*(?:bed(?:room)?s?|br|b/r)\b", text, re.I)
+    # «2+1 Bed»: две спальни и кабинет, поэтому число — до плюса.
+    match = re.search(
+        r"(?<![\d+])\b(\d|one|two|three|four|five|six)(?:\s*\+\s*\d)?[\s-]*(?:bed(?:room)?s?|br|b/r)\b",
+        text,
+        re.I,
+    )
     if match:
         token = match.group(1).lower()
         return Hit(_BED_WORDS.get(token) or int(token), match.group(0))

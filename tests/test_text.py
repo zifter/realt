@@ -71,3 +71,18 @@ def test_distance_to_sea_is_plausible() -> None:
     near, far = geo.closest("coast", *kato), geo.closest("coast", *tala)
     assert near is not None and far is not None
     assert near < 1500 < far < 10_000
+
+
+@pytest.mark.parametrize(
+    ("raw", "value"),
+    [
+        ("2+1 Bed Apartment", 2),
+        ("3 bedroom house", 3),
+        ("Two-bedroom flat", 2),
+        ("Studio", 0),
+        ("12 beds", None),
+    ],
+)
+def test_bedrooms(raw: str, value: int | None) -> None:
+    hit = text.bedrooms(raw)
+    assert (hit.value if hit else None) == value
