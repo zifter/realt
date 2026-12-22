@@ -145,7 +145,7 @@ function Compare({ items }: { items: Row[] }) {
     ["Цена за м²", (r) => cell(r, (m) => <span class="with-bar"><b>{m.ppm2.median == null ? "" : `${num(m.ppm2.median)} €`}</b><RangeBar q={m.ppm2} min={min} max={max} show={num} /></span>)],
     ["Площадь, медиана", (r) => cell(r, (m) => (m.covered_m2.median == null ? "—" : `${num(m.covered_m2.median)} м²`))],
     ["К похожим", (r) => (r.mix && r.mix.known >= MIN_SHARE ? <WorthParts mix={r.mix} name={r.area.name} legend /> : <span class="muted">мало данных</span>)],
-    ["Снижали цену", (r) => cell(r, (m) => (m.drops.share == null ? <span class="muted">мало данных</span> : `${share(m.drops.share)} из ${num(m.drops.tracked)}`))],
+    ["Снижали цену за 30 дней", (r) => cell(r, (m) => (m.drops.share == null ? <span class="muted">данных пока недостаточно</span> : `${share(m.drops.share)} из ${num(m.drops.tracked)}`))],
     ["Новостройки", (r) => (r.area.construction.share_new_build == null ? <span class="muted">мало данных</span> : `${share(r.area.construction.share_new_build)} из ${num(r.area.construction.known)}`)],
     ["Удобство", (r) => (r.score == null ? <span class="muted">нет данных</span> : `${r.score} из 100`)],
   ];

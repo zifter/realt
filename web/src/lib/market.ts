@@ -1,4 +1,5 @@
 import type { Area, District, Kind, MarketRow, Quality, QualityCode, RealtObject, Verdict } from "../contract";
+import { count, num, percent, share } from "./format";
 
 export interface Cut { district: District; area_id?: string | null; kind?: Kind | null; bedrooms?: number | null; age?: MarketRow["age"] }
 const keyOf = (c: Cut) => [c.district, c.area_id ?? "", c.kind ?? "", c.bedrooms ?? "", c.age ?? ""].join("|");
@@ -24,6 +25,19 @@ export function scaleOf(rows: (MarketRow | null)[], field: "price" | "ppm2"): [n
   const pad = (high - low) * 0.04;
   return [low - pad, high + pad];
 }
+
+export interface Answer { value: string | null; note: string | null }
+/** Доля объявлений, подешевевших за последние 30 дней. Без доли не называем и счёт: «0 из 77» читается как ответ. */
+export function dropsAnswer({ share: part, n, tracked, median_pct }: MarketRow["drops"]): Answer {
+  if (part == null) return { value: null, note: null };
+  return { value: share(part), note: `за 30 дней: ${num(n)} из ${num(tracked)}${median_pct == null ? "" : `, обычно на ${percent(median_pct)}`}` };
+}
+/** Через сколько дней снимают половину объявлений, появившихся при нас. */
+export function exposureAnswer({ median_days, n }: MarketRow["exposure"]): Answer {
+  if (median_days == null) return { value: null, note: n ? `следим за ${count(n, "новым объявлением", "новыми объявлениями", "новыми объявлениями")}` : null };
+  return { value: count(Math.round(median_days), "день", "дня", "дней"), note: `по ${count(n, "новому объявлению", "новым объявлениям", "новым объявлениям")}` };
+}
+export const EXPOSURE_NOTE = "Срок считаем только по объявлениям, которые появились при нас. Снято — не значит продано.";
 
 export type Weights = Partial<Record<QualityCode, number>>;
 /** Балл с весами посетителя. Неизвестные составляющие не считаются нулём: они выпадают из среднего. */

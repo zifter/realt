@@ -230,12 +230,13 @@ export function synthetic({ count = 420, now = new Date(), stale = false } = {})
     const items = live.map((c) => c.object).filter((o) => o.district === district && (!area_id || o.area_id === area_id) && (!kind || o.kind === kind) && (bedrooms == null || o.bedrooms === bedrooms) && (!ageBand || age(o) === ageBand));
     if (!items.length) return;
     const ok = items.length >= MIN_SAMPLE;
+    const fresh = items.filter((o) => o.listed_at);
     const drops = items.filter((o) => o.price_change && o.price_change.from_eur > o.price_eur);
     rows.push({
       district, area_id, kind, bedrooms, age: ageBand, n: items.length, status: ok ? "ok" : "insufficient", reason: ok ? null : `Объектов ${items.length}, нужно не меньше ${MIN_SAMPLE}.`,
       price: quantiles(items.map((o) => o.price_eur)), ppm2: quantiles(items.map((o) => o.ppm2)), covered_m2: quantiles(items.map((o) => o.covered_m2)),
-      exposure: { n: items.length, median_days: ok ? Math.round(quantile(items.map((o) => (dataAt - Date.parse(o.first_seen)) / DAY).sort((a, b) => a - b), 0.5)) : null, basis: "first_seen", censored: 1 },
-      drops: { n: drops.length, tracked: items.length, share: ok ? +(drops.length / items.length).toFixed(3) : null, median_pct: drops.length >= MIN_SAMPLE ? -5.2 : null },
+      exposure: { n: fresh.length, median_days: fresh.length >= 60 ? 48 : null, basis: fresh.length ? "first_seen" : null, censored: fresh.length ? 0.6 : null },
+      drops: { n: drops.length, tracked: items.length, share: ok && items.length >= 40 ? +(drops.length / items.length).toFixed(3) : null, median_pct: drops.length >= MIN_SAMPLE ? -5.2 : null },
     });
   };
   for (const d of ["paphos", "limassol"]) {

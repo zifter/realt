@@ -54,6 +54,7 @@
 .range-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .number { display: flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: 8px; color: var(--ink-3); }
 .number:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
+.number > span { white-space: nowrap; }
 .number input { width: 100%; min-width: 0; padding: 6px 0; border: 0; outline: 0; background: none; color: var(--ink); font-variant-numeric: tabular-nums; }
 .number input::placeholder { color: var(--ink-3); opacity: 0.8; }
 .bins { display: flex; align-items: flex-end; gap: 2px; height: 44px; }
@@ -110,7 +111,7 @@
 .object-price .row-price { font-size: 30px; line-height: 1.15; letter-spacing: -0.02em; }
 .object-price .vat, .object-price .delta { font-size: 15px; }
 .object h1 { font-size: 18px; font-weight: 560; letter-spacing: 0; }
-.object-where { color: var(--ink-2); }
+.object-where { display: grid; color: var(--ink-2); }
 .object-checked { color: var(--ink-3); font-size: 13px; }
 .status { justify-self: start; margin-bottom: 6px; padding: 5px 10px; border-radius: 7px; background: var(--warn-soft); color: var(--warn); font-size: 14px; }
 .status-removed { background: var(--ink); color: var(--surface); }
@@ -159,6 +160,7 @@
 .peek-worth { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; margin-top: 4px; }
 
 .sheet { width: 100%; max-width: 560px; height: calc(100dvh - 24px); max-height: none; margin: auto auto 0; padding: 0; border: 0; border-radius: 16px 16px 0 0; background: var(--surface); color: var(--ink); overflow: hidden; }
+.sheet:focus-visible { outline: none; }
 .sheet[open] { transition: transform 280ms cubic-bezier(0.32, 0.72, 0, 1); @starting-style { transform: translateY(60px); } }
 .sheet::backdrop { background: rgb(10 18 16 / 0.5); }
 .sheet-body { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; height: 100%; }
@@ -180,7 +182,7 @@
   #app:has(> .home) { display: block; height: auto; }
   .home { display: block; }
   .filterbar { position: sticky; top: var(--top); z-index: 10; padding: 7px 12px; }
-  .split { display: block; }
+  .split { display: block; min-height: calc(100dvh - var(--top) - 56px); background: var(--surface); }
   .list-pane, .object-pane { overflow: visible; border: 0; }
   .list-pane { padding-bottom: 80px; }
   .list-head { position: static; padding-left: 12px; }

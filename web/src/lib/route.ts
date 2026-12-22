@@ -84,6 +84,6 @@ export function startRouter(): void {
     if (!link || link.target || link.hasAttribute("download") || link.origin !== window.location.origin) return;
     if (link.pathname === window.location.pathname && link.hash) return;
     event.preventDefault();
-    go(link.pathname + link.search);
+    go(link.pathname + link.search + link.hash);
   });
 }

@@ -105,6 +105,11 @@ describe("порядок", () => {
     expect(ids([worth(1, -20, "low"), worth(2, -12, "high")], "deal")).toEqual([2, 1]);
   });
 
+  it("неправдоподобная выгода не стоит первой, дороже похожих — в конце, без оценки — ещё дальше", () => {
+    const worth = (id: number, diff_pct: number | null) => object({ id, valuation: { verdict: diff_pct == null ? "insufficient" : diff_pct < 0 ? "below" : "above", diff_pct, confidence: diff_pct == null ? null : "medium", n: 20 } });
+    expect(ids([worth(1, -52), worth(2, null), worth(3, 25), worth(4, -28), worth(5, -12), worth(6, -80), worth(7, 9)], "deal")).toEqual([4, 5, 1, 6, 7, 3, 2]);
+  });
+
   it("исходный список не меняется", () => {
     const list = [object({ id: 1, price_eur: 5 }), object({ id: 2, price_eur: 1 })];
     sorted(list, "cheap");

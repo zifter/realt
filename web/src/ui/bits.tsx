@@ -64,6 +64,11 @@ export function Skeleton({ rows = 6, label = "Загружаем" }: { rows?: nu
   );
 }
 
+/** Число с подписью. Когда числа нет, так и пишем: пустое место читается как ошибка. */
+export function Stat({ name, value, note }: { name: string; value: string | null; note?: string | null }) {
+  return <div><dt>{name}</dt><dd class={value == null ? "stat-none" : undefined}>{value ?? "данных пока недостаточно"}</dd>{note ? <dd class="muted">{note}</dd> : null}</div>;
+}
+
 export function Notice({ title, children, actions, main }: { title: string; main?: boolean; children?: ComponentChildren; actions?: ComponentChildren }) {
   return (
     <div class="notice">

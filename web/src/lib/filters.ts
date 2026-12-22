@@ -112,8 +112,15 @@ export function inBox(o: RealtObject, box: Box | null, at: Filters["at"]): boole
 }
 
 const CONFIDENCE_WEIGHT = { high: 1, medium: 0.75, low: 0.4 } as const;
-/** Выгода с поправкой на уверенность: −20 % с низкой уверенностью не обгоняют −12 % с высокой. */
-const deal = (o: RealtObject) => (o.valuation.diff_pct == null || !o.valuation.confidence ? null : o.valuation.diff_pct * CONFIDENCE_WEIGHT[o.valuation.confidence]);
+/** Дешевле похожих больше чем на столько — чаще ошибка в объявлении или особые условия, а не находка. */
+export const TOO_GOOD = 30;
+export const tooGood = (o: RealtObject) => o.valuation.verdict === "below" && (o.valuation.diff_pct ?? 0) < -TOO_GOOD;
+/**
+ * Выгода с двумя поправками. На уверенность: −20 % с низкой не обгоняют −12 % с высокой.
+ * На правдоподобие: за порогом TOO_GOOD выгода убывает, и −50 % стоят в списке там же, где −10 %.
+ */
+const deal = ({ valuation: { diff_pct: diff, confidence } }: RealtObject) =>
+  diff == null || !confidence ? null : Math.min(0, Math.max(diff, -2 * TOO_GOOD - diff)) * CONFIDENCE_WEIGHT[confidence] + Math.max(0, diff);
 
 /** Неизвестные значения всегда в конце, при равенстве порядок стабилен по id. */
 export function sorted(items: readonly RealtObject[], sort: Sort): RealtObject[] {

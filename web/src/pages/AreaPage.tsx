@@ -1,11 +1,11 @@
 import { useMemo } from "preact/hooks";
 import type { Area, MarketRow } from "../contract";
 import { areasFile, marketFile, objectsFile } from "../lib/data";
-import { count, euro, meters, num, objects as objectsWord, ppm2, share, signed } from "../lib/format";
+import { count, euro, meters, num, objects as objectsWord, ppm2, signed } from "../lib/format";
 import { beds, DISTRICT, KINDS, ZONE } from "../lib/labels";
-import { Market, MIN_SHARE, mixByArea, neighbours, qualityScore, scaleOf } from "../lib/market";
+import { dropsAnswer, EXPOSURE_NOTE, exposureAnswer, Market, MIN_SHARE, mixByArea, neighbours, qualityScore, scaleOf } from "../lib/market";
 import { all } from "../lib/state";
-import { Notice, Ready } from "../ui/bits";
+import { Notice, Ready, Stat } from "../ui/bits";
 import { Parts, RangeBar } from "../ui/charts";
 import { WorthParts } from "./AreasPage";
 
@@ -53,10 +53,11 @@ function Details({ area, areas, rows }: { area: Area; areas: Area[]; rows: Marke
         <dl class="stats">
           <div><dt>Медиана цены</dt><dd>{total.price.median == null ? "мало данных" : euro(total.price.median)}</dd><dd class="muted">по {count(total.price.n, "объявлению", "объявлениям", "объявлениям")}</dd></div>
           <div><dt>Цена за м²</dt><dd>{total.ppm2.median == null ? "мало данных" : ppm2(total.ppm2.median)}</dd><dd class="muted">{against == null ? `по ${count(total.ppm2.n, "объявлению", "объявлениям", "объявлениям")}` : `${signed(against)} к округу ${DISTRICT[area.district]}`}</dd></div>
-          <div><dt>Снижали цену</dt><dd>{total.drops.share == null ? "мало данных" : share(total.drops.share)}</dd><dd class="muted">{total.drops.tracked ? `следим за ${num(total.drops.tracked)}` : "следить начали недавно"}</dd></div>
-          <div><dt>Уже продаются</dt><dd>{total.exposure.median_days == null ? "мало данных" : count(Math.round(total.exposure.median_days), "день", "дня", "дней")}</dd><dd class="muted">{total.exposure.n ? `медиана по ${num(total.exposure.n)}` : "дата появления неизвестна"}</dd></div>
+          <Stat name="Снижали цену" {...dropsAnswer(total.drops)} />
+          <Stat name="Половину снимают за" {...exposureAnswer(total.exposure)} />
         </dl>
       ) : <Notice title="Сейчас объявлений нет"><p>Ниже то, что известно о самом районе.</p></Notice>}
+      {total ? <p class="hint">{EXPOSURE_NOTE}</p> : null}
       {cuts.length ? (
         <section class="block" aria-labelledby="h-cuts">
           <h2 id="h-cuts">Цена за м² по типу и спальням</h2>
