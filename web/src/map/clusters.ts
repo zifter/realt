@@ -79,6 +79,29 @@ export class Clusters {
   }
 }
 
+/**
+ * Раздвигает по вертикали метки, которые налезли друг на друга: иначе у нижней не видно числа.
+ * Двигаются только кластеры, их место и так среднее. Возвращает сдвиг каждой метки в пикселях.
+ */
+export function spread(marks: readonly { x: number; y: number; many: boolean }[], limit = 18): number[] {
+  const shift = marks.map(() => 0);
+  for (let round = 0; round < 3; round++)
+    for (let i = 0; i < marks.length; i++)
+      for (let j = i + 1; j < marks.length; j++) {
+        const [a, b] = [marks[i]!, marks[j]!];
+        const movable = Number(a.many) + Number(b.many);
+        const width = (a.many ? 50 : 24) + (b.many ? 50 : 24);
+        if (!movable || Math.abs(a.x - b.x) >= width) continue;
+        const gap = b.y + shift[j]! - (a.y + shift[i]!);
+        const need = 36 - Math.abs(gap);
+        if (need <= 0) continue;
+        const down = gap >= 0 ? 1 : -1;
+        if (a.many) shift[i] = Math.max(-limit, Math.min(limit, shift[i]! - (down * need) / movable));
+        if (b.many) shift[j] = Math.max(-limit, Math.min(limit, shift[j]! + (down * need) / movable));
+      }
+  return shift.map(Math.round);
+}
+
 /** Многоугольник вокруг точки: показывает, что место примерное. */
 export function circle(lat: number, lng: number, meters: number): [number, number][] {
   const dy = meters / 111_195;

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef } from "preact/hooks";
 import type { FactField, ObjectFile, RealtObject, Valuation } from "../contract";
-import { card, objectsFile } from "../lib/data";
+import { card, objectsFile, sourcesFile } from "../lib/data";
 import { ago, date, dateShort, dateTime, euro, m2, meters, num, ppm2, signed, tidy } from "../lib/format";
 import { beds, FACT, FACTOR, factValue, ORIGIN, PLACE, REFUSAL, title, VAT, verdictText, WARNING } from "../lib/labels";
 import { peers } from "../lib/peers";
@@ -16,11 +16,12 @@ export function ObjectPage({ id }: { id: number }) {
   useEffect(() => { if (target) go(`/o/${target}${search.peek()}`, { replace: true }); }, [target]);
 
   const file = card(id);
-  const known = byId.value.get(id) != null;
-  const settled = files.state !== "loading";
-  // Старый номер склеенного объекта сначала ищем в замене и только потом считаем пропавшим.
-  useEffect(() => { if (known || (settled && !target)) file.load(); }, [id, known, settled, target]);
-  const state = file.signal.value;
+  // Карточка маленькая, список ждать незачем. Но «такого объекта нет» говорим, только когда список подтвердил, что замены номеру нет.
+  useEffect(() => file.load(), [id]);
+  const loaded = file.signal.value;
+  // Названия источников приходят почти одновременно с карточкой: ждём их, чтобы кнопки не меняли ширину.
+  const waiting = (loaded.state === "missing" && (files.state === "loading" || target)) || (loaded.state === "ready" && sourcesFile.signal.value.state === "loading");
+  const state = waiting ? { state: "loading" as const } : loaded;
   const heading = useRef<HTMLDivElement>(null);
   useEffect(() => { heading.current?.focus({ preventScroll: true }); }, [id]);
 
@@ -58,9 +59,8 @@ function Head({ o }: { o: RealtObject }) {
       <p class="object-price"><PriceLine o={o} /></p>
       <h1>{title(o)}</h1>
       <p class="object-where">
-        {o.area_id && areaName(o.area_id) ? <a href={`/areas/${o.area_id}`}>{where(o)}</a> : where(o)}
-        {o.ppm2 == null ? null : <span> · {ppm2(o.ppm2)}</span>}
-        {o.year_built ? <span> · {o.year_built} год</span> : null}
+        <span>{o.area_id && areaName(o.area_id) ? <a href={`/areas/${o.area_id}`}>{where(o)}</a> : where(o)}</span>
+        <span>{[o.ppm2 == null ? null : ppm2(o.ppm2), o.year_built ? `${o.year_built} год` : null].filter(Boolean).join(" · ")}</span>
       </p>
       <p class="object-checked">Проверено {ago(o.checked_at, now.value)}{o.listed_at ? `, на рынке с ${date(o.listed_at, now.value)}` : `, следим с ${date(o.first_seen, now.value)}`}</p>
     </header>

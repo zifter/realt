@@ -76,6 +76,15 @@ test("старый номер ведёт на склеенный объект, �
   await expect(page.getByRole("heading", { name: "Такого объекта нет" })).toBeVisible();
 });
 
+test("карточка по прямой ссылке не ждёт весь список", async ({ page }) => {
+  let release = () => {};
+  const held = new Promise<void>((done) => { release = done; });
+  await page.route("**/data/objects.json", async (route) => { await held; await route.continue(); });
+  await page.goto(`/o/${objects[0]!.id}`);
+  await expect(page.getByRole("heading", { level: 2, name: "История" })).toBeVisible();
+  release();
+});
+
 test("снятый объект открывается по ссылке и не выдаёт себя за живой", async ({ page }) => {
   const removed = data.cards().find((c) => c.object.status === "removed")!;
   await page.goto(`/o/${removed.object.id}`);
@@ -150,6 +159,12 @@ test("тему можно сменить, и она запоминается", a
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await page.reload();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+});
+
+test("ссылка «Как считаем» ведёт прямо к методике", async ({ page }) => {
+  await page.goto(`/o/${objects[0]!.id}`);
+  await page.getByRole("link", { name: "Как считаем" }).click();
+  await expect(page.getByRole("heading", { name: "Как считаем" })).toBeInViewport();
 });
 
 test("районы: сравнение и свои веса живут в адресе", async ({ page }) => {

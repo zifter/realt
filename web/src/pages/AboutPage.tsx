@@ -1,5 +1,7 @@
+import { useEffect } from "preact/hooks";
 import type { MethodFile, Source, SourcesFile } from "../contract";
 import { manifest, methodFile, objectsFile, sourcesFile } from "../lib/data";
+import { TOO_GOOD } from "../lib/filters";
 import { ago, date, dateTime, num, share, tidy } from "../lib/format";
 import { DISTRICT, HEALTH, KINDS, SOURCE_KIND } from "../lib/labels";
 import { all, freshness, now } from "../lib/state";
@@ -71,11 +73,15 @@ function Sources({ file }: { file: SourcesFile }) {
 }
 
 function Method({ file }: { file: MethodFile }) {
+  // По ссылке «Как считаем» приходят прямо сюда, но раздел появляется позже страницы.
+  useEffect(() => { if (window.location.hash === "#method") document.getElementById("method")?.scrollIntoView(); }, []);
   return (
     <>
       <section class="block" aria-labelledby="method">
         <h2 id="method">Как считаем</h2>
-        <dl class="policies">{file.notes.map((n) => <div key={n.title}><dt>{n.title}</dt><dd>{tidy(n.text)}</dd></div>)}</dl>
+        <dl class="policies">{file.notes.map((n) => <div key={n.title}><dt>{n.title}</dt><dd>{tidy(n.text)}</dd></div>)}
+          <div><dt>Порядок «Сначала выгодные»</dt><dd>Выше стоят объекты, которые заметно дешевле похожих и оценены надёжнее. Если цена ниже больше чем на {TOO_GOOD}&nbsp;%, причина чаще в ошибке или особых условиях, поэтому такие объекты стоят ниже и помечены.</dd></div>
+        </dl>
       </section>
       {file.model_check.length ? (
         <section class="block" aria-labelledby="h-check">

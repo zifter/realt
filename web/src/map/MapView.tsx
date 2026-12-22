@@ -11,7 +11,7 @@ import { filters, go, objectHref, page, setFilters } from "../lib/route";
 import { areaName, byId, hot, matched, setHot } from "../lib/state";
 import { theme } from "../lib/theme";
 import { peers } from "../lib/peers";
-import { circle, Clusters, DEEPEST, type Pin } from "./clusters";
+import { circle, Clusters, DEEPEST, type Pin, spread } from "./clusters";
 import { mapStyle } from "./style";
 
 setWorkerUrl(workerUrl);
@@ -168,6 +168,9 @@ export default function MapView({ onReady }: { onReady: () => void }) {
         const marker = new Marker({ element: button, anchor: pin.object ? "bottom" : "center" }).setLngLat([pin.lng, pin.lat]).addTo(map);
         markers.set(pin.key, { marker, button, pin });
       }
+      const shown = [...markers.values()];
+      const shift = spread(shown.map(({ pin }) => ({ ...map.project([pin.lng, pin.lat]), many: pin.object == null })));
+      shown.forEach(({ marker }, i) => marker.setOffset([0, shift[i]!]));
       zoomLevel = Math.floor(map.getZoom());
       highlight();
     };

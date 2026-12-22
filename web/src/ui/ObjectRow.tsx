@@ -2,6 +2,7 @@ import { computed } from "@preact/signals";
 import { useMemo } from "preact/hooks";
 import type { RealtObject } from "../contract";
 import { count, DAY_MS, euro, ppm2, shortEuro } from "../lib/format";
+import { tooGood } from "../lib/filters";
 import { DISTRICT, isNewBuild, title } from "../lib/labels";
 import { objectHref } from "../lib/route";
 import { areaName, hot, now, setHot } from "../lib/state";
@@ -23,6 +24,7 @@ export function PriceLine({ o }: { o: RealtObject }) {
 function tags(o: RealtObject): string[] {
   const found: string[] = [];
   if (o.status === "missing") found.push("пропало из каталога");
+  if (tooGood(o)) found.push("слишком дёшево, проверьте");
   if (o.listed_at) {
     const days = Math.floor((now.value - Date.parse(o.listed_at)) / DAY_MS);
     if (days < 1) found.push("новое сегодня");
@@ -34,6 +36,8 @@ function tags(o: RealtObject): string[] {
 
 export function where(o: RealtObject): string {
   const area = areaName(o.area_id);
+  // Справочник районов ещё в пути: район известен, но назвать его пока нечем.
+  if (o.area_id && !area) return DISTRICT[o.district];
   return area ? (area.includes(DISTRICT[o.district]) ? area : `${area}, ${DISTRICT[o.district]}`) : `${DISTRICT[o.district]}, район неизвестен`;
 }
 

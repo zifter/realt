@@ -394,7 +394,7 @@
         "ppm2": { "$ref": "#/$defs/Quantiles" },
         "covered_m2": { "$ref": "#/$defs/Quantiles" },
         "exposure": {
-          "description": "Сколько дней объявления уже висят. censored — доля ещё не снятых: срок у них продолжает расти.",
+          "description": "Через сколько дней снимают половину объявлений. n — сколько объявлений появилось при нас, только по ним и считаем. censored — доля ещё не снятых: их срок не завершён. median_days = null, пока половина не снята.",
           "type": "object",
           "additionalProperties": false,
           "required": ["n", "median_days", "basis", "censored"],
@@ -406,7 +406,7 @@
           }
         },
         "drops": {
-          "description": "Снижения: n из tracked объектов, по которым есть хотя бы два наблюдения цены.",
+          "description": "Снижения за последние 30 дней: n из tracked объявлений, которые видели всё это время. share = null, если таких мало.",
           "type": "object",
           "additionalProperties": false,
           "required": ["n", "tracked", "share", "median_pct"],

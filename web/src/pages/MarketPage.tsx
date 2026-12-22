@@ -1,11 +1,11 @@
 import { useMemo } from "preact/hooks";
 import type { Area, District, MarketRow, OfficialSeries, TrendSeries } from "../contract";
 import { areasFile, marketFile, objectsFile, officialFile, sourcesFile, trendsFile } from "../lib/data";
-import { count, date, dateShort, euro, num, plural, ppm2, share } from "../lib/format";
+import { count, date, dateShort, euro, num, plural, ppm2 } from "../lib/format";
 import { AGE, beds, DISTRICT, KINDS } from "../lib/labels";
-import { Market, MIN_SHARE, mixByArea, scaleOf } from "../lib/market";
+import { dropsAnswer, EXPOSURE_NOTE, exposureAnswer, Market, MIN_SHARE, mixByArea, scaleOf } from "../lib/market";
 import { all } from "../lib/state";
-import { Ready } from "../ui/bits";
+import { Ready, Stat } from "../ui/bits";
 import { Columns, LineChart, Parts, RangeBar, type Series } from "../ui/charts";
 import { WorthParts } from "./AreasPage";
 
@@ -85,16 +85,10 @@ function Dynamics({ market }: { market: Market }) {
     <section class="block" aria-labelledby="h-drops">
       <h2 id="h-drops">Снижения и срок продажи</h2>
       <dl class="stats">
-        {rows.map(({ d, row }) => (
-          <div key={d}><dt>{DISTRICT[d]}: снижали цену</dt><dd>{row!.drops.share == null ? "мало данных" : share(row!.drops.share)}</dd>
-            <dd class="muted">{num(row!.drops.n)} из {count(row!.drops.tracked, "объявления", "объявлений", "объявлений")}{row!.drops.median_pct == null ? "" : `, обычно на ${num(Math.abs(row!.drops.median_pct))} %`}</dd></div>
-        ))}
-        {rows.map(({ d, row }) => (
-          <div key={`${d}e`}><dt>{DISTRICT[d]}: уже продаются</dt><dd>{row!.exposure.median_days == null ? "мало данных" : count(Math.round(row!.exposure.median_days), "день", "дня", "дней")}</dd>
-            <dd class="muted">{row!.exposure.n ? `медиана по ${count(row!.exposure.n, "объявлению", "объявлениям", "объявлениям")}` : "дата появления неизвестна"}</dd></div>
-        ))}
+        {rows.map(({ d, row }) => <Stat key={d} name={`${DISTRICT[d]}: снижали цену`} {...dropsAnswer(row!.drops)} />)}
+        {rows.map(({ d, row }) => <Stat key={`${d}e`} name={`${DISTRICT[d]}: половину снимают за`} {...exposureAnswer(row!.exposure)} />)}
       </dl>
-      <p class="hint">Срок считаем только там, где знаем дату появления. Непроданные объявления ещё висят, поэтому настоящий срок больше.</p>
+      <p class="hint">{EXPOSURE_NOTE}</p>
     </section>
   );
 }

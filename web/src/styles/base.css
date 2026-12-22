@@ -79,6 +79,7 @@ button { touch-action: manipulation; user-select: none; -webkit-user-select: non
 table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
 th { font-weight: inherit; text-align: left; }
 summary { cursor: pointer; touch-action: manipulation; }
+h2 { scroll-margin-top: calc(var(--top) + 14px); }
 .icon { flex: none; }
 .muted { color: var(--ink-3); }
 .hint { color: var(--ink-3); font-size: 13px; }

@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import type { MarketRow, Quality } from "../src/contract";
 import { ago, count, date, euro, meters, percent, plural, shortEuro, signed, tidy } from "../src/lib/format";
 import { title, verdictText } from "../src/lib/labels";
-import { Market, mixByArea, qualityScore, scaleOf } from "../src/lib/market";
-import { circle, Clusters, DEEPEST } from "../src/map/clusters";
+import { dropsAnswer, exposureAnswer, Market, mixByArea, qualityScore, scaleOf } from "../src/lib/market";
+import { circle, Clusters, DEEPEST, spread } from "../src/map/clusters";
 import { ticks } from "../src/ui/charts";
 import { NOW, object } from "./make";
 
@@ -96,6 +96,15 @@ describe("рынок", () => {
     expect(qualityScore({ ...quality, components: [] }, { sea: 1 })).toBeNull();
   });
 
+  it("снижения и срок: без ответа не показываем число, похожее на ответ", () => {
+    const text = (a: { value: string | null; note: string | null }) => [a.value, a.note].map((t) => t && plain(t));
+    expect(text(dropsAnswer({ share: null, n: 0, tracked: 77, median_pct: null }))).toEqual([null, null]);
+    expect(text(dropsAnswer({ share: 0.08, n: 16, tracked: 200, median_pct: -5.2 }))).toEqual(["8 %", "за 30 дней: 16 из 200, обычно на 5,2 %"]);
+    expect(text(exposureAnswer({ n: 0, median_days: null, basis: null, censored: null }))).toEqual([null, null]);
+    expect(text(exposureAnswer({ n: 21, median_days: null, basis: "first_seen", censored: 1 }))).toEqual([null, "следим за 21 новым объявлением"]);
+    expect(text(exposureAnswer({ n: 340, median_days: 41.6, basis: "first_seen", censored: 0.4 }))).toEqual(["42 дня", "по 340 новым объявлениям"]);
+  });
+
   it("деления оси круглые", () => {
     expect(ticks(1180, 3890)).toEqual([2000, 3000]);
     expect(ticks(0, 100)).toEqual([0, 50, 100]);
@@ -127,6 +136,14 @@ describe("кластеры", () => {
   it("имя кластера зависит от состава: тот же состав — та же метка", () => {
     const items = [at(5, 34.8, 32.4), at(2, 34.8, 32.4)];
     expect(new Clusters(items).pins(everywhere, 10)[0]!.key).toBe(new Clusters(items.toReversed()).pins(everywhere, 10)[0]!.key);
+  });
+
+  it("налезшие метки раздвигаются, далёкие и одиночные стоят на месте", () => {
+    const [a, b, far] = spread([{ x: 100, y: 100, many: true }, { x: 130, y: 110, many: true }, { x: 400, y: 100, many: true }]);
+    expect(110 + b! - (100 + a!)).toBeGreaterThanOrEqual(35);
+    expect(far).toBe(0);
+    expect(spread([{ x: 100, y: 100, many: false }, { x: 105, y: 100, many: false }])).toEqual([0, 0]);
+    expect(spread([{ x: 100, y: 100, many: false }, { x: 105, y: 100, many: true }])[0]).toBe(0);
   });
 
   it("круг примерного места имеет нужный радиус", () => {
