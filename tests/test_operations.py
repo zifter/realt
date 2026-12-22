@@ -128,11 +128,14 @@ def test_week_in_review_counts_only_the_chosen_prices(db: sqlite3.Connection) ->
 
 def test_health_sees_stale_and_broken_steps(db: sqlite3.Connection, tmp_path: Path) -> None:
     settings = Settings(tmp_path)
+    assert len(health.report(db, settings)["problems"]) == len(health.JOB_LIMITS)
+    db.execute("INSERT INTO run(kind, started_at) VALUES ('import', ?)", (now(),))
+    assert health.report(db, settings)["ok"]  # только что установили: шагам ещё рано
     for name in health.JOB_LIMITS:
         step(db, name, lambda: "ok")
     assert health.report(db, settings)["ok"]
     old = (datetime.now(UTC) - timedelta(hours=60)).isoformat(timespec="seconds")
-    db.execute("UPDATE job SET started_at=?, finished_at=? WHERE name='digest'", (old, old))
+    db.execute("UPDATE job SET finished_at=? WHERE name='digest'", (old,))
     [problem] = health.report(db, settings)["problems"]
     assert problem.startswith("digest")
 
