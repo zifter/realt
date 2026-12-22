@@ -64,12 +64,16 @@ def test_different_flats_stay_apart(db: sqlite3.Connection, other: dict[str, Any
 
 def test_identical_units_in_new_building_are_not_guessed(db: sqlite3.Connection) -> None:
     put(db, "vivo", "1")
-    put(db, "offer", "8")
-    put(db, "offer", "9")
+    put(db, "offer", "8", seller="Застройщик")
+    put(db, "offer", "9", seller="Застройщик")
     result = dedupe.run(db)
-    assert result["merged"] <= 1  # две одинаковые карточки доски могут быть повтором друг друга
-    ids = objects(db)
-    assert len(set(ids.values())) >= 2
+    assert (result["merged"], result["maybe"]) == (0, 2)
+
+
+def test_same_flat_from_two_agencies_on_board(db: sqlite3.Connection) -> None:
+    put(db, "offer", "8", seller="Первое агентство")
+    put(db, "offer", "9", seller="Второе агентство")
+    assert dedupe.run(db)["merged"] == 1
 
 
 def test_two_live_listings_of_one_agency_never_merge(db: sqlite3.Connection) -> None:
