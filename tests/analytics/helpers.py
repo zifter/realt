@@ -16,8 +16,8 @@ BASE = Item(
     id=1, status="active", sources=("offer",), district="limassol", area_id="germasogeia", zone="suburb",
     kind="apartment", subtype=None, price_eur=300_000, vat="extra", bedrooms=2, covered_m2=80, size_source="offer",
     plot_m2=None, year_built=2026, condition="new", title_deed=None, lat=34.7, lng=33.1, listed_at=None,
-    published_at=None, first_seen="2026-12-01T09:00:00+00:00", last_seen=DAY, ended_at=None, price_from=None,
-    price_changed_at=None, returned_at=None, area_conflict=False, public=True,
+    published_at=None, refreshed=False, first_seen="2026-12-01T09:00:00+00:00", last_seen=DAY, ended_at=None,
+    price_from=None, price_changed_at=None, returned_at=None, area_conflict=False, public=True,
 )  # fmt: skip
 
 

@@ -168,3 +168,41 @@ def test_holdout_error_is_close_to_the_noise_we_added(market: list[Item]) -> Non
 
 def test_holdout_only_checks_the_target_range(market: list[Item]) -> None:
     assert all(m.item.in_range for m in v.holdout(market, YEAR))
+
+
+def test_no_comparison_across_the_whole_district(market: list[Item]) -> None:
+    """В поясе похожих нет, зато в округе полно: отказ, а не сравнение деревни с городом."""
+    answer = judge(typical(area_id="omodos", zone="mountains"), market)
+    assert (answer["refusal"], answer["n"]) == ("few_peers", 0)
+
+
+def test_big_adjustments_lower_confidence(market: list[Item]) -> None:
+    near = v.Peer(market[0], 1.0, 4000, (0.02, -0.03))
+    far = v.Peer(market[1], 1.0, 4000, (0.30, -0.20))
+    subject = typical()
+    assert v.stretch([near]) == pytest.approx(0.05)
+    assert v.confidence(subject, "area", [near] * 15, 0.1) == "high"
+    assert v.confidence(subject, "area", [near, near, far] * 5, 0.1) == "medium"
+    assert v.confidence(subject, "area", [far] * 15, 0.1) == "low"
+
+
+def test_resale_against_new_builds_is_marked() -> None:
+    market = [replace(i, condition="new", year_built=2026, vat="extra") for i in town()]
+    answer = judge(typical(condition="resale", year_built=2024, vat="none"), market)
+    assert answer["confidence"] == "low"
+    assert any("сравнение неточное" in str(line) for line in answer["reasons"])  # type: ignore[union-attr]
+
+
+def test_huge_gap_is_never_high_confidence(market: list[Item]) -> None:
+    close, huge = (judge(replace(typical(), price_eur=p), market) for p in (290_000, 215_000))
+    assert (close["verdict"], close["confidence"]) == ("below", "high")
+    assert (huge["verdict"], huge["confidence"]) == ("below", "medium")
+    assert any("Отличие большое" in str(line) for line in huge["reasons"])  # type: ignore[union-attr]
+
+
+def test_text_matches_the_range(market: list[Item]) -> None:
+    """Цена вышла за диапазон меньше чем на ошибку сравнения: вывод «как у похожих», но диапазон не приписываем."""
+    answer = judge(replace(typical(), price_eur=375_000), market, noise=15.0)
+    assert answer["verdict"] == "near" and answer["range_eur"][1] < 375_000  # type: ignore[index]
+    assert any("немного за пределами" in str(line) for line in answer["reasons"])  # type: ignore[union-attr]
+    assert "Цена в обычном диапазоне похожих." in judge(typical(), market)["reasons"]  # type: ignore[operator]

@@ -13,8 +13,8 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from collections import defaultdict
-from collections.abc import Collection, Iterable
+from collections import Counter, defaultdict
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -27,7 +27,11 @@ from realt.sources.registry import public_ids
 ALIVE = {"active": 2, "missing": 1, "removed": 0}
 # Площадь у разных источников расходится сильнее — вероятно, где-то крытая, а где-то общая.
 AREA_CONFLICT = 0.08
+# Столько объявлений источника с одной минутой публикации — автоматическое обновление, а не новые объявления.
+BATCH = 5
 SAME_DAY = timedelta(hours=18)
+
+Fact = tuple[str, str, Any, str]  # поле, место, значение, когда подтверждено
 
 
 @dataclass(frozen=True)
@@ -70,6 +74,7 @@ class Item:
     lng: float | None
     listed_at: str | None  # когда объявление появилось; None — висело уже при первом обходе
     published_at: str | None  # дата самого источника; доска могла обновить её, поэтому срок «не меньше»
+    refreshed: bool  # своей даты нет: объявление обновили автоматически, в одну минуту со многими другими
     first_seen: str
     last_seen: str
     ended_at: str | None
@@ -94,11 +99,17 @@ class Item:
         """Новостройка: готовая новая, строится или продаётся по проекту. None — не сказано.
 
         НДС сверху берут только при первой продаже нового жилья, поэтому «+ НДС» без указанного
-        состояния тоже означает новостройку.
+        состояния тоже означает новостройку. Без НДС решает год: сдача в этом году
+        или позже — новостройка, три года назад и раньше — вторичка, между ними неизвестно.
         """
         if self.condition is not None:
             return self.condition != "resale"
-        return True if self.vat == "extra" else None
+        if self.vat == "extra":
+            return True
+        if self.year_built is None:
+            return None
+        age = int(self.last_seen[:4]) - self.year_built
+        return True if age <= 0 else False if age >= 3 else None
 
 
 def moment(stamp: str) -> datetime:
@@ -109,9 +120,10 @@ def load(db: sqlite3.Connection, public: Collection[str] | None = None) -> list[
     """Все объекты Пафоса и Лимассола по возрастанию id. Без object_id объявление само себе объект (id < 0)."""
     shown = public_ids() if public is None else frozenset(public)
     listings = {int(r["id"]): dict(r) for r in db.execute("SELECT * FROM listing ORDER BY id")}
-    facts: dict[int, list[tuple[str, str, Any, str]]] = defaultdict(list)
+    facts: dict[int, list[Fact]] = defaultdict(list)
     for r in db.execute("SELECT listing_id, field, origin, value, last_at FROM listing_fact"):
         facts[int(r["listing_id"])].append((r["field"], r["origin"], json.loads(r["value"]), r["last_at"]))
+    _mark_batches(listings, facts)
     prices: dict[int, list[tuple[str, int]]] = defaultdict(list)
     for r in db.execute("SELECT listing_id, at, price_eur FROM price_point ORDER BY listing_id, at"):
         prices[int(r["listing_id"])].append((r["at"], int(r["price_eur"])))
@@ -137,10 +149,25 @@ def load(db: sqlite3.Connection, public: Collection[str] | None = None) -> list[
     return [item for item in found if item is not None]
 
 
+def _mark_batches(listings: Mapping[int, dict[str, Any]], facts: dict[int, list[Fact]]) -> None:
+    """Агентства обновляют на доске сотни объявлений одной минутой. Такая дата не говорит, когда оно появилось."""
+    stamps: Counter[tuple[str, str]] = Counter()
+    for ident, row in listings.items():
+        stamps.update((row["source"], str(v)) for n, _, v, _ in facts.get(ident, ()) if n == "published_at")
+    batches = {key for key, n in stamps.items() if n >= BATCH and not key[0].startswith("tg_")}
+    for ident, row in listings.items():
+        facts[ident] = [
+            ("refreshed_at", *f[1:])
+            if f[0] == "published_at" and (row["source"], str(f[2])) in batches
+            else f
+            for f in facts.get(ident, ())
+        ]
+
+
 def merge(
     ident: int,
     rows: list[dict[str, Any]],
-    facts: dict[int, list[tuple[str, str, Any, str]]],
+    facts: dict[int, list[Fact]],
     prices: dict[int, list[tuple[str, int]]],
     returned: dict[int, str],
     baseline: dict[tuple[str, str], str],
@@ -198,6 +225,7 @@ def merge(
         lng=get("lng"),
         listed_at=min(s for s in seen if s) if all(seen) else None,
         published_at=min(published, default=None),
+        refreshed=not published and any(f[0] == "refreshed_at" for r in rows for f in facts.get(r["id"], ())),
         first_seen=min(r["first_seen"] for r in rows),
         last_seen=max(r["last_seen"] for r in rows),
         ended_at=None if alive else max(r["status_at"] for r in rows),
@@ -223,9 +251,7 @@ def place(fields: dict[str, Any]) -> tuple[str | None, geo.Area | None]:
     return (area.district if area else district), area
 
 
-def _appeared(
-    row: dict[str, Any], facts: Iterable[tuple[str, str, Any, str]], baseline: dict[tuple[str, str], str]
-) -> str | None:
+def _appeared(row: dict[str, Any], facts: Iterable[Fact], baseline: dict[tuple[str, str], str]) -> str | None:
     """Дата появления: у Telegram — дата сообщения, у сайтов — первая встреча после полного обхода каталога."""
     if row["source"].startswith("tg_"):
         return next((_utc(str(v)) for n, _, v, _ in facts if n == "published_at"), None)

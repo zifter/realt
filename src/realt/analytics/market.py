@@ -17,6 +17,7 @@ from realt.analytics.value import PLAUSIBLE_PPM2
 
 AGES = ("new_build", "y0_5", "y6_15", "y16_30", "y31_plus", "unknown")
 MIN_DROPS = 20  # меньше отслеженных объектов — долю снижений не считаем
+MAX_REFRESHED = 0.2  # доля объявлений с автоматически обновлённой датой, при которой срок ещё можно считать
 MIN_KNOWN = 0.5  # состояние известно реже — доля новостроек не показательна
 
 
@@ -87,6 +88,8 @@ def exposure(items: Sequence[Item], now: datetime) -> dict[str, Any]:
     """Сколько дней объявления на рынке. Неизвестное начало не заменяем датой первого обхода."""
     ours = [i for i in items if i.listed_at]
     theirs = [i for i in items if i.published_at]
+    if sum(i.refreshed for i in items) > MAX_REFRESHED * (len(theirs) + sum(i.refreshed for i in items)):
+        theirs = []  # остались бы в основном забытые объявления, и срок вышел бы завышенным
     # Своя дата точнее, но пока её почти нет: берём то, чего больше, и не смешиваем две основы.
     chosen, basis = (ours, "first_seen") if len(ours) >= len(theirs) else (theirs, "published")
     days = []

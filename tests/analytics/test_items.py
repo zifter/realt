@@ -3,6 +3,9 @@ from __future__ import annotations
 import sqlite3
 from typing import Any
 
+import pytest
+
+from analytics.helpers import item
 from realt.analytics.items import Item, load
 from realt.ingest import Ingest
 from realt.model import Gone, Observation, Origin, Segment
@@ -125,3 +128,30 @@ def test_price_history_and_vat_hint(db: sqlite3.Connection) -> None:
     assert (found.price_from, found.price_eur, found.price_changed_at) == (300_000, 280_000, D3)
     assert found.new_build is True
     assert found.tracks[0].watched
+
+
+@pytest.mark.parametrize(
+    ("facts", "expected"),
+    [
+        ({"condition": "resale", "vat": "extra"}, False),
+        ({"condition": None, "vat": "extra", "year_built": None}, True),
+        ({"condition": None, "vat": None, "year_built": 2010}, False),
+        ({"condition": None, "vat": None, "year_built": 2025}, None),
+        ({"condition": None, "vat": None, "year_built": 2028}, True),
+        ({"condition": None, "vat": None, "year_built": None}, None),
+    ],
+)
+def test_new_build_is_inferred_only_from_clear_signs(facts: dict[str, object], expected: bool | None) -> None:
+    assert item(1, **facts).new_build is expected
+
+
+def test_bulk_refreshed_dates_are_ignored(db: sqlite3.Connection) -> None:
+    """Агентство обновило пять объявлений одной минутой: это не дата появления. Telegram — исключение."""
+    for k in range(5):
+        see(db, "offer", f"bulk{k}", D3, published_at="2026-12-22T04:30+02:00")
+        see(db, "tg_paphos", f"tg{k}", D3, published_at="2026-12-02T09:00:00+00:00")
+    see(db, "offer", "own", D3, published_at="2026-10-05T12:00+03:00")
+    found = load(db)
+    board = [(i.published_at, i.refreshed) for i in found if i.sources == ("offer",)]
+    assert board.count((None, True)) == 5 and ("2026-10-05T09:00:00+00:00", False) in board
+    assert all(i.listed_at == D2 for i in found if i.sources == ("tg_paphos",))
