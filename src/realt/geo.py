@@ -12,7 +12,9 @@ from importlib import resources
 from typing import Any, NamedTuple
 
 # «Paphos» и «Limassol» в адресе чаще означают весь округ, а не центр города.
-TOO_BROAD = frozenset({"paphos", "pafos", "limassol", "lemesos", "town center", "city center", "city centre"})
+TOO_BROAD = frozenset({"paphos", "pafos", "limassol", "lemesos"})
+# «City Center» есть в каждом городе: годится, только если адрес состоит из этих слов и округ известен.
+NEEDS_CITY = frozenset({"town center", "town centre", "city center", "city centre", "old town", "old city"})
 _CELL = 0.02
 
 
@@ -79,7 +81,7 @@ def _patterns() -> list[tuple[re.Pattern[str], Area]]:
     items: list[tuple[int, re.Pattern[str], Area]] = []
     for area in areas().values():
         for alias in area.aliases:
-            if _norm(alias) in TOO_BROAD or len(alias) < 4:
+            if _norm(alias) in TOO_BROAD | NEEDS_CITY or len(alias) < 4:
                 continue
             body = r"[\s\-]+".join(re.escape(part) for part in alias.split())
             items.append((len(alias), re.compile(rf"\b{body}\b", re.I), area))

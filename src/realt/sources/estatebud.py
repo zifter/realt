@@ -170,8 +170,13 @@ class Estatebud(Source):
         if hit := text.vat(" ".join(chunks[position : position + 2])):
             obs.add("vat", hit.value, hit.raw, "detail")
         for field, labels, read in FIELDS:
-            raw = next((table[x] for x in labels if x in table), None)
-            obs.add(field, read(raw), raw, "detail")
+            label = next((x for x in labels if x in table), "")
+            raw = table.get(label)
+            obs.add(
+                field, read(raw), f"{label}: {raw}", "detail"
+            )  # подпись важна: площади считают по-разному
+        if self.covered_with_veranda:
+            self._inner_area(obs, table)
         if status and (hit := text.condition(status, status_field=True)):
             obs.add("condition", hit.value, hit.raw, "detail")
         furnished = table.get("furnished", "").lower()
@@ -197,6 +202,16 @@ class Estatebud(Source):
         return obs
 
     title_css: str = "h1"
+    covered_with_veranda = False
+
+    @staticmethod
+    def _inner_area(obs: Observation, table: dict[str, str]) -> None:
+        """Площадь вместе с крытой верандой приводим к той же мере, что у остальных источников."""
+        obs.facts.pop("covered_m2", None)
+        total, veranda = text.square(table.get("covered")), text.square(table.get("covered veranda"))
+        if total and veranda and veranda < total * 0.6:
+            raw = f"covered: {table['covered']} − covered veranda: {table['covered veranda']}"
+            obs.add("covered_m2", round(total - veranda, 1), raw, "detail")
 
 
 class EstatebudWordPress(Estatebud):
@@ -341,6 +356,13 @@ class Option(EstatebudWordPress):
     district_ids = {}  # noqa: RUF012
     # Каталог маленький: берём целиком, округ узнаём по адресу карточки.
     districts = (None,)
+    covered_with_veranda = True
+
+    def _card(self, html: str, segment: Segment) -> Observation | None:
+        obs = super()._card(html, segment)
+        if obs is not None:
+            obs.facts.pop("covered_m2", None)  # в списке площадь с верандами; верная — только в карточке
+        return obs
 
 
 class Purple(EstatebudSite):
