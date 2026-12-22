@@ -6,7 +6,7 @@
   --sunk: #e7ecea;
   --ink: #15211e;
   --ink-2: #4a5955;
-  --ink-3: #62706c;
+  --ink-3: #5c6a66;
   --line: #d6dddb;
   --line-strong: #a5b0ad;
   --below: #0a8a7a;
@@ -122,7 +122,7 @@ summary { cursor: pointer; touch-action: manipulation; }
 .fresh { margin-left: auto; color: var(--ink-3); font-size: 13px; text-decoration: none; white-space: nowrap; }
 .fresh[data-stale] { color: var(--warn); font-weight: 560; }
 .banner { padding: 8px 16px; background: var(--warn-soft); color: var(--warn); font-size: 14px; }
-.banner-test { background: var(--series-2); color: #fff; font-weight: 560; }
+.banner-test { background: #8f2f72; color: #fff; font-weight: 560; }
 
 .segments { display: inline-flex; padding: 2px; border-radius: 9px; background: var(--sunk); }
 .segments button { min-height: 32px; min-width: 36px; padding: 4px 11px; border: 0; border-radius: 7px; background: none; color: var(--ink-2); white-space: nowrap; }

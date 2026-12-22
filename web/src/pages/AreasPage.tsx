@@ -60,6 +60,8 @@ function Table({ areas, rows }: { areas: Area[]; rows: MarketRow[] }) {
     n: (r) => r.row?.n ?? 0, ppm2: (r) => r.row?.ppm2.median ?? null, price: (r) => r.row?.price.median ?? null, build: (r) => r.area.construction.share_new_build, quality: (r) => r.score,
   };
   offered.sort((a, b) => sort === "name" ? a.area.name.localeCompare(b.area.name, "ru") : (value[sort](b) ?? -1) - (value[sort](a) ?? -1) || a.area.name.localeCompare(b.area.name, "ru"));
+  // Столбец из одних прочерков не нужен: показываем, когда доля известна хотя бы у трети районов.
+  const building = offered.filter((r) => r.area.construction.share_new_build != null).length * 3 >= offered.length;
   const [min, max] = scaleOf(offered.map((r) => r.row), "ppm2");
   const toggle = (id: string) => change({ compare: (chosen.includes(id) ? chosen.filter((x) => x !== id) : [...chosen, id]).join(",") });
   const seg = <T extends string>(label: string, now: T | null, key: string, options: [T | null, string][]) => (
@@ -78,7 +80,7 @@ function Table({ areas, rows }: { areas: Area[]; rows: MarketRow[] }) {
         <div class="table-scroll" tabIndex={0} role="group" aria-label="Районы">
           <table class="areas">
             <thead>
-              <tr><th scope="col"><span class="sr-only">Сравнить</span></th><th scope="col">Район</th><th scope="col" class="num">Объектов</th><th scope="col">Цена за м², €</th><th scope="col" class="num">Медиана цены</th><th scope="col">К похожим</th><th scope="col" class="num">Новостройки</th><th scope="col" class="num">Удобство</th></tr>
+              <tr><th scope="col"><span class="sr-only">Сравнить</span></th><th scope="col">Район</th><th scope="col" class="num">Объектов</th><th scope="col">Цена за м², €</th><th scope="col" class="num">Медиана цены</th><th scope="col">К похожим</th>{building ? <th scope="col" class="num">Новостройки</th> : null}<th scope="col" class="num">Удобство</th></tr>
             </thead>
             <tbody>
               {offered.map(({ area, row, mix, score }) => (
@@ -89,7 +91,7 @@ function Table({ areas, rows }: { areas: Area[]; rows: MarketRow[] }) {
                   <td class="with-bar">{row!.ppm2.median == null ? null : <b>{num(row!.ppm2.median)}</b>}<RangeBar q={row!.ppm2} min={min} max={max} show={num} /></td>
                   <td class="num">{row!.price.median == null ? "—" : euro(row!.price.median)}</td>
                   <td class="mix-cell">{mix && mix.known >= MIN_SHARE ? <WorthParts mix={mix} name={area.name} /> : <span class="muted">мало данных</span>}</td>
-                  <td class="num">{area.construction.share_new_build == null ? "—" : share(area.construction.share_new_build)}</td>
+                  {building ? <td class="num">{area.construction.share_new_build == null ? "—" : share(area.construction.share_new_build)}</td> : null}
                   <td class="num">{score ?? "—"}</td>
                 </tr>
               ))}

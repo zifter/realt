@@ -1,7 +1,7 @@
 import type { ComponentType } from "preact";
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { areasFile, objectsFile } from "../lib/data";
-import { euro } from "../lib/format";
+import { euro, num } from "../lib/format";
 import { title } from "../lib/labels";
 import { filters, go, hrefFor, mobileView, objectHref, page, setFilters, setMobileView } from "../lib/route";
 import { byId, listed } from "../lib/state";
@@ -75,6 +75,12 @@ export function HomePage() {
   const p = page.value;
   const id = p.name === "object" ? p.id : null;
   const view = mobileView.value;
+  const last = useRef<number | null>(null);
+  useEffect(() => {
+    // Закрыли карточку: фокус возвращается на строку, с которой её открыли.
+    if (id == null && last.current != null) document.getElementById(`o${last.current}`)?.focus({ preventScroll: true });
+    last.current = id;
+  }, [id]);
   useEffect(() => {
     // Нажали на точку, где стоят все объекты района: показываем их списком.
     const stack = (e: Event) => {
@@ -93,13 +99,13 @@ export function HomePage() {
     <div class="home" data-view={view} data-object={id == null ? undefined : ""}>
       <FilterBar />
       <main class="split" id="main">
-        <h1 class="sr-only">Жильё на продажу: Пафос и Лимассол</h1>
+        {id == null ? <h1 class="sr-only">Жильё на продажу: Пафос и Лимассол</h1> : null}
         <div class="list-pane" hidden={id != null}><ObjectList /></div>
         {id == null ? null : <div class="object-pane" key={id}><ObjectPage id={id} /></div>}
         <section class="map-slot" aria-label="Карта"><MapSlot />{id != null && view === "map" ? <Peek id={id} /> : null}</section>
       </main>
       <button type="button" class="switch only-narrow" onClick={() => setMobileView(view === "map" ? "list" : "map")}>
-        <Icon name={view === "map" ? "list" : "map"} />{view === "map" ? `Список · ${listed.value.length}` : "Карта"}
+        <Icon name={view === "map" ? "list" : "map"} />{view === "map" ? `Список · ${num(listed.value.length)}` : "Карта"}
       </button>
     </div>
   );

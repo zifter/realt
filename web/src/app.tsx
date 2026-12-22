@@ -34,12 +34,12 @@ function Header() {
 
 function Banners() {
   const fresh = freshness.value;
-  if (!fresh) return null;
+  if (!fresh?.synthetic && !fresh?.stale) return null;
   return (
-    <>
+    <aside class="banners" aria-label="Состояние данных">
       {fresh.synthetic ? <p class="banner banner-test">Тестовые данные: объекты и цены придуманы</p> : null}
       {fresh.stale ? <p class="banner" role="status">Данные устарели: последний обход закончился {dateTime(fresh.at)}. Цены и наличие могли измениться.</p> : null}
-    </>
+    </aside>
   );
 }
 
@@ -68,7 +68,7 @@ export function App() {
       {home ? <HomePage /> : (
         <Suspense fallback={<main class="page" id="main"><Skeleton rows={8} /></main>}>
           {p.name === "areas" ? <AreasPage /> : p.name === "area" ? <AreaPage key={p.id} id={p.id} /> : p.name === "market" ? <MarketPage /> : p.name === "about" ? <AboutPage /> : (
-            <main class="page" id="main"><Notice title="Такой страницы нет" actions={<a class="button button-main" href="/">Открыть карту</a>}><p>Проверьте адрес или вернитесь к объектам.</p></Notice></main>
+            <main class="page" id="main"><Notice main title="Такой страницы нет" actions={<a class="button button-main" href="/">Открыть карту</a>}><p>Проверьте адрес или вернитесь к объектам.</p></Notice></main>
           )}
         </Suspense>
       )}

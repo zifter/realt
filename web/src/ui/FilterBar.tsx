@@ -71,24 +71,43 @@ const RANGES: Record<RangeKey, { label: string; unit: string; step: number; get:
   year: { label: "Год постройки", unit: "", step: 1, get: (o) => o.year_built, show: String },
 };
 
+/** Поле границы. Пока человек печатает, текст не трогаем: адрес обновляется через полсекунды, а поле — когда из него вышли. */
+function Bound({ name, side, hint }: { name: RangeKey; side: 0 | 1; hint: number }) {
+  const { label, unit, step } = RANGES[name];
+  const value = filters.value[name][side];
+  const input = useRef<HTMLInputElement>(null);
+  const timer = useRef(0);
+  const show = () => {
+    const now = filters.peek()[name][side];
+    input.current!.value = now == null ? "" : name === "year" ? String(now) : num(now);
+  };
+  const save = () => {
+    if (!timer.current) return;
+    clearTimeout(timer.current);
+    timer.current = 0;
+    const digits = input.current!.value.replace(/\D/g, "").slice(0, 9);
+    const next = [...filters.peek()[name]] as [number | null, number | null];
+    next[side] = digits ? Number(digits) : null;
+    set({ [name]: next as Range });
+  };
+  useEffect(() => { if (document.activeElement !== input.current) show(); }, [value]);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  return (
+    <label class="number">
+      <span class="sr-only">{`${label}, ${side ? "до" : "от"}`}</span>
+      <span aria-hidden="true">{side ? "до" : "от"}</span>
+      <input ref={input} type="text" inputMode="numeric" enterKeyHint="done" autoComplete="off" placeholder={name === "year" ? String(hint) : num(Math.round(hint / step) * step)}
+        onInput={() => { clearTimeout(timer.current); timer.current = window.setTimeout(save, 500); }}
+        onBlur={() => { save(); show(); }} onKeyDown={(e) => e.key === "Enter" && save()} />
+      {unit ? <span aria-hidden="true">{unit}</span> : null}
+    </label>
+  );
+}
+
 /** Два числа и гистограмма: видно, сколько объектов отсекает граница. */
 function RangeInput({ name }: { name: RangeKey }) {
-  const { label, unit, step, get } = RANGES[name];
+  const { label, get } = RANGES[name];
   const [low, high] = filters.value[name];
-  const id = useId();
-  const timer = useRef(0);
-  const change = (side: 0 | 1, text: string, now = false) => {
-    clearTimeout(timer.current);
-    const run = () => {
-      const digits = text.replace(/\D/g, "");
-      const next: [number | null, number | null] = [...(filters.peek()[name] as Range)] as [number | null, number | null];
-      next[side] = digits ? Number(digits) : null;
-      set({ [name]: next });
-    };
-    if (now) run();
-    else timer.current = window.setTimeout(run, 500);
-  };
-  useEffect(() => () => clearTimeout(timer.current), []);
 
   const others = useMemo(() => all.value.filter((o) => matches(o, { ...filters.value, [name]: EMPTY[name] }, now.value)).map(get).filter((v): v is number => v != null).sort((a, b) => a - b), [all.value, filters.value]);
   const from = others[Math.floor(others.length * 0.01)] ?? 0;
@@ -104,22 +123,11 @@ function RangeInput({ name }: { name: RangeKey }) {
     const b = from + ((to - from) * (i + 1)) / 24;
     return (low == null || b > low) && (high == null || a < high);
   };
-  const field = (side: 0 | 1, value: number | null, hint: number) => (
-    <label class="number">
-      <span class="sr-only">{`${label}, ${side ? "до" : "от"}`}</span>
-      <span aria-hidden="true">{side ? "до" : "от"}</span>
-      <input id={`${id}${side}`} type="text" inputMode="numeric" autoComplete="off" key={`${value}`} defaultValue={value == null ? "" : name === "year" ? String(value) : num(value)}
-        placeholder={name === "year" ? String(hint) : num(Math.round(hint / step) * step)}
-        onInput={(e) => change(side, e.currentTarget.value)} onBlur={(e) => e.currentTarget.value.replace(/\D/g, "") !== String(filters.peek()[name][side] ?? "") && change(side, e.currentTarget.value, true)}
-        onKeyDown={(e) => e.key === "Enter" && change(side, e.currentTarget.value, true)} />
-      {unit ? <span aria-hidden="true">{unit}</span> : null}
-    </label>
-  );
   return (
     <fieldset class="range">
       <legend>{label}</legend>
       {others.length > 20 ? <div class="bins" aria-hidden="true">{bins.map((n, i) => <i key={i} data-in={inRange(i) ? "" : undefined} style={{ height: `${Math.max(n ? 6 : 0, (n / top) * 100)}%` }} />)}</div> : null}
-      <div class="range-row">{field(0, low, from)}{field(1, high, to)}</div>
+      <div class="range-row"><Bound name={name} side={0} hint={from} /><Bound name={name} side={1} hint={to} /></div>
     </fieldset>
   );
 }

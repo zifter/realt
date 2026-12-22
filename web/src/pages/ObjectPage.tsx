@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef } from "preact/hooks";
 import type { FactField, ObjectFile, RealtObject, Valuation } from "../contract";
 import { card, objectsFile } from "../lib/data";
-import { ago, date, dateShort, dateTime, euro, meters, num, ppm2, signed, tidy } from "../lib/format";
+import { ago, date, dateShort, dateTime, euro, m2, meters, num, ppm2, signed, tidy } from "../lib/format";
 import { beds, FACT, FACTOR, factValue, ORIGIN, PLACE, REFUSAL, title, VAT, verdictText, WARNING } from "../lib/labels";
 import { peers } from "../lib/peers";
 import { closeObject, go, objectHref, search, setMobileView } from "../lib/route";
@@ -152,19 +152,20 @@ function Worth({ v, o }: { v: Valuation; o: RealtObject }) {
 }
 
 function Peers({ v, o }: { v: Valuation; o: RealtObject }) {
+  const mixed = v.peers.some((p) => p.area_id !== o.area_id);
   return (
     <div class="table-scroll" tabIndex={0} role="group" aria-label="Похожие объекты">
       <table class="peers">
         <caption>Самые похожие</caption>
-        <thead><tr><th scope="col">Цена</th><th scope="col">За м²</th><th scope="col">Объект</th><th scope="col">Район</th></tr></thead>
+        <thead><tr><th scope="col">Цена</th><th scope="col">За м²</th><th scope="col">Объект</th>{mixed ? <th scope="col">Район</th> : null}</tr></thead>
         <tbody>
-          <tr class="peer-self"><th scope="row">{o.price_eur == null ? "—" : euro(o.price_eur)}</th><td>{o.ppm2 == null ? "—" : num(o.ppm2)}</td><td>этот объект</td><td>{areaName(o.area_id) ?? "—"}</td></tr>
+          <tr class="peer-self"><th scope="row">{o.price_eur == null ? "—" : euro(o.price_eur)}</th><td>{o.ppm2 == null ? "—" : num(o.ppm2)}</td><td>этот объект</td>{mixed ? <td>{areaName(o.area_id) ?? "—"}</td> : null}</tr>
           {v.peers.map((p) => (
             <tr key={p.id} onPointerEnter={() => setHot([p.id])} onPointerLeave={() => setHot([])}>
               <th scope="row">{byId.value.has(p.id) ? <a href={objectHref(p.id)}>{euro(p.price_eur)}</a> : euro(p.price_eur)}</th>
               <td>{p.ppm2 == null ? "—" : num(p.ppm2)}</td>
-              <td>{[p.bedrooms == null ? null : beds(p.bedrooms), p.covered_m2 == null ? null : `${num(p.covered_m2)} м²`, p.year_built].filter(Boolean).join(", ") || "—"}</td>
-              <td>{areaName(p.area_id) ?? "—"}</td>
+              <td>{[p.bedrooms == null ? null : beds(p.bedrooms), p.covered_m2 == null ? null : m2(p.covered_m2), p.year_built].filter(Boolean).join(", ") || "—"}</td>
+              {mixed ? <td>{areaName(p.area_id) ?? "—"}</td> : null}
             </tr>
           ))}
         </tbody>
@@ -211,6 +212,7 @@ function History({ file }: { file: ObjectFile }) {
   );
 }
 
+const sentence = (parts: string[]) => { const text = parts.join(", "); return `${text.charAt(0).toUpperCase()}${text.slice(1)}`; };
 const IMPORTANT: FactField[] = ["price_eur", "vat", "bedrooms", "covered_m2", "year_built", "condition", "title_deed", "area_id"];
 const ORDER: FactField[] = ["kind", "subtype", "bedrooms", "bathrooms", "covered_m2", "plot_m2", "floor", "year_built", "condition", "title_deed", "vat", "furnished", "pool", "energy"];
 
@@ -236,7 +238,7 @@ function Facts({ file }: { file: ObjectFile }) {
         ))}
       </dl>
       {unknown.length ? (
-        <div class="unknown"><h3>Чего мы не знаем</h3><p>{unknown.map((f) => (f === "title_deed" ? "есть ли титул" : f === "vat" ? "как учтён НДС" : FACT[f].toLowerCase())).join(", ")}. Уточните у продавца.</p></div>
+        <div class="unknown"><h3>Чего мы не знаем</h3><p>{sentence(unknown.map((f) => (f === "title_deed" ? "есть ли титул" : f === "vat" ? "входит ли НДС" : f === "area_id" ? "район" : FACT[f].toLowerCase())))}</p><p class="hint">Уточните у продавца.</p></div>
       ) : null}
     </section>
   );

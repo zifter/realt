@@ -5,7 +5,7 @@ import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import { useEffect, useRef } from "preact/hooks";
 import type { RealtObject } from "../contract";
 import type { Box } from "../lib/filters";
-import { euro, objects as objectsWord, shortEuro } from "../lib/format";
+import { euro, num, objects as objectsWord, shortEuro } from "../lib/format";
 import { title, verdictText } from "../lib/labels";
 import { filters, go, objectHref, page, setFilters } from "../lib/route";
 import { areaName, byId, hot, matched, setHot } from "../lib/state";
@@ -68,7 +68,7 @@ function draw(button: HTMLButtonElement, pin: Pin): void {
   } else {
     button.className = "pin pin-many";
     const n = document.createElement("b");
-    n.textContent = String(pin.ids.length);
+    n.textContent = num(pin.ids.length);
     text.textContent = pin.minPrice == null ? "" : `от ${shortEuro(pin.minPrice)}`;
     const mix = document.createElement("i");
     for (const v of ["below", "near", "above", "insufficient"] as const) {

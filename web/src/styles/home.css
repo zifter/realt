@@ -1,6 +1,7 @@
-.home { display: grid; grid-template-rows: auto minmax(0, 1fr); height: calc(100dvh - var(--top)); }
-.banner ~ .home { height: calc(100dvh - var(--top) - 37px); }
-.banner ~ .banner ~ .home { height: calc(100dvh - var(--top) - 74px); }
+/* Карта со списком занимает ровно экран, сколько бы строк ни заняли предупреждения сверху. */
+#app:has(> .home) { display: flex; flex-direction: column; height: 100dvh; }
+#app > .top, .banners { flex: none; }
+.home { flex: 1; display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 0; }
 .filterbar { display: flex; align-items: center; gap: 8px; padding: 9px 16px; background: var(--surface); border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: none; }
 .filterbar-wide, .filterbar-quick { display: flex; gap: 8px; flex: none; }
 .reset { flex: none; padding: 8px; }
@@ -12,6 +13,9 @@
 
 .list-head { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 52px; padding: 8px 8px 8px 16px; background: var(--surface); border-bottom: 1px solid var(--line); }
 .list-count { display: grid; color: var(--ink-3); font-size: 13px; line-height: 1.35; }
+.list-head .sort { min-width: 0; }
+.list-count { flex: none; }
+.list-count > span { white-space: nowrap; }
 .list-count strong { color: var(--ink); font-size: 15px; }
 .place-note { padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--bg); color: var(--ink-2); font-size: 13px; }
 .rows { container-type: inline-size; }
@@ -32,9 +36,9 @@
 .row-ppm2 { white-space: nowrap; color: var(--ink-2); font-size: 13px; line-height: 24px; font-variant-numeric: tabular-nums; }
 @container (max-width: 390px) {
   .row { grid-template-columns: minmax(0, 1fr); gap: 8px; }
-  .row-side { grid-template-columns: auto auto 1fr; align-items: center; gap: 10px; }
-  .row-side .scale { order: -1; }
-  .row-side .verdict { order: -1; }
+  .row-side { grid-template-columns: minmax(64px, 132px) auto 1fr; align-items: center; gap: 10px; }
+  .row-side .scale { order: -1; width: 100%; }
+  .row-side .verdict { order: -1; white-space: nowrap; }
   .row-ppm2 { justify-self: end; line-height: 1.2; }
 }
 .more { margin: 16px; }
@@ -73,8 +77,9 @@
 .legend { position: absolute; left: 12px; bottom: 12px; display: flex; flex-wrap: wrap; gap: 2px 12px; max-width: calc(100% - 90px); padding: 6px 10px; border-radius: 8px; background: color-mix(in srgb, var(--surface) 92%, transparent); color: var(--ink-2); font-size: 12px; }
 .legend li { display: inline-flex; align-items: center; gap: 5px; }
 .legend i { width: 10px; height: 10px; border-radius: 50%; }
-.maplibregl-ctrl-attrib { background: color-mix(in srgb, var(--surface) 90%, transparent) !important; color: var(--ink-2); font-size: 11px; }
-.maplibregl-ctrl-attrib a { color: inherit; }
+/* Стили карты приходят позже наших, поэтому правила ниже сильнее на один класс. */
+.map-canvas .maplibregl-ctrl-attrib, .map-canvas .maplibregl-ctrl-attrib.maplibregl-compact { background: color-mix(in srgb, var(--surface) 90%, transparent); color: var(--ink-2); font: inherit; font-size: 11px; }
+.map-canvas .maplibregl-ctrl-attrib a { color: inherit; }
 :root[data-theme="dark"] .maplibregl-ctrl-attrib-button { filter: invert(1); }
 
 .pin {
@@ -109,7 +114,7 @@
 .object-checked { color: var(--ink-3); font-size: 13px; }
 .status { justify-self: start; margin-bottom: 6px; padding: 5px 10px; border-radius: 7px; background: var(--warn-soft); color: var(--warn); font-size: 14px; }
 .status-removed { background: var(--ink); color: var(--surface); }
-.block { display: grid; gap: 12px; padding: 22px 20px; border-top: 1px solid var(--line); min-width: 0; }
+.block { display: grid; align-content: start; gap: 12px; padding: 22px 20px; border-top: 1px solid var(--line); min-width: 0; }
 .block > * { min-width: 0; }
 .sources { display: grid; gap: 10px; }
 .sources li { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; }
@@ -167,11 +172,13 @@
   .only-narrow { display: inline-flex !important; }
   .switch.only-narrow, .object-bar .only-narrow { display: none !important; }
   .split { grid-template-columns: minmax(340px, 42%) minmax(0, 1fr); }
+  .list-ppm2 { display: none; }
+  .legend { bottom: 44px; }
 }
 @media (max-width: 719px) {
   /* Список прокручивает саму страницу: так прячется адресная строка браузера. */
-  .home { display: block; height: auto; }
-  .banner ~ .home { height: auto; }
+  #app:has(> .home) { display: block; height: auto; }
+  .home { display: block; }
   .filterbar { position: sticky; top: var(--top); z-index: 10; padding: 7px 12px; }
   .split { display: block; }
   .list-pane, .object-pane { overflow: visible; border: 0; }
@@ -182,11 +189,15 @@
   .map-slot { display: none; }
   .home[data-object]:not([data-view="map"]) .filterbar, .home[data-object]:not([data-view="map"]) .switch { display: none !important; }
   .object-bar { top: var(--top); }
-  .home[data-view="map"] { display: grid; grid-template-rows: auto minmax(0, 1fr); height: calc(100dvh - var(--top)); }
+  #app:has(> .home[data-view="map"]) { display: flex; height: 100dvh; }
+  .home[data-view="map"] { display: grid; }
   .home[data-view="map"] .split { display: grid; grid-template-columns: 1fr; }
   .home[data-view="map"] .map-slot { display: block; }
   .home[data-view="map"] .list-pane, .home[data-view="map"] .object-pane { display: none; }
   .peek { display: flex; }
   .legend { left: 8px; bottom: 74px; max-width: 170px; }
+  /* Снизу кнопка «Список» и карточка, поэтому авторство карты стоит вверху слева. */
+  .map-canvas .maplibregl-ctrl-bottom-right { inset: 0 auto auto 0; }
+  .map-canvas .maplibregl-ctrl-bottom-right .maplibregl-ctrl { margin: 10px 0 0 10px; }
   .home[data-object] .legend { display: none; }
 }

@@ -107,7 +107,7 @@ export function synthetic({ count = 420, now = new Date(), stale = false } = {})
     const base = 2650 * area.level * (kind === "house" ? 0.88 : 1) * (condition && condition !== "resale" ? 1.18 : 1 - Math.max(0, 2026 - year) * 0.006);
     const expected = base * covered * (covered > 120 ? 0.93 : 1);
     const price = Math.round((expected * Math.exp(normal() * 0.13)) / 1000) * 1000;
-    if (price < 200_000 || price > 450_000) continue;
+    if (price < 90_000 || price > 900_000) continue;
 
     const initial = rnd() < 0.45;
     const first = initial ? start : start + Math.floor(rnd() * 37) * DAY + Math.floor(rnd() * DAY * 0.5);

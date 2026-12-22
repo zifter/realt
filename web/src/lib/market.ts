@@ -13,12 +13,14 @@ export class Market {
   }
 }
 
-/** Общая шкала для полос: от самого низкого до самого высокого края. */
+/** Общая шкала для полос. */
 export function scaleOf(rows: (MarketRow | null)[], field: "price" | "ppm2"): [number, number] {
-  const values = rows.flatMap((r) => (r ? [r[field].p10, r[field].p25, r[field].median, r[field].p75, r[field].p90] : [])).filter((v): v is number => v != null);
+  const values = rows.flatMap((r) => (r ? [r[field].p10, r[field].p25, r[field].median, r[field].p75, r[field].p90] : [])).filter((v): v is number => v != null).sort((a, b) => a - b);
   if (!values.length) return [0, 1];
-  const low = Math.min(...values);
-  const high = Math.max(...values);
+  // На длинном списке пара необычных районов сжала бы все остальные полосы: их концы упрутся в край шкалы.
+  const cut = values.length > 60 ? Math.floor(values.length * 0.02) : 0;
+  const low = values[cut]!;
+  const high = values[values.length - 1 - cut]!;
   const pad = (high - low) * 0.04;
   return [low - pad, high + pad];
 }

@@ -192,29 +192,34 @@ function periodLabel(period: string): string {
   return rest.startsWith("Q") ? `${rest[1]} кв. ${year}` : `${MONTHS[+rest - 1]} ${year}`;
 }
 
+/** Цены и число договоров показываем сразу, остальное — по запросу: одиннадцать графиков подряд не читают. */
+const MAIN = /ppm2|index|contracts|test/;
+
 function Official({ series }: { series: OfficialSeries[] }) {
   if (!series.length) return null;
+  const main = series.filter((s) => MAIN.test(s.id));
+  const rest = series.filter((s) => !MAIN.test(s.id));
+  const chart = (s: OfficialSeries) => {
+      const lines: Series[] = (["paphos", "limassol"] as const).flatMap((d) => { const points = s.points.filter((p) => p.district === d); return points.length ? [{ id: d, name: DISTRICT[d], tone: TONE[d], points: points.map((p) => ({ x: periodX(p.period), label: periodLabel(p.period), y: p.value })) }] : []; });
+      const country = s.points.filter((p) => p.district == null);
+      // Кипр целиком рядом с округами сплющил бы их линии, поэтому показываем его, только когда округов нет.
+      if (!lines.length && country.length) lines.push({ id: "all", name: "Кипр", tone: 3, points: country.map((p) => ({ x: periodX(p.period), label: periodLabel(p.period), y: p.value })) });
+      for (const l of lines) l.points.sort((a, b) => a.x - b.x);
+      return (
+        <article key={s.id}>
+          <h3>{s.title}</h3>
+          <p class="muted">{s.unit}</p>
+          <LineChart series={lines} show={(y) => y.toLocaleString("ru-RU", { maximumFractionDigits: 1 })} label={`${s.title}, ${s.unit}`} height={190} />
+          <p class="hint">{s.limits} <a href={s.url} target="_blank" rel="noopener noreferrer">{s.publisher}</a>{s.published ? `, ${date(s.published)}` : ""}. {s.licence}</p>
+        </article>
+      );
+  };
   return (
     <section class="block" aria-labelledby="h-official">
       <h2 id="h-official">Официальная статистика</h2>
-      <p>Это сделки, индексы и разрешения на строительство по всему рынку. С ценами объявлений их напрямую сравнивать нельзя: наша выборка ограничена бюджетом.</p>
-      <div class="official">
-        {series.map((s) => {
-          const lines: Series[] = (["paphos", "limassol"] as const).flatMap((d) => { const points = s.points.filter((p) => p.district === d); return points.length ? [{ id: d, name: DISTRICT[d], tone: TONE[d], points: points.map((p) => ({ x: periodX(p.period), label: periodLabel(p.period), y: p.value })) }] : []; });
-          const country = s.points.filter((p) => p.district == null);
-          // Кипр целиком рядом с округами сплющил бы их линии, поэтому показываем его, только когда округов нет.
-          if (!lines.length && country.length) lines.push({ id: "all", name: "Кипр", tone: 3, points: country.map((p) => ({ x: periodX(p.period), label: periodLabel(p.period), y: p.value })) });
-          for (const l of lines) l.points.sort((a, b) => a.x - b.x);
-          return (
-            <article key={s.id}>
-              <h3>{s.title}</h3>
-              <p class="muted">{s.unit}</p>
-              <LineChart series={lines} show={(y) => y.toLocaleString("ru-RU", { maximumFractionDigits: 1 })} label={`${s.title}, ${s.unit}`} height={190} />
-              <p class="hint">{s.limits} <a href={s.url} target="_blank" rel="noopener noreferrer">{s.publisher}</a>{s.published ? `, ${date(s.published)}` : ""}. {s.licence}</p>
-            </article>
-          );
-        })}
-      </div>
+      <p>Это сделки, индексы и разрешения на строительство по всему рынку. С ценами объявлений их напрямую сравнивать нельзя: мы собираем не все цены, а только часть диапазона.</p>
+      <div class="official">{main.map(chart)}</div>
+      {rest.length ? <details><summary>Ещё {count(rest.length, "график", "графика", "графиков")}: {rest.map((s) => s.title.charAt(0).toLowerCase() + s.title.slice(1)).join(", ")}</summary><div class="official official-more">{rest.map(chart)}</div></details> : null}
     </section>
   );
 }
