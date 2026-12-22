@@ -27,6 +27,7 @@ CONTRACT = 1
 STALE_HOURS = 30
 KEEP_REMOVED_DAYS = 180
 ACTIVITY_DAYS = 90
+MAX_PAGES = 16_000
 SOURCE_RADIUS_M, AREA_RADIUS_M = 500, 1500
 FACT_FIELDS = (
     "price_eur", "vat", "kind", "subtype", "bedrooms", "bathrooms", "covered_m2", "plot_m2", "year_built",
@@ -75,24 +76,29 @@ class Exporter:
         shutil.rmtree(building, ignore_errors=True)
         (building / "objects").mkdir(parents=True)
         removed_after = (self.moment - timedelta(days=KEEP_REMOVED_DAYS)).isoformat()
-        objects, files = [], 0
+        shown = {r[0] for r in self.db.execute("SELECT DISTINCT object_id FROM digest_shown")}
+        objects, live, past = [], [], []
         for ident, item in self.analysis.items.items():
             if ident <= 0 or not item.public or item.kind is None or not self.listings.get(ident):
                 continue
-            if item.status == "removed" and (item.ended_at or "") < removed_after:
-                continue
-            brief = self.object(item)
             in_range = item.price_eur is not None and CORE[0] <= item.price_eur <= CORE[1]
-            if in_range and item.status != "removed":
-                objects.append(brief)
-            elif not self._was_in_range(ident):
-                continue
-            dump(building / "objects" / f"{ident}.json", self.card(item, brief))
-            files += 1
+            if item.status != "removed" and in_range:
+                objects.append(self.object(item))
+                live.append(item)
+            elif (item.ended_at or removed_after) >= removed_after and self._was_in_range(ident):
+                past.append(item)
         if not objects:
             raise StepFailed("в выгрузке нет объектов")
+        # У хостинга есть предел числа файлов. Первыми уступают давно снятые, кроме показанных в Telegram.
+        past.sort(key=lambda i: (i.id in shown, i.ended_at or "9"), reverse=True)
+        pages = live + past[: max(MAX_PAGES - len(live), 0)]
+        for item in pages:
+            dump(building / "objects" / f"{item.id}.json", self.card(item, self.object(item)))
+        written = {item.id for item in pages}
         aliases = {
-            str(r["old_id"]): r["new_id"] for r in self.db.execute("SELECT old_id, new_id FROM object_alias")
+            str(r["old_id"]): r["new_id"]
+            for r in self.db.execute("SELECT old_id, new_id FROM object_alias")
+            if r["new_id"] in written
         }
         dump(building / "objects.json", {"objects": objects, "aliases": aliases})
         for name in ("areas", "market", "trends", "official", "method"):
@@ -105,7 +111,7 @@ class Exporter:
             folder.rename(old)
         building.rename(folder)
         shutil.rmtree(old, ignore_errors=True)
-        return {"objects": len(objects), "files": files}
+        return {"objects": len(objects), "files": len(pages)}
 
     def manifest(self) -> dict[str, Any]:
         finished = self.db.execute(

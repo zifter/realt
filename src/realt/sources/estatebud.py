@@ -93,7 +93,7 @@ class Estatebud(Source):
         if hit := text.vat(shown):
             obs.add("vat", hit.value, hit.raw)
         for field, pattern in (
-            ("bedrooms", r"(\d+)\s*Bed(?:room)?s?\b"),
+            ("bedrooms", r"(?<![\d+])(\d+)(?:\s*\+\s*\d)?\s*Bed(?:room)?s?\b"),
             ("bathrooms", r"(\d+)\s*Bath(?:room)?s?\b"),
         ):
             hit_ = re.search(pattern, body, re.I)
