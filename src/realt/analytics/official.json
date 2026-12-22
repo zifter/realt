@@ -1,0 +1,2308 @@
+{
+ "series": [
+  {
+   "id": "cystat-ppm2-apartments",
+   "title": "Медианная цена м² квартир по сделкам",
+   "publisher": "Статистическая служба Кипра (CYSTAT)",
+   "url": "https://cystatdb.cystat.gov.cy/pxweb/en/8.CYSTAT-DB/8.CYSTAT-DB__Price%20Indices__House%20Price%20Index/0430041E.px/",
+   "period": "2015 — 2025",
+   "published": "2026-12-15",
+   "retrieved": "2026-12-22",
+   "licence": "Открытая лицензия не указана. Приводим отдельные цифры со ссылкой на источник.",
+   "limits": "По реальным сделкам, но только годовая цифра на весь округ. Состав проданного жилья меняется от года к году, поэтому рост медианы — не чистый рост цен. С ценами объявлений напрямую не сравнивать.",
+   "unit": "€/м²",
+   "points": [
+    {
+     "period": "2015",
+     "district": "limassol",
+     "value": 1715
+    },
+    {
+     "period": "2015",
+     "district": "paphos",
+     "value": 1404
+    },
+    {
+     "period": "2016",
+     "district": "limassol",
+     "value": 1849
+    },
+    {
+     "period": "2016",
+     "district": "paphos",
+     "value": 1385
+    },
+    {
+     "period": "2017",
+     "district": "limassol",
+     "value": 1778
+    },
+    {
+     "period": "2017",
+     "district": "paphos",
+     "value": 1282
+    },
+    {
+     "period": "2018",
+     "district": "limassol",
+     "value": 1947
+    },
+    {
+     "period": "2018",
+     "district": "paphos",
+     "value": 1250
+    },
+    {
+     "period": "2019",
+     "district": "limassol",
+     "value": 2349
+    },
+    {
+     "period": "2019",
+     "district": "paphos",
+     "value": 1333
+    },
+    {
+     "period": "2020",
+     "district": "limassol",
+     "value": 2193
+    },
+    {
+     "period": "2020",
+     "district": "paphos",
+     "value": 1333
+    },
+    {
+     "period": "2021",
+     "district": "limassol",
+     "value": 2174
+    },
+    {
+     "period": "2021",
+     "district": "paphos",
+     "value": 1313
+    },
+    {
+     "period": "2022",
+     "district": "limassol",
+     "value": 2525
+    },
+    {
+     "period": "2022",
+     "district": "paphos",
+     "value": 1429
+    },
+    {
+     "period": "2023",
+     "district": "limassol",
+     "value": 2946
+    },
+    {
+     "period": "2023",
+     "district": "paphos",
+     "value": 1643
+    },
+    {
+     "period": "2024",
+     "district": "limassol",
+     "value": 3066
+    },
+    {
+     "period": "2024",
+     "district": "paphos",
+     "value": 1908
+    },
+    {
+     "period": "2025",
+     "district": "limassol",
+     "value": 3466
+    },
+    {
+     "period": "2025",
+     "district": "paphos",
+     "value": 2384
+    }
+   ]
+  },
+  {
+   "id": "cystat-ppm2-houses",
+   "title": "Медианная цена м² домов по сделкам",
+   "publisher": "Статистическая служба Кипра (CYSTAT)",
+   "url": "https://cystatdb.cystat.gov.cy/pxweb/en/8.CYSTAT-DB/8.CYSTAT-DB__Price%20Indices__House%20Price%20Index/0430041E.px/",
+   "period": "2015 — 2025",
+   "published": "2026-12-15",
+   "retrieved": "2026-12-22",
+   "licence": "Открытая лицензия не указана. Приводим отдельные цифры со ссылкой на источник.",
+   "limits": "По реальным сделкам, но только годовая цифра на весь округ. Состав проданного жилья меняется от года к году, поэтому рост медианы — не чистый рост цен. С ценами объявлений напрямую не сравнивать.",
+   "unit": "€/м²",
+   "points": [
+    {
+     "period": "2015",
+     "district": "limassol",
+     "value": 1893
+    },
+    {
+     "period": "2015",
+     "district": "paphos",
+     "value": 1815
+    },
+    {
+     "period": "2016",
+     "district": "limassol",
+     "value": 1999
+    },
+    {
+     "period": "2016",
+     "district": "paphos",
+     "value": 1789
+    },
+    {
+     "period": "2017",
+     "district": "limassol",
+     "value": 2023
+    },
+    {
+     "period": "2017",
+     "district": "paphos",
+     "value": 1765
+    },
+    {
+     "period": "2018",
+     "district": "limassol",
+     "value": 1988
+    },
+    {
+     "period": "2018",
+     "district": "paphos",
+     "value": 1598
+    },
+    {
+     "period": "2019",
+     "district": "limassol",
+     "value": 1899
+    },
+    {
+     "period": "2019",
+     "district": "paphos",
+     "value": 1700
+    },
+    {
+     "period": "2020",
+     "district": "limassol",
+     "value": 1966
+    },
+    {
+     "period": "2020",
+     "district": "paphos",
+     "value": 1647
+    },
+    {
+     "period": "2021",
+     "district": "limassol",
+     "value": 1968
+    },
+    {
+     "period": "2021",
+     "district": "paphos",
+     "value": 1627
+    },
+    {
+     "period": "2022",
+     "district": "limassol",
+     "value": 1974
+    },
+    {
+     "period": "2022",
+     "district": "paphos",
+     "value": 1747
+    },
+    {
+     "period": "2023",
+     "district": "limassol",
+     "value": 2339
+    },
+    {
+     "period": "2023",
+     "district": "paphos",
+     "value": 1895
+    },
+    {
+     "period": "2024",
+     "district": "limassol",
+     "value": 2487
+    },
+    {
+     "period": "2024",
+     "district": "paphos",
+     "value": 2202
+    },
+    {
+     "period": "2025",
+     "district": "limassol",
+     "value": 2525
+    },
+    {
+     "period": "2025",
+     "district": "paphos",
+     "value": 2423
+    }
+   ]
+  },
+  {
+   "id": "cystat-sales-apartments",
+   "title": "Продано квартир",
+   "publisher": "Статистическая служба Кипра (CYSTAT)",
+   "url": "https://cystatdb.cystat.gov.cy/pxweb/en/8.CYSTAT-DB/8.CYSTAT-DB__Price%20Indices__House%20Price%20Index/0430045E.px/",
+   "period": "2015 — 2025",
+   "published": "2026-12-15",
+   "retrieved": "2026-12-22",
+   "licence": "Открытая лицензия не указана. Приводим отдельные цифры со ссылкой на источник.",
+   "limits": "Число сделок на весь округ, без районов. За 2015 год данные неполные.",
+   "unit": "сделок в год",
+   "points": [
+    {
+     "period": "2015",
+     "district": null,
+     "value": 4106
+    },
+    {
+     "period": "2015",
+     "district": "limassol",
+     "value": 1058
+    },
+    {
+     "period": "2015",
+     "district": "paphos",
+     "value": 894
+    },
+    {
+     "period": "2016",
+     "district": null,
+     "value": 7987
+    },
+    {
+     "period": "2016",
+     "district": "limassol",
+     "value": 2479
+    },
+    {
+     "period": "2016",
+     "district": "paphos",
+     "value": 1999
+    },
+    {
+     "period": "2017",
+     "district": null,
+     "value": 8039
+    },
+    {
+     "period": "2017",
+     "district": "limassol",
+     "value": 2416
+    },
+    {
+     "period": "2017",
+     "district": "paphos",
+     "value": 1958
+    },
+    {
+     "period": "2018",
+     "district": null,
+     "value": 9241
+    },
+    {
+     "period": "2018",
+     "district": "limassol",
+     "value": 2566
+    },
+    {
+     "period": "2018",
+     "district": "paphos",
+     "value": 2336
+    },
+    {
+     "period": "2019",
+     "district": null,
+     "value": 8745
+    },
+    {
+     "period": "2019",
+     "district": "limassol",
+     "value": 2394
+    },
+    {
+     "period": "2019",
+     "district": "paphos",
+     "value": 2046
+    },
+    {
+     "period": "2020",
+     "district": null,
+     "value": 5993
+    },
+    {
+     "period": "2020",
+     "district": "limassol",
+     "value": 1466
+    },
+    {
+     "period": "2020",
+     "district": "paphos",
+     "value": 1184
+    },
+    {
+     "period": "2021",
+     "district": null,
+     "value": 7143
+    },
+    {
+     "period": "2021",
+     "district": "limassol",
+     "value": 1923
+    },
+    {
+     "period": "2021",
+     "district": "paphos",
+     "value": 1144
+    },
+    {
+     "period": "2022",
+     "district": null,
+     "value": 9081
+    },
+    {
+     "period": "2022",
+     "district": "limassol",
+     "value": 2652
+    },
+    {
+     "period": "2022",
+     "district": "paphos",
+     "value": 1626
+    },
+    {
+     "period": "2023",
+     "district": null,
+     "value": 10433
+    },
+    {
+     "period": "2023",
+     "district": "limassol",
+     "value": 2902
+    },
+    {
+     "period": "2023",
+     "district": "paphos",
+     "value": 2092
+    },
+    {
+     "period": "2024",
+     "district": null,
+     "value": 10508
+    },
+    {
+     "period": "2024",
+     "district": "limassol",
+     "value": 2951
+    },
+    {
+     "period": "2024",
+     "district": "paphos",
+     "value": 1953
+    },
+    {
+     "period": "2025",
+     "district": null,
+     "value": 10275
+    },
+    {
+     "period": "2025",
+     "district": "limassol",
+     "value": 2873
+    },
+    {
+     "period": "2025",
+     "district": "paphos",
+     "value": 1569
+    }
+   ]
+  },
+  {
+   "id": "cystat-sales-houses",
+   "title": "Продано домов",
+   "publisher": "Статистическая служба Кипра (CYSTAT)",
+   "url": "https://cystatdb.cystat.gov.cy/pxweb/en/8.CYSTAT-DB/8.CYSTAT-DB__Price%20Indices__House%20Price%20Index/0430045E.px/",
+   "period": "2015 — 2025",
+   "published": "2026-12-15",
+   "retrieved": "2026-12-22",
+   "licence": "Открытая лицензия не указана. Приводим отдельные цифры со ссылкой на источник.",
+   "limits": "Число сделок на весь округ, без районов. За 2015 год данные неполные.",
+   "unit": "сделок в год",
+   "points": [
+    {
+     "period": "2015",
+     "district": null,
+     "value": 1451
+    },
+    {
+     "period": "2015",
+     "district": "limassol",
+     "value": 299
+    },
+    {
+     "period": "2015",
+     "district": "paphos",
+     "value": 758
+    },
+    {
+     "period": "2016",
+     "district": null,
+     "value": 3015
+    },
+    {
+     "period": "2016",
+     "district": "limassol",
+     "value": 621
+    },
+    {
+     "period": "2016",
+     "district": "paphos",
+     "value": 1565
+    },
+    {
+     "period": "2017",
+     "district": null,
+     "value": 3298
+    },
+    {
+     "period": "2017",
+     "district": "limassol",
+     "value": 696
+    },
+    {
+     "period": "2017",
+     "district": "paphos",
+     "value": 1550
+    },
+    {
+     "period": "2018",
+     "district": null,
+     "value": 3344
+    },
+    {
+     "period": "2018",
+     "district": "limassol",
+     "value": 728
+    },
+    {
+     "period": "2018",
+     "district": "paphos",
+     "value": 1656
+    },
+    {
+     "period": "2019",
+     "district": null,
+     "value": 3112
+    },
+    {
+     "period": "2019",
+     "district": "limassol",
+     "value": 633
+    },
+    {
+     "period": "2019",
+     "district": "paphos",
+     "value": 1476
+    },
+    {
+     "period": "2020",
+     "district": null,
+     "value": 2462
+    },
+    {
+     "period": "2020",
+     "district": "limassol",
+     "value": 455
+    },
+    {
+     "period": "2020",
+     "district": "paphos",
+     "value": 988
+    },
+    {
+     "period": "2021",
+     "district": null,
+     "value": 2589
+    },
+    {
+     "period": "2021",
+     "district": "limassol",
+     "value": 644
+    },
+    {
+     "period": "2021",
+     "district": "paphos",
+     "value": 927
+    },
+    {
+     "period": "2022",
+     "district": null,
+     "value": 3124
+    },
+    {
+     "period": "2022",
+     "district": "limassol",
+     "value": 662
+    },
+    {
+     "period": "2022",
+     "district": "paphos",
+     "value": 1305
+    },
+    {
+     "period": "2023",
+     "district": null,
+     "value": 3163
+    },
+    {
+     "period": "2023",
+     "district": "limassol",
+     "value": 661
+    },
+    {
+     "period": "2023",
+     "district": "paphos",
+     "value": 1377
+    },
+    {
+     "period": "2024",
+     "district": null,
+     "value": 3068
+    },
+    {
+     "period": "2024",
+     "district": "limassol",
+     "value": 541
+    },
+    {
+     "period": "2024",
+     "district": "paphos",
+     "value": 1380
+    },
+    {
+     "period": "2025",
+     "district": null,
+     "value": 2921
+    },
+    {
+     "period": "2025",
+     "district": "limassol",
+     "value": 524
+    },
+    {
+     "period": "2025",
+     "district": "paphos",
+     "value": 1218
+    }
+   ]
+  },
+  {
+   "id": "cystat-permits-month",
+   "title": "Жильё в новых разрешениях на строительство, по месяцам",
+   "publisher": "Статистическая служба Кипра (CYSTAT)",
+   "url": "https://cystatdb.cystat.gov.cy/pxweb/en/8.CYSTAT-DB/8.CYSTAT-DB__Construction__Building%20Permits/1440010E.px/",
+   "period": "2024-01 — 2026-09",
+   "published": "2026-12-21",
+   "retrieved": "2026-12-22",
+   "licence": "Открытая лицензия не указана. Приводим отдельные цифры со ссылкой на источник.",
+   "limits": "Разрешение — это план, а не начатая и не законченная стройка. Округ целиком, по районам данных нет. С июля 2024 года разрешения выдают новые районные организации, поэтому сравнение с прежними годами неточное.",
+   "unit": "единиц жилья в месяц",
+   "points": [
+    {
+     "period": "2024-01",
+     "district": null,
+     "value": 834
+    },
+    {
+     "period": "2024-01",
+     "district": "limassol",
+     "value": 287
+    },
+    {
+     "period": "2024-01",
+     "district": "paphos",
+     "value": 41
+    },
+    {
+     "period": "2024-02",
+     "district": null,
+     "value": 919
+    },
+    {
+     "period": "2024-02",
+     "district": "limassol",
+     "value": 264
+    },
+    {
+     "period": "2024-02",
+     "district": "paphos",
+     "value": 61
+    },
+    {
+     "period": "2024-03",
+     "district": null,
+     "value": 1171
+    },
+    {
+     "period": "2024-03",
+     "district": "limassol",
+     "value": 381
+    },
+    {
+     "period": "2024-03",
+     "district": "paphos",
+     "value": 94
+    },
+    {
+     "period": "2024-04",
+     "district": null,
+     "value": 930
+    },
+    {
+     "period": "2024-04",
+     "district": "limassol",
+     "value": 339
+    },
+    {
+     "period": "2024-04",
+     "district": "paphos",
+     "value": 101
+    },
+    {
+     "period": "2024-05",
+     "district": null,
+     "value": 990
+    },
+    {
+     "period": "2024-05",
+     "district": "limassol",
+     "value": 302
+    },
+    {
+     "period": "2024-05",
+     "district": "paphos",
+     "value": 85
+    },
+    {
+     "period": "2024-06",
+     "district": null,
+     "value": 2772
+    },
+    {
+     "period": "2024-06",
+     "district": "limassol",
+     "value": 621
+    },
+    {
+     "period": "2024-06",
+     "district": "paphos",
+     "value": 562
+    },
+    {
+     "period": "2024-07",
+     "district": null,
+     "value": 156
+    },
+    {
+     "period": "2024-07",
+     "district": "limassol",
+     "value": 89
+    },
+    {
+     "period": "2024-07",
+     "district": "paphos",
+     "value": 22
+    },
+    {
+     "period": "2024-08",
+     "district": null,
+     "value": 323
+    },
+    {
+     "period": "2024-08",
+     "district": "limassol",
+     "value": 131
+    },
+    {
+     "period": "2024-08",
+     "district": "paphos",
+     "value": 41
+    },
+    {
+     "period": "2024-09",
+     "district": null,
+     "value": 706
+    },
+    {
+     "period": "2024-09",
+     "district": "limassol",
+     "value": 436
+    },
+    {
+     "period": "2024-09",
+     "district": "paphos",
+     "value": 45
+    },
+    {
+     "period": "2024-10",
+     "district": null,
+     "value": 790
+    },
+    {
+     "period": "2024-10",
+     "district": "limassol",
+     "value": 424
+    },
+    {
+     "period": "2024-10",
+     "district": "paphos",
+     "value": 55
+    },
+    {
+     "period": "2024-11",
+     "district": null,
+     "value": 993
+    },
+    {
+     "period": "2024-11",
+     "district": "limassol",
+     "value": 465
+    },
+    {
+     "period": "2024-11",
+     "district": "paphos",
+     "value": 61
+    },
+    {
+     "period": "2024-12",
+     "district": null,
+     "value": 745
+    },
+    {
+     "period": "2024-12",
+     "district": "limassol",
+     "value": 213
+    },
+    {
+     "period": "2024-12",
+     "district": "paphos",
+     "value": 16
+    },
+    {
+     "period": "2025-01",
+     "district": null,
+     "value": 838
+    },
+    {
+     "period": "2025-01",
+     "district": "limassol",
+     "value": 300
+    },
+    {
+     "period": "2025-01",
+     "district": "paphos",
+     "value": 20
+    },
+    {
+     "period": "2025-02",
+     "district": null,
+     "value": 1094
+    },
+    {
+     "period": "2025-02",
+     "district": "limassol",
+     "value": 304
+    },
+    {
+     "period": "2025-02",
+     "district": "paphos",
+     "value": 160
+    },
+    {
+     "period": "2025-03",
+     "district": null,
+     "value": 1480
+    },
+    {
+     "period": "2025-03",
+     "district": "limassol",
+     "value": 774
+    },
+    {
+     "period": "2025-03",
+     "district": "paphos",
+     "value": 81
+    },
+    {
+     "period": "2025-04",
+     "district": null,
+     "value": 909
+    },
+    {
+     "period": "2025-04",
+     "district": "limassol",
+     "value": 225
+    },
+    {
+     "period": "2025-04",
+     "district": "paphos",
+     "value": 27
+    },
+    {
+     "period": "2025-05",
+     "district": null,
+     "value": 1163
+    },
+    {
+     "period": "2025-05",
+     "district": "limassol",
+     "value": 266
+    },
+    {
+     "period": "2025-05",
+     "district": "paphos",
+     "value": 203
+    },
+    {
+     "period": "2025-06",
+     "district": null,
+     "value": 1132
+    },
+    {
+     "period": "2025-06",
+     "district": "limassol",
+     "value": 309
+    },
+    {
+     "period": "2025-06",
+     "district": "paphos",
+     "value": 70
+    },
+    {
+     "period": "2025-07",
+     "district": null,
+     "value": 1512
+    },
+    {
+     "period": "2025-07",
+     "district": "limassol",
+     "value": 423
+    },
+    {
+     "period": "2025-07",
+     "district": "paphos",
+     "value": 83
+    },
+    {
+     "period": "2025-08",
+     "district": null,
+     "value": 1147
+    },
+    {
+     "period": "2025-08",
+     "district": "limassol",
+     "value": 319
+    },
+    {
+     "period": "2025-08",
+     "district": "paphos",
+     "value": 145
+    },
+    {
+     "period": "2025-09",
+     "district": null,
+     "value": 1545
+    },
+    {
+     "period": "2025-09",
+     "district": "limassol",
+     "value": 349
+    },
+    {
+     "period": "2025-09",
+     "district": "paphos",
+     "value": 151
+    },
+    {
+     "period": "2025-10",
+     "district": null,
+     "value": 1950
+    },
+    {
+     "period": "2025-10",
+     "district": "limassol",
+     "value": 609
+    },
+    {
+     "period": "2025-10",
+     "district": "paphos",
+     "value": 255
+    },
+    {
+     "period": "2025-11",
+     "district": null,
+     "value": 1631
+    },
+    {
+     "period": "2025-11",
+     "district": "limassol",
+     "value": 420
+    },
+    {
+     "period": "2025-11",
+     "district": "paphos",
+     "value": 223
+    },
+    {
+     "period": "2025-12",
+     "district": null,
+     "value": 1770
+    },
+    {
+     "period": "2025-12",
+     "district": "limassol",
+     "value": 447
+    },
+    {
+     "period": "2025-12",
+     "district": "paphos",
+     "value": 311
+    },
+    {
+     "period": "2026-01",
+     "district": null,
+     "value": 1755
+    },
+    {
+     "period": "2026-01",
+     "district": "limassol",
+     "value": 452
+    },
+    {
+     "period": "2026-01",
+     "district": "paphos",
+     "value": 250
+    },
+    {
+     "period": "2026-02",
+     "district": null,
+     "value": 1708
+    },
+    {
+     "period": "2026-02",
+     "district": "limassol",
+     "value": 370
+    },
+    {
+     "period": "2026-02",
+     "district": "paphos",
+     "value": 178
+    },
+    {
+     "period": "2026-03",
+     "district": null,
+     "value": 1940
+    },
+    {
+     "period": "2026-03",
+     "district": "limassol",
+     "value": 660
+    },
+    {
+     "period": "2026-03",
+     "district": "paphos",
+     "value": 206
+    },
+    {
+     "period": "2026-04",
+     "district": null,
+     "value": 1728
+    },
+    {
+     "period": "2026-04",
+     "district": "limassol",
+     "value": 502
+    },
+    {
+     "period": "2026-04",
+     "district": "paphos",
+     "value": 105
+    },
+    {
+     "period": "2026-05",
+     "district": null,
+     "value": 1847
+    },
+    {
+     "period": "2026-05",
+     "district": "limassol",
+     "value": 824
+    },
+    {
+     "period": "2026-05",
+     "district": "paphos",
+     "value": 136
+    },
+    {
+     "period": "2026-06",
+     "district": null,
+     "value": 2122
+    },
+    {
+     "period": "2026-06",
+     "district": "limassol",
+     "value": 719
+    },
+    {
+     "period": "2026-06",
+     "district": "paphos",
+     "value": 192
+    },
+    {
+     "period": "2026-07",
+     "district": null,
+     "value": 1944
+    },
+    {
+     "period": "2026-07",
+     "district": "limassol",
+     "value": 760
+    },
+    {
+     "period": "2026-07",
+     "district": "paphos",
+     "value": 249
+    },
+    {
+     "period": "2026-08",
+     "district": null,
+     "value": 1684
+    },
+    {
+     "period": "2026-08",
+     "district": "limassol",
+     "value": 856
+    },
+    {
+     "period": "2026-08",
+     "district": "paphos",
+     "value": 229
+    },
+    {
+     "period": "2026-09",
+     "district": null,
+     "value": 1718
+    },
+    {
+     "period": "2026-09",
+     "district": "limassol",
+     "value": 740
+    },
+    {
+     "period": "2026-09",
+     "district": "paphos",
+     "value": 214
+    }
+   ]
+  },
+  {
+   "id": "cystat-permits-year",
+   "title": "Жильё в новых разрешениях на строительство, по годам",
+   "publisher": "Статистическая служба Кипра (CYSTAT)",
+   "url": "https://cystatdb.cystat.gov.cy/pxweb/en/8.CYSTAT-DB/8.CYSTAT-DB__Construction__Building%20Permits/1440011E.px/",
+   "period": "2015 — 2025",
+   "published": "2026-04-07",
+   "retrieved": "2026-12-22",
+   "licence": "Открытая лицензия не указана. Приводим отдельные цифры со ссылкой на источник.",
+   "limits": "Разрешение — это план, а не начатая и не законченная стройка. Округ целиком, по районам данных нет. С июля 2024 года разрешения выдают новые районные организации, поэтому сравнение с прежними годами неточное.",
+   "unit": "единиц жилья в год",
+   "points": [
+    {
+     "period": "2015",
+     "district": null,
+     "value": 3197
+    },
+    {
+     "period": "2015",
+     "district": "limassol",
+     "value": 857
+    },
+    {
+     "period": "2015",
+     "district": "paphos",
+     "value": 865
+    },
+    {
+     "period": "2016",
+     "district": null,
+     "value": 3649
+    },
+    {
+     "period": "2016",
+     "district": "limassol",
+     "value": 1306
+    },
+    {
+     "period": "2016",
+     "district": "paphos",
+     "value": 522
+    },
+    {
+     "period": "2017",
+     "district": null,
+     "value": 4939
+    },
+    {
+     "period": "2017",
+     "district": "limassol",
+     "value": 1863
+    },
+    {
+     "period": "2017",
+     "district": "paphos",
+     "value": 743
+    },
+    {
+     "period": "2018",
+     "district": null,
+     "value": 6201
+    },
+    {
+     "period": "2018",
+     "district": "limassol",
+     "value": 2032
+    },
+    {
+     "period": "2018",
+     "district": "paphos",
+     "value": 646
+    },
+    {
+     "period": "2019",
+     "district": null,
+     "value": 9627
+    },
+    {
+     "period": "2019",
+     "district": "limassol",
+     "value": 4108
+    },
+    {
+     "period": "2019",
+     "district": "paphos",
+     "value": 1084
+    },
+    {
+     "period": "2020",
+     "district": null,
+     "value": 9292
+    },
+    {
+     "period": "2020",
+     "district": "limassol",
+     "value": 3361
+    },
+    {
+     "period": "2020",
+     "district": "paphos",
+     "value": 966
+    },
+    {
+     "period": "2021",
+     "district": null,
+     "value": 10506
+    },
+    {
+     "period": "2021",
+     "district": "limassol",
+     "value": 3467
+    },
+    {
+     "period": "2021",
+     "district": "paphos",
+     "value": 1139
+    },
+    {
+     "period": "2022",
+     "district": null,
+     "value": 9842
+    },
+    {
+     "period": "2022",
+     "district": "limassol",
+     "value": 3212
+    },
+    {
+     "period": "2022",
+     "district": "paphos",
+     "value": 1021
+    },
+    {
+     "period": "2023",
+     "district": null,
+     "value": 11041
+    },
+    {
+     "period": "2023",
+     "district": "limassol",
+     "value": 3832
+    },
+    {
+     "period": "2023",
+     "district": "paphos",
+     "value": 1150
+    },
+    {
+     "period": "2024",
+     "district": null,
+     "value": 11329
+    },
+    {
+     "period": "2024",
+     "district": "limassol",
+     "value": 3952
+    },
+    {
+     "period": "2024",
+     "district": "paphos",
+     "value": 1184
+    },
+    {
+     "period": "2025",
+     "district": null,
+     "value": 16171
+    },
+    {
+     "period": "2025",
+     "district": "limassol",
+     "value": 4745
+    },
+    {
+     "period": "2025",
+     "district": "paphos",
+     "value": 1729
+    }
+   ]
+  },
+  {
+   "id": "cystat-permits-urban",
+   "title": "То же, городская часть округа",
+   "publisher": "Статистическая служба Кипра (CYSTAT)",
+   "url": "https://cystatdb.cystat.gov.cy/pxweb/en/8.CYSTAT-DB/8.CYSTAT-DB__Construction__Building%20Permits/1440011E.px/",
+   "period": "2015 — 2025",
+   "published": "2026-04-07",
+   "retrieved": "2026-12-22",
+   "licence": "Открытая лицензия не указана. Приводим отдельные цифры со ссылкой на источник.",
+   "limits": "Разрешение — это план, а не начатая и не законченная стройка. Округ целиком, по районам данных нет. С июля 2024 года разрешения выдают новые районные организации, поэтому сравнение с прежними годами неточное.",
+   "unit": "единиц жилья в год",
+   "points": [
+    {
+     "period": "2015",
+     "district": null,
+     "value": 1691
+    },
+    {
+     "period": "2015",
+     "district": "limassol",
+     "value": 531
+    },
+    {
+     "period": "2015",
+     "district": "paphos",
+     "value": 440
+    },
+    {
+     "period": "2016",
+     "district": null,
+     "value": 2177
+    },
+    {
+     "period": "2016",
+     "district": "limassol",
+     "value": 887
+    },
+    {
+     "period": "2016",
+     "district": "paphos",
+     "value": 297
+    },
+    {
+     "period": "2017",
+     "district": null,
+     "value": 3168
+    },
+    {
+     "period": "2017",
+     "district": "limassol",
+     "value": 1278
+    },
+    {
+     "period": "2017",
+     "district": "paphos",
+     "value": 440
+    },
+    {
+     "period": "2018",
+     "district": null,
+     "value": 4235
+    },
+    {
+     "period": "2018",
+     "district": "limassol",
+     "value": 1548
+    },
+    {
+     "period": "2018",
+     "district": "paphos",
+     "value": 400
+    },
+    {
+     "period": "2019",
+     "district": null,
+     "value": 7214
+    },
+    {
+     "period": "2019",
+     "district": "limassol",
+     "value": 3255
+    },
+    {
+     "period": "2019",
+     "district": "paphos",
+     "value": 761
+    },
+    {
+     "period": "2020",
+     "district": null,
+     "value": 6726
+    },
+    {
+     "period": "2020",
+     "district": "limassol",
+     "value": 2655
+    },
+    {
+     "period": "2020",
+     "district": "paphos",
+     "value": 641
+    },
+    {
+     "period": "2021",
+     "district": null,
+     "value": 7658
+    },
+    {
+     "period": "2021",
+     "district": "limassol",
+     "value": 2655
+    },
+    {
+     "period": "2021",
+     "district": "paphos",
+     "value": 891
+    },
+    {
+     "period": "2022",
+     "district": null,
+     "value": 6965
+    },
+    {
+     "period": "2022",
+     "district": "limassol",
+     "value": 2300
+    },
+    {
+     "period": "2022",
+     "district": "paphos",
+     "value": 778
+    },
+    {
+     "period": "2023",
+     "district": null,
+     "value": 7913
+    },
+    {
+     "period": "2023",
+     "district": "limassol",
+     "value": 2564
+    },
+    {
+     "period": "2023",
+     "district": "paphos",
+     "value": 793
+    },
+    {
+     "period": "2024",
+     "district": null,
+     "value": 8512
+    },
+    {
+     "period": "2024",
+     "district": "limassol",
+     "value": 3025
+    },
+    {
+     "period": "2024",
+     "district": "paphos",
+     "value": 936
+    },
+    {
+     "period": "2025",
+     "district": null,
+     "value": 11891
+    },
+    {
+     "period": "2025",
+     "district": "limassol",
+     "value": 3493
+    },
+    {
+     "period": "2025",
+     "district": "paphos",
+     "value": 1421
+    }
+   ]
+  },
+  {
+   "id": "cystat-permits-rural",
+   "title": "То же, сельская часть округа",
+   "publisher": "Статистическая служба Кипра (CYSTAT)",
+   "url": "https://cystatdb.cystat.gov.cy/pxweb/en/8.CYSTAT-DB/8.CYSTAT-DB__Construction__Building%20Permits/1440011E.px/",
+   "period": "2015 — 2025",
+   "published": "2026-04-07",
+   "retrieved": "2026-12-22",
+   "licence": "Открытая лицензия не указана. Приводим отдельные цифры со ссылкой на источник.",
+   "limits": "Разрешение — это план, а не начатая и не законченная стройка. Округ целиком, по районам данных нет. С июля 2024 года разрешения выдают новые районные организации, поэтому сравнение с прежними годами неточное.",
+   "unit": "единиц жилья в год",
+   "points": [
+    {
+     "period": "2015",
+     "district": null,
+     "value": 1506
+    },
+    {
+     "period": "2015",
+     "district": "limassol",
+     "value": 326
+    },
+    {
+     "period": "2015",
+     "district": "paphos",
+     "value": 425
+    },
+    {
+     "period": "2016",
+     "district": null,
+     "value": 1472
+    },
+    {
+     "period": "2016",
+     "district": "limassol",
+     "value": 419
+    },
+    {
+     "period": "2016",
+     "district": "paphos",
+     "value": 225
+    },
+    {
+     "period": "2017",
+     "district": null,
+     "value": 1771
+    },
+    {
+     "period": "2017",
+     "district": "limassol",
+     "value": 585
+    },
+    {
+     "period": "2017",
+     "district": "paphos",
+     "value": 303
+    },
+    {
+     "period": "2018",
+     "district": null,
+     "value": 1966
+    },
+    {
+     "period": "2018",
+     "district": "limassol",
+     "value": 484
+    },
+    {
+     "period": "2018",
+     "district": "paphos",
+     "value": 246
+    },
+    {
+     "period": "2019",
+     "district": null,
+     "value": 2413
+    },
+    {
+     "period": "2019",
+     "district": "limassol",
+     "value": 853
+    },
+    {
+     "period": "2019",
+     "district": "paphos",
+     "value": 323
+    },
+    {
+     "period": "2020",
+     "district": null,
+     "value": 2566
+    },
+    {
+     "period": "2020",
+     "district": "limassol",
+     "value": 706
+    },
+    {
+     "period": "2020",
+     "district": "paphos",
+     "value": 325
+    },
+    {
+     "period": "2021",
+     "district": null,
+     "value": 2848
+    },
+    {
+     "period": "2021",
+     "district": "limassol",
+     "value": 812
+    },
+    {
+     "period": "2021",
+     "district": "paphos",
+     "value": 248
+    },
+    {
+     "period": "2022",
+     "district": null,
+     "value": 2877
+    },
+    {
+     "period": "2022",
+     "district": "limassol",
+     "value": 912
+    },
+    {
+     "period": "2022",
+     "district": "paphos",
+     "value": 243
+    },
+    {
+     "period": "2023",
+     "district": null,
+     "value": 3128
+    },
+    {
+     "period": "2023",
+     "district": "limassol",
+     "value": 1268
+    },
+    {
+     "period": "2023",
+     "district": "paphos",
+     "value": 357
+    },
+    {
+     "period": "2024",
+     "district": null,
+     "value": 2817
+    },
+    {
+     "period": "2024",
+     "district": "limassol",
+     "value": 927
+    },
+    {
+     "period": "2024",
+     "district": "paphos",
+     "value": 248
+    },
+    {
+     "period": "2025",
+     "district": null,
+     "value": 4280
+    },
+    {
+     "period": "2025",
+     "district": "limassol",
+     "value": 1252
+    },
+    {
+     "period": "2025",
+     "district": "paphos",
+     "value": 308
+    }
+   ]
+  },
+  {
+   "id": "dls-contracts",
+   "title": "Договоры купли-продажи, сданные в земельный департамент",
+   "publisher": "Земельный департамент Кипра (DLS)",
+   "url": "https://portal.dls.moi.gov.cy/en/statistics/pagkypria-statistika-stoicheia-politirion-engrafon-2025-kai-2026/",
+   "period": "2024-01 — 2026-11",
+   "published": "2026-12-02",
+   "retrieved": "2026-12-22",
+   "licence": "Открытая лицензия не указана. Приводим отдельные цифры со ссылкой на источник.",
+   "limits": "Все виды недвижимости: жильё, участки, коммерция. Только число договоров на округ, без цен и районов. Договор может быть сдан позже сделки или потом расторгнут.",
+   "unit": "договоров в месяц",
+   "points": [
+    {
+     "period": "2024-01",
+     "district": "limassol",
+     "value": 315
+    },
+    {
+     "period": "2024-01",
+     "district": "paphos",
+     "value": 242
+    },
+    {
+     "period": "2024-02",
+     "district": "limassol",
+     "value": 378
+    },
+    {
+     "period": "2024-02",
+     "district": "paphos",
+     "value": 310
+    },
+    {
+     "period": "2024-03",
+     "district": "limassol",
+     "value": 430
+    },
+    {
+     "period": "2024-03",
+     "district": "paphos",
+     "value": 222
+    },
+    {
+     "period": "2024-04",
+     "district": "limassol",
+     "value": 440
+    },
+    {
+     "period": "2024-04",
+     "district": "paphos",
+     "value": 252
+    },
+    {
+     "period": "2024-05",
+     "district": "limassol",
+     "value": 444
+    },
+    {
+     "period": "2024-05",
+     "district": "paphos",
+     "value": 211
+    },
+    {
+     "period": "2024-06",
+     "district": "limassol",
+     "value": 394
+    },
+    {
+     "period": "2024-06",
+     "district": "paphos",
+     "value": 249
+    },
+    {
+     "period": "2024-07",
+     "district": "limassol",
+     "value": 552
+    },
+    {
+     "period": "2024-07",
+     "district": "paphos",
+     "value": 294
+    },
+    {
+     "period": "2024-08",
+     "district": "limassol",
+     "value": 346
+    },
+    {
+     "period": "2024-08",
+     "district": "paphos",
+     "value": 236
+    },
+    {
+     "period": "2024-09",
+     "district": "limassol",
+     "value": 392
+    },
+    {
+     "period": "2024-09",
+     "district": "paphos",
+     "value": 266
+    },
+    {
+     "period": "2024-10",
+     "district": "limassol",
+     "value": 402
+    },
+    {
+     "period": "2024-10",
+     "district": "paphos",
+     "value": 272
+    },
+    {
+     "period": "2024-11",
+     "district": "limassol",
+     "value": 511
+    },
+    {
+     "period": "2024-11",
+     "district": "paphos",
+     "value": 287
+    },
+    {
+     "period": "2024-12",
+     "district": "limassol",
+     "value": 428
+    },
+    {
+     "period": "2024-12",
+     "district": "paphos",
+     "value": 266
+    },
+    {
+     "period": "2025-01",
+     "district": "limassol",
+     "value": 429
+    },
+    {
+     "period": "2025-01",
+     "district": "paphos",
+     "value": 255
+    },
+    {
+     "period": "2025-02",
+     "district": "limassol",
+     "value": 389
+    },
+    {
+     "period": "2025-02",
+     "district": "paphos",
+     "value": 280
+    },
+    {
+     "period": "2025-03",
+     "district": "limassol",
+     "value": 477
+    },
+    {
+     "period": "2025-03",
+     "district": "paphos",
+     "value": 294
+    },
+    {
+     "period": "2025-04",
+     "district": "limassol",
+     "value": 461
+    },
+    {
+     "period": "2025-04",
+     "district": "paphos",
+     "value": 238
+    },
+    {
+     "period": "2025-05",
+     "district": "limassol",
+     "value": 525
+    },
+    {
+     "period": "2025-05",
+     "district": "paphos",
+     "value": 304
+    },
+    {
+     "period": "2025-06",
+     "district": "limassol",
+     "value": 444
+    },
+    {
+     "period": "2025-06",
+     "district": "paphos",
+     "value": 282
+    },
+    {
+     "period": "2025-07",
+     "district": "limassol",
+     "value": 579
+    },
+    {
+     "period": "2025-07",
+     "district": "paphos",
+     "value": 342
+    },
+    {
+     "period": "2025-08",
+     "district": "limassol",
+     "value": 416
+    },
+    {
+     "period": "2025-08",
+     "district": "paphos",
+     "value": 223
+    },
+    {
+     "period": "2025-09",
+     "district": "limassol",
+     "value": 436
+    },
+    {
+     "period": "2025-09",
+     "district": "paphos",
+     "value": 313
+    },
+    {
+     "period": "2025-10",
+     "district": "limassol",
+     "value": 490
+    },
+    {
+     "period": "2025-10",
+     "district": "paphos",
+     "value": 338
+    },
+    {
+     "period": "2025-11",
+     "district": "limassol",
+     "value": 439
+    },
+    {
+     "period": "2025-11",
+     "district": "paphos",
+     "value": 356
+    },
+    {
+     "period": "2025-12",
+     "district": "limassol",
+     "value": 478
+    },
+    {
+     "period": "2025-12",
+     "district": "paphos",
+     "value": 342
+    },
+    {
+     "period": "2026-01",
+     "district": "limassol",
+     "value": 445
+    },
+    {
+     "period": "2026-01",
+     "district": "paphos",
+     "value": 318
+    },
+    {
+     "period": "2026-02",
+     "district": "limassol",
+     "value": 482
+    },
+    {
+     "period": "2026-02",
+     "district": "paphos",
+     "value": 319
+    },
+    {
+     "period": "2026-03",
+     "district": "limassol",
+     "value": 572
+    },
+    {
+     "period": "2026-03",
+     "district": "paphos",
+     "value": 282
+    },
+    {
+     "period": "2026-04",
+     "district": "limassol",
+     "value": 505
+    },
+    {
+     "period": "2026-04",
+     "district": "paphos",
+     "value": 336
+    },
+    {
+     "period": "2026-05",
+     "district": "limassol",
+     "value": 533
+    },
+    {
+     "period": "2026-05",
+     "district": "paphos",
+     "value": 376
+    },
+    {
+     "period": "2026-06",
+     "district": "limassol",
+     "value": 727
+    },
+    {
+     "period": "2026-06",
+     "district": "paphos",
+     "value": 361
+    },
+    {
+     "period": "2026-07",
+     "district": "limassol",
+     "value": 695
+    },
+    {
+     "period": "2026-07",
+     "district": "paphos",
+     "value": 395
+    },
+    {
+     "period": "2026-08",
+     "district": "limassol",
+     "value": 395
+    },
+    {
+     "period": "2026-08",
+     "district": "paphos",
+     "value": 267
+    },
+    {
+     "period": "2026-09",
+     "district": "limassol",
+     "value": 506
+    },
+    {
+     "period": "2026-09",
+     "district": "paphos",
+     "value": 345
+    },
+    {
+     "period": "2026-10",
+     "district": "limassol",
+     "value": 546
+    },
+    {
+     "period": "2026-10",
+     "district": "paphos",
+     "value": 375
+    },
+    {
+     "period": "2026-11",
+     "district": "limassol",
+     "value": 605
+    },
+    {
+     "period": "2026-11",
+     "district": "paphos",
+     "value": 365
+    }
+   ]
+  },
+  {
+   "id": "cbc-index-apartments",
+   "title": "Индекс цен квартир Центробанка",
+   "publisher": "Центральный банк Кипра",
+   "url": "https://www.centralbank.cy/en/publications/residential-property-price-indices/2026-q2",
+   "period": "2015 — 2026-Q2",
+   "published": "2026-09-24",
+   "retrieved": "2026-12-22",
+   "licence": "Открытая лицензия не указана. Приводим отдельные цифры со ссылкой на источник.",
+   "limits": "Построен на оценках жилья для банков, а не на ценах сделок. Сглажен, поэтому запаздывает. До 2025 года — среднее за год, за 2026 год — отдельные кварталы.",
+   "unit": "1-й квартал 2010 = 100",
+   "points": [
+    {
+     "period": "2015",
+     "district": "limassol",
+     "value": 74.0
+    },
+    {
+     "period": "2015",
+     "district": "paphos",
+     "value": 64.2
+    },
+    {
+     "period": "2016",
+     "district": "limassol",
+     "value": 74.6
+    },
+    {
+     "period": "2016",
+     "district": "paphos",
+     "value": 66.0
+    },
+    {
+     "period": "2017",
+     "district": "limassol",
+     "value": 78.6
+    },
+    {
+     "period": "2017",
+     "district": "paphos",
+     "value": 64.2
+    },
+    {
+     "period": "2018",
+     "district": "limassol",
+     "value": 84.6
+    },
+    {
+     "period": "2018",
+     "district": "paphos",
+     "value": 67.6
+    },
+    {
+     "period": "2019",
+     "district": "limassol",
+     "value": 90.8
+    },
+    {
+     "period": "2019",
+     "district": "paphos",
+     "value": 69.5
+    },
+    {
+     "period": "2020",
+     "district": "limassol",
+     "value": 96.3
+    },
+    {
+     "period": "2020",
+     "district": "paphos",
+     "value": 70.0
+    },
+    {
+     "period": "2021",
+     "district": "limassol",
+     "value": 100.2
+    },
+    {
+     "period": "2021",
+     "district": "paphos",
+     "value": 71.7
+    },
+    {
+     "period": "2022",
+     "district": "limassol",
+     "value": 108.2
+    },
+    {
+     "period": "2022",
+     "district": "paphos",
+     "value": 79.0
+    },
+    {
+     "period": "2023",
+     "district": "limassol",
+     "value": 122.9
+    },
+    {
+     "period": "2023",
+     "district": "paphos",
+     "value": 92.4
+    },
+    {
+     "period": "2024",
+     "district": "limassol",
+     "value": 136.7
+    },
+    {
+     "period": "2024",
+     "district": "paphos",
+     "value": 107.3
+    },
+    {
+     "period": "2025",
+     "district": "limassol",
+     "value": 144.1
+    },
+    {
+     "period": "2025",
+     "district": "paphos",
+     "value": 119.7
+    },
+    {
+     "period": "2026-Q1",
+     "district": "limassol",
+     "value": 153.3
+    },
+    {
+     "period": "2026-Q1",
+     "district": "paphos",
+     "value": 124.6
+    },
+    {
+     "period": "2026-Q2",
+     "district": "limassol",
+     "value": 154.1
+    },
+    {
+     "period": "2026-Q2",
+     "district": "paphos",
+     "value": 136.1
+    }
+   ]
+  },
+  {
+   "id": "cbc-index-houses",
+   "title": "Индекс цен домов Центробанка",
+   "publisher": "Центральный банк Кипра",
+   "url": "https://www.centralbank.cy/en/publications/residential-property-price-indices/2026-q2",
+   "period": "2015 — 2026-Q2",
+   "published": "2026-09-24",
+   "retrieved": "2026-12-22",
+   "licence": "Открытая лицензия не указана. Приводим отдельные цифры со ссылкой на источник.",
+   "limits": "Построен на оценках жилья для банков, а не на ценах сделок. Сглажен, поэтому запаздывает. До 2025 года — среднее за год, за 2026 год — отдельные кварталы.",
+   "unit": "1-й квартал 2010 = 100",
+   "points": [
+    {
+     "period": "2015",
+     "district": "limassol",
+     "value": 77.2
+    },
+    {
+     "period": "2015",
+     "district": "paphos",
+     "value": 79.3
+    },
+    {
+     "period": "2016",
+     "district": "limassol",
+     "value": 76.1
+    },
+    {
+     "period": "2016",
+     "district": "paphos",
+     "value": 78.9
+    },
+    {
+     "period": "2017",
+     "district": "limassol",
+     "value": 76.9
+    },
+    {
+     "period": "2017",
+     "district": "paphos",
+     "value": 80.2
+    },
+    {
+     "period": "2018",
+     "district": "limassol",
+     "value": 78.4
+    },
+    {
+     "period": "2018",
+     "district": "paphos",
+     "value": 79.8
+    },
+    {
+     "period": "2019",
+     "district": "limassol",
+     "value": 81.3
+    },
+    {
+     "period": "2019",
+     "district": "paphos",
+     "value": 81.3
+    },
+    {
+     "period": "2020",
+     "district": "limassol",
+     "value": 81.5
+    },
+    {
+     "period": "2020",
+     "district": "paphos",
+     "value": 80.9
+    },
+    {
+     "period": "2021",
+     "district": "limassol",
+     "value": 83.6
+    },
+    {
+     "period": "2021",
+     "district": "paphos",
+     "value": 79.7
+    },
+    {
+     "period": "2022",
+     "district": "limassol",
+     "value": 87.7
+    },
+    {
+     "period": "2022",
+     "district": "paphos",
+     "value": 85.3
+    },
+    {
+     "period": "2023",
+     "district": "limassol",
+     "value": 93.7
+    },
+    {
+     "period": "2023",
+     "district": "paphos",
+     "value": 88.7
+    },
+    {
+     "period": "2024",
+     "district": "limassol",
+     "value": 99.3
+    },
+    {
+     "period": "2024",
+     "district": "paphos",
+     "value": 98.3
+    },
+    {
+     "period": "2025",
+     "district": "limassol",
+     "value": 105.9
+    },
+    {
+     "period": "2025",
+     "district": "paphos",
+     "value": 106.6
+    },
+    {
+     "period": "2026-Q1",
+     "district": "limassol",
+     "value": 107.6
+    },
+    {
+     "period": "2026-Q1",
+     "district": "paphos",
+     "value": 110.8
+    },
+    {
+     "period": "2026-Q2",
+     "district": "limassol",
+     "value": 110.0
+    },
+    {
+     "period": "2026-Q2",
+     "district": "paphos",
+     "value": 109.8
+    }
+   ]
+  }
+ ]
+}
