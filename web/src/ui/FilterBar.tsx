@@ -2,9 +2,10 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
 import type { District, Kind, RealtObject, Verdict } from "../contract";
 import { areasFile } from "../lib/data";
-import { activeCount, EMPTY, type Filters, matches, MAX_BEDS, type Range } from "../lib/filters";
+import { activeCount, cleared, EMPTY, type Filters, matches, MAX_BEDS, type Range } from "../lib/filters";
 import { count, euro, num, objects as objectsWord } from "../lib/format";
 import { DISTRICT, KINDS } from "../lib/labels";
+import { type Basis, BASIS, meterOf, priceOf } from "../lib/price";
 import { filters, setFilters } from "../lib/route";
 import { all, areaName, matched, now } from "../lib/state";
 import { Icon } from "./bits";
@@ -32,6 +33,11 @@ const KindChoice = () => (
 );
 const BuildChoice = () => (
   <Choice<"new" | "resale"> label="Новостройка или вторичка" value={filters.value.build} onChange={(build) => set({ build })} options={[[null, "Любое"], ["new", "Новостройка"], ["resale", "Вторичка"]]} />
+);
+
+/** Переключает всё сразу: крупную цену, границу, порядок, медианы и метки на карте. */
+export const BasisChoice = () => (
+  <Choice<Basis> label="Какие цены показывать" value={filters.value.by} onChange={(by) => by && set({ by })} options={Object.entries(BASIS) as [Basis, string][]} />
 );
 
 function BedsChoice() {
@@ -64,10 +70,10 @@ function DealChoice() {
 }
 
 type RangeKey = "price" | "size" | "ppm2" | "year";
-const RANGES: Record<RangeKey, { label: string; unit: string; step: number; get: (o: RealtObject) => number | null; show: (n: number) => string }> = {
-  price: { label: "Цена", unit: "€", step: 5000, get: (o) => o.price_eur, show: euro },
+const RANGES: Record<RangeKey, { label: string; unit: string; step: number; get: (o: RealtObject, by: Basis) => number | null; show: (n: number) => string }> = {
+  price: { label: "Цена", unit: "€", step: 5000, get: priceOf, show: euro },
   size: { label: "Крытая площадь", unit: "м²", step: 5, get: (o) => o.covered_m2, show: num },
-  ppm2: { label: "Цена за м²", unit: "€/м²", step: 100, get: (o) => o.ppm2, show: num },
+  ppm2: { label: "Цена за м²", unit: "€/м²", step: 100, get: meterOf, show: num },
   year: { label: "Год постройки", unit: "", step: 1, get: (o) => o.year_built, show: String },
 };
 
@@ -109,7 +115,7 @@ function RangeInput({ name }: { name: RangeKey }) {
   const { label, get } = RANGES[name];
   const [low, high] = filters.value[name];
 
-  const others = useMemo(() => all.value.filter((o) => matches(o, { ...filters.value, [name]: EMPTY[name] }, now.value)).map(get).filter((v): v is number => v != null).sort((a, b) => a - b), [all.value, filters.value]);
+  const others = useMemo(() => all.value.filter((o) => matches(o, { ...filters.value, [name]: EMPTY[name] }, now.value)).map((o) => get(o, filters.value.by)).filter((v): v is number => v != null).sort((a, b) => a - b), [all.value, filters.value]);
   const from = others[Math.floor(others.length * 0.01)] ?? 0;
   const to = others[Math.ceil(others.length * 0.99) - 1] ?? 1;
   const bins = useMemo(() => {
@@ -125,7 +131,8 @@ function RangeInput({ name }: { name: RangeKey }) {
   };
   return (
     <fieldset class="range">
-      <legend>{label}</legend>
+      <legend>{label}{name === "ppm2" && filters.value.by === "full" ? " с НДС" : ""}</legend>
+      {name === "price" ? <BasisChoice /> : null}
       {others.length > 20 ? <div class="bins" aria-hidden="true">{bins.map((n, i) => <i key={i} data-in={inRange(i) ? "" : undefined} style={{ height: `${Math.max(n ? 6 : 0, (n / top) * 100)}%` }} />)}</div> : null}
       <div class="range-row"><Bound name={name} side={0} hint={from} /><Bound name={name} side={1} hint={to} /></div>
     </fieldset>
@@ -205,15 +212,17 @@ function rangeLabel(name: RangeKey, short: string): string {
   const { show, unit } = RANGES[name];
   const text = (n: number) => (name === "price" ? `${num(n / 1000)}к` : show(n));
   if (low == null && high == null) return short;
-  if (low != null && high != null) return `${text(low)}–${text(high)} ${unit}`.trim();
-  return `${low != null ? "от" : "до"} ${text((low ?? high)!)} ${unit}`.trim();
+  // Граница по полной цене и по цене из объявления — разные условия, поэтому кнопка их различает.
+  const tail = name === "price" && filters.value.by === "full" ? `${unit} с НДС` : unit;
+  if (low != null && high != null) return `${text(low)}–${text(high)} ${tail}`.trim();
+  return `${low != null ? "от" : "до"} ${text((low ?? high)!)} ${tail}`.trim();
 }
 
 function Section({ title, children }: { title: string; children: ComponentChildren }) {
   return <section class="filter-section"><h3>{title}</h3>{children}</section>;
 }
 
-const reset = () => setFilters({ ...EMPTY, sort: filters.peek().sort });
+const reset = () => setFilters(cleared(filters.peek()));
 
 export function FilterBar() {
   const f = filters.value;

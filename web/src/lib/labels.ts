@@ -10,7 +10,7 @@ const SUBTYPE: Record<string, string> = {
 };
 export const ZONE: Record<Area["zone"], string> = { coast: "у моря", city: "город", suburb: "пригород", village: "деревня", hills: "холмы", mountains: "горы" };
 export const CONDITION: Record<NonNullable<Condition>, string> = { new: "Новый", under_construction: "Строится", off_plan: "На этапе проекта", resale: "Вторичка" };
-export const VAT: Record<NonNullable<Vat>, string> = { extra: "НДС сверху", included: "НДС включён", none: "без НДС" };
+export const VAT: Record<NonNullable<Vat>, string> = { extra: "НДС сверху", included: "НДС включён", none: "НДС не нужен" };
 export const CONFIDENCE = { high: "высокая", medium: "средняя", low: "низкая" } as const;
 export const AGE = { new_build: "Новостройки", y0_5: "до 5 лет", y6_15: "6–15 лет", y16_30: "16–30 лет", y31_plus: "старше 30 лет", unknown: "год неизвестен" } as const;
 export const SOURCE_KIND: Record<Source["kind"], string> = { portal: "портал", agency: "агентство", telegram: "Telegram", legacy: "прежний монитор" };
@@ -31,7 +31,7 @@ export const FACTOR: Record<Valuation["factors"][number]["code"], string> = {
 };
 export const WARNING: Record<Valuation["warnings"][number], string> = {
   vat_unknown: "Неизвестно, входит ли НДС в цену. С НДС объект может оказаться дороже.",
-  vat_extra: "НДС не входит в цену: к ней добавятся 19 % или 5 %, если действует льгота.",
+  vat_extra: "НДС не входит в цену из объявления.",
   area_ambiguous: "Район назван неточно, сравнение могло взять соседний.",
   approx_location: "Точного места нет, сравнение идёт по району.",
   size_missing: "Площадь неизвестна.",

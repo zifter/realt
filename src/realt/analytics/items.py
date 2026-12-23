@@ -4,6 +4,7 @@
 * поле берём из самого надёжного места (structured > detail > list > text > legacy), при равенстве —
   из живого и более свежего объявления;
 * цена — из живого объявления, которое источник подтвердил последним, при равенстве меньшая;
+* НДС — к той цене, которую показываем: пометка из другого объявления подходит, только если говорит о той же сумме;
 * объявления закрытых источников не участвуют, если есть хотя бы одно публичное; объект только из закрытых
   помечен public=False: он годится для медиан и сравнений, но не для выгрузки;
 * неизвестное остаётся None, ничего не достраиваем.
@@ -19,7 +20,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from realt import geo
+from realt import geo, vat
 from realt.model import ORIGIN_RANK
 from realt.sources.base import CORE
 from realt.sources.registry import public_ids
@@ -56,7 +57,7 @@ class Item:
     kind: str | None
     subtype: str | None
     price_eur: int | None
-    vat: str | None
+    vat: str | None  # относится к price_eur, а не к жилью вообще
     bedrooms: int | None
     covered_m2: float | None
     size_source: str | None  # чья это площадь: источники понимают «крытую» по-разному
@@ -84,8 +85,34 @@ class Item:
         return self.price_eur / self.covered_m2 if self.price_eur and self.covered_m2 else None
 
     @property
+    def full_eur(self) -> int | None:
+        """Полная цена: с НДС, если он сверху. Когда НДС не указан, ничего не прибавляем — см. vat_likely."""
+        return vat.full(self.price_eur, self.vat) if self.price_eur else None
+
+    @property
+    def full_from(self) -> int | None:
+        """Прежняя цена в тех же условиях: само снижение от налога не зависит."""
+        return vat.full(self.price_from, self.vat) if self.price_from else None
+
+    @property
+    def full_ppm2(self) -> float | None:
+        return self.full_eur / self.covered_m2 if self.full_eur and self.covered_m2 else None
+
+    @property
+    def vat_likely(self) -> bool:
+        """НДС не указан, а жильё новое: налог, скорее всего, добавится."""
+        return self.vat is None and self.new_build is True
+
+    @property
+    def vat_doubtful(self) -> bool:
+        """«НДС включён» у новостройки: обычно это ошибка. Из 10 таких пометок, которые было с чем сверить, 8 разошлись
+        с «+ НДС» у других источников при той же цене, а цены таких объектов стоят на уровне цен без налога.
+        """
+        return self.vat == "included" and self.new_build is True
+
+    @property
     def in_range(self) -> bool:
-        """В целевом диапазоне сбора. Соседние цены собираются реже и нужны только для сравнения."""
+        """В целевом диапазоне сбора: по цене из объявления, как ищут источники. Соседние цены собираются реже и нужны только для сравнения."""
         return self.price_eur is not None and CORE[0] <= self.price_eur <= CORE[1]
 
     def on_sale(self, now: datetime) -> bool:
@@ -180,6 +207,10 @@ def merge(
         default=None,
     )
     history = prices[lead["id"]] if lead else []
+    marks = {r["id"]: mark for r in rows if (mark := _best(facts.get(r["id"], ()), "vat"))}
+    others = [
+        (prices[i][-1][1], mark) for i, mark in marks.items() if prices.get(i) and lead and i != lead["id"]
+    ]
     district, area = place({name: get(name) for name in ("area_raw", "district", "lat", "lng")})
     if district is None:
         return None
@@ -195,7 +226,7 @@ def merge(
         kind=get("kind"),
         subtype=get("subtype"),
         price_eur=history[-1][1] if history else None,
-        vat=get("vat"),
+        vat=vat.agree(history[-1][1], marks.get(lead["id"]), others) if lead else get("vat"),
         bedrooms=get("bedrooms"),
         covered_m2=get("covered_m2"),
         size_source=size_source,
@@ -220,6 +251,12 @@ def merge(
             if prices.get(r["id"])
         ),
     )
+
+
+def _best(facts: Iterable[Fact], name: str) -> Any:
+    """Значение поля у одного объявления из самого надёжного места."""
+    found = [(ORIGIN_RANK[origin], value) for field_, origin, value, _ in facts if field_ == name]
+    return max(found, key=lambda x: x[0])[1] if found else None
 
 
 def place(fields: dict[str, Any]) -> tuple[str | None, geo.Area | None]:

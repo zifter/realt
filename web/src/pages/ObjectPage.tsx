@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef } from "preact/hooks";
-import type { FactField, ObjectFile, RealtObject, Valuation } from "../contract";
+import type { FactField, ObjectFile, RealtObject, Reduced, Valuation, VatRules } from "../contract";
 import { card, objectsFile, sourcesFile } from "../lib/data";
 import { ago, date, dateShort, dateTime, euro, m2, meters, num, ppm2, signed, tidy } from "../lib/format";
 import { beds, FACT, FACTOR, factValue, ORIGIN, PLACE, REFUSAL, title, VAT, verdictText, WARNING } from "../lib/labels";
 import { peers } from "../lib/peers";
+import { meterOf, priceOf, priceText, taxed } from "../lib/price";
 import { closeObject, go, objectHref, search, setMobileView } from "../lib/route";
-import { areaName, byId, now, setHot, sourceName } from "../lib/state";
+import { areaName, basis, byId, now, setHot, sourceName, vatRules } from "../lib/state";
 import { ConfidenceMeter, Icon, Notice, Skeleton } from "../ui/bits";
 import { LineChart, type Series } from "../ui/charts";
 import { PriceLine, where } from "../ui/ObjectRow";
@@ -26,12 +27,13 @@ export function ObjectPage({ id }: { id: number }) {
   useEffect(() => { heading.current?.focus({ preventScroll: true }); }, [id]);
 
   const o = state.state === "ready" ? state.value.object : byId.value.get(id);
+  const by = basis.value;
   useEffect(() => {
     if (!o) return;
     const old = document.title;
-    document.title = `${o.price_eur == null ? "" : `${euro(o.price_eur)}, `}${title(o)} — Realt`;
+    document.title = `${o.price_eur == null ? "" : `${priceText(o, by)}. `}${title(o)} — Realt`;
     return () => { document.title = old; };
-  }, [o]);
+  }, [o, by]);
 
   return (
     <article class="object">
@@ -52,6 +54,7 @@ export function ObjectPage({ id }: { id: number }) {
 }
 
 function Head({ o }: { o: RealtObject }) {
+  const meter = meterOf(o, basis.value);
   return (
     <header class="object-head">
       {o.status === "removed" ? <p class="status status-removed">Снято с продажи. Последний раз видели {date(o.checked_at, now.value)}</p> : null}
@@ -60,7 +63,7 @@ function Head({ o }: { o: RealtObject }) {
       <h1>{title(o)}</h1>
       <p class="object-where">
         <span>{o.area_id && areaName(o.area_id) ? <a href={`/areas/${o.area_id}`}>{where(o)}</a> : where(o)}</span>
-        <span>{[o.ppm2 == null ? null : ppm2(o.ppm2), o.year_built ? `${o.year_built} год` : null].filter(Boolean).join(" · ")}</span>
+        <span>{[meter == null ? null : `${ppm2(meter)}${taxed(o) ? (basis.value === "full" ? " с НДС" : " без НДС") : ""}`, o.year_built ? `${o.year_built} год` : null].filter(Boolean).join(" · ")}</span>
       </p>
       <p class="object-checked">Проверено {ago(o.checked_at, now.value)}{o.listed_at ? `, на рынке с ${date(o.listed_at, now.value)}` : `, следим с ${date(o.first_seen, now.value)}`}</p>
     </header>
@@ -71,6 +74,7 @@ function Body({ file }: { file: ObjectFile }) {
   return (
     <>
       <Sources file={file} />
+      <Tax o={file.object} reduced={file.reduced ?? null} rules={vatRules.value} />
       <Worth v={file.valuation} o={file.object} />
       <History file={file} />
       <Facts file={file} />
@@ -102,11 +106,51 @@ function Sources({ file }: { file: ObjectFile }) {
   );
 }
 
+/** Почему льготной цены нет. Пределы приходят из выгрузки вместе с расчётом. */
+function whyNot(code: Reduced["why_not"], rules: VatRules): string {
+  if (code === "over_price") return `Льготы ${rules.reduced_pct} % здесь нет: цена в объявлении больше ${euro(rules.limit_eur)}.`;
+  if (code === "over_area") return `Обычной льготы ${rules.reduced_pct} % здесь нет: площадь больше ${m2(rules.limit_m2)}.`;
+  return `Льготную цену не посчитать: площадь не указана, а льгота ${rules.reduced_pct} % от неё зависит.`;
+}
+
+/** Из чего сложилась полная цена. Льгота — отдельной строкой: положена ли она покупателю, мы не знаем. */
+function Tax({ o, reduced, rules }: { o: RealtObject; reduced: Reduced | null; rules: VatRules | undefined }) {
+  if (!rules || o.price_eur == null) return null;
+  if (o.vat_likely)
+    return (
+      <section class="block" aria-labelledby="h-tax">
+        <h2 id="h-tax">НДС не указан</h2>
+        <p class="tax-ask">Жильё новое, поэтому к цене, скорее всего, добавится НДС {rules.standard_pct}&nbsp;%. Мы ничего не прибавили: спросите продавца, входит ли налог в {euro(o.price_eur)}.</p>
+      </section>
+    );
+  if (!taxed(o)) return null;
+  return (
+    <section class="block" aria-labelledby="h-tax">
+      <h2 id="h-tax">Полная цена</h2>
+      <dl class="sum">
+        <div><dt>В объявлении</dt><dd>{euro(o.price_eur)}</dd></div>
+        <div><dt>НДС {rules.standard_pct}&nbsp;%</dt><dd>+ {euro(o.full_eur! - o.price_eur)}</dd></div>
+        <div class="sum-total"><dt>Вместе</dt><dd>{euro(o.full_eur!)}</dd></div>
+      </dl>
+      <div class="eased">
+        {reduced?.eur != null ? <p>Если вам положена льгота {rules.reduced_pct}&nbsp;%, выйдет примерно <b>{euro(reduced.eur)}</b></p> : reduced?.why_not ? <p>{tidy(whyNot(reduced.why_not, rules))}</p> : null}
+        <p class="hint">
+          {rules.reduced_pct}&nbsp;% платят за единственное основное жильё, где покупатель живёт сам: с первых {m2(rules.reduced_m2)} и первых {euro(rules.reduced_eur)}, остальное по {rules.standard_pct}&nbsp;%. Дороже {euro(rules.limit_eur)} или больше {m2(rules.limit_m2)} льготы нет. Право на неё подтверждает налоговая, мы его не проверяем.{" "}
+          <a href="/about#method">Как считаем</a>, <a href={rules.source_url} target="_blank" rel="noopener noreferrer nofollow">правила на сайте налоговой<span class="sr-only">, откроется в новой вкладке</span></a>
+        </p>
+      </div>
+    </section>
+  );
+}
+
 /** Та же линейка, что в списке, но с подписями: обычный диапазон, середина и цена объекта. */
-function WorthScale({ v, price }: { v: Valuation; price: number }) {
-  if (v.expected_eur == null || v.diff_pct == null) return null;
-  const mid = v.expected_eur;
-  const range = v.range_eur;
+function WorthScale({ v, o }: { v: Valuation; o: RealtObject }) {
+  // Обе тройки чисел в одних условиях внутри себя: или всё с налогом, или всё как в объявлении.
+  const full = basis.value === "full" && v.expected_full_eur != null;
+  const price = priceOf(o, full ? "full" : "listing");
+  const mid = full ? v.expected_full_eur : v.expected_eur;
+  const range = full ? v.range_full_eur : v.range_eur;
+  if (price == null || mid == null || v.diff_pct == null) return null;
   // Шкала раздвигается под диапазон: подписи под ней называют суммы, поэтому сравнивать длину с соседями не нужно.
   const reach = Math.max(0.12, ...[price, ...(range ?? [])].map((eur) => Math.abs(eur / mid - 1))) * 1.35;
   const at = (eur: number) => 50 + ((eur / mid - 1) / reach) * 50;
@@ -131,13 +175,15 @@ function Worth({ v, o }: { v: Valuation; o: RealtObject }) {
     return () => { peers.value = new Set(); };
   }, [v]);
   const enough = v.verdict !== "insufficient";
+  // О налоге карточка уже сказала выше, второй раз не предупреждаем.
+  const warnings = v.warnings.filter((w) => !(w === "vat_extra" && taxed(o)) && !(w === "vat_unknown" && o.vat_likely));
   return (
     <section class="block" aria-labelledby="h-worth">
       <h2 id="h-worth">{verdictText(v.verdict, v.diff_pct)}</h2>
-      {enough && o.price_eur != null ? <WorthScale v={v} price={o.price_eur} /> : null}
+      {enough ? <WorthScale v={v} o={o} /> : null}
       {enough ? <p class="worth-note"><ConfidenceMeter value={v.confidence} /></p> : v.refusal ? <p>{REFUSAL[v.refusal]}</p> : null}
       {v.reasons.length ? <ul class="reasons">{v.reasons.map((r) => <li key={r}>{tidy(r)}</li>)}</ul> : null}
-      {v.warnings.length ? <ul class="warnings">{v.warnings.map((w) => <li key={w}>{WARNING[w]}</li>)}</ul> : null}
+      {warnings.length ? <ul class="warnings">{warnings.map((w) => <li key={w}>{WARNING[w]}</li>)}</ul> : null}
       {v.factors.length ? (
         <details>
           <summary>Что учли в оценке</summary>
@@ -153,17 +199,25 @@ function Worth({ v, o }: { v: Valuation; o: RealtObject }) {
 
 function Peers({ v, o }: { v: Valuation; o: RealtObject }) {
   const mixed = v.peers.some((p) => p.area_id !== o.area_id);
+  const by = basis.value;
+  const show = (x: { price_eur: number | null; full_eur?: number | null; vat?: RealtObject["vat"] }) => {
+    const price = priceOf({ price_eur: x.price_eur, full_eur: x.full_eur }, by);
+    return price == null ? "—" : euro(price);
+  };
+  // В ценах из объявлений налог у одних внутри, у других нет: без пометки их не сравнить.
+  const mark = (vat: RealtObject["vat"] | undefined) => (by === "listing" && vat === "extra" ? <span class="muted"> + НДС</span> : null);
+  const meter = (x: { ppm2: number | null; full_ppm2?: number | null }) => { const value = meterOf(x, by); return value == null ? "—" : num(value); };
   return (
     <div class="table-scroll" tabIndex={0} role="group" aria-label="Похожие объекты">
       <table class="peers">
-        <caption>Самые похожие</caption>
+        <caption>Самые похожие, цены {by === "full" ? "с НДС" : "из объявлений"}</caption>
         <thead><tr><th scope="col">Цена</th><th scope="col">За м²</th><th scope="col">Объект</th>{mixed ? <th scope="col">Район</th> : null}</tr></thead>
         <tbody>
-          <tr class="peer-self"><th scope="row">{o.price_eur == null ? "—" : euro(o.price_eur)}</th><td>{o.ppm2 == null ? "—" : num(o.ppm2)}</td><td>этот объект</td>{mixed ? <td>{areaName(o.area_id) ?? "—"}</td> : null}</tr>
+          <tr class="peer-self"><th scope="row">{show(o)}{mark(o.vat)}</th><td>{meter(o)}</td><td>этот объект</td>{mixed ? <td>{areaName(o.area_id) ?? "—"}</td> : null}</tr>
           {v.peers.map((p) => (
             <tr key={p.id} onPointerEnter={() => setHot([p.id])} onPointerLeave={() => setHot([])}>
-              <th scope="row">{byId.value.has(p.id) ? <a href={objectHref(p.id)}>{euro(p.price_eur)}</a> : euro(p.price_eur)}</th>
-              <td>{p.ppm2 == null ? "—" : num(p.ppm2)}</td>
+              <th scope="row">{byId.value.has(p.id) ? <a href={objectHref(p.id)}>{show(p)}</a> : show(p)}{mark(p.vat)}</th>
+              <td>{meter(p)}</td>
               <td>{[p.bedrooms == null ? null : beds(p.bedrooms), p.covered_m2 == null ? null : m2(p.covered_m2), p.year_built].filter(Boolean).join(", ") || "—"}</td>
               {mixed ? <td>{areaName(p.area_id) ?? "—"}</td> : null}
             </tr>
@@ -196,6 +250,7 @@ function History({ file }: { file: ObjectFile }) {
       {changed ? (
         <LineChart series={series} show={euro} axis={(y) => `${num(y / 1000)}к`} label="История цены" step until={Date.parse(file.object.checked_at)} height={190} />
       ) : first ? <p>Цена не менялась с {date(first.at, now.value)}, когда мы увидели объявление.</p> : <p>Цену ни разу не указывали.</p>}
+      {taxed(file.object) && file.prices.length ? <p class="hint">Здесь цены из объявлений, НДС к ним не прибавлен.</p> : null}
       <ol class="events">
         {events.slice(0, 12).map((e, i) => (
           <li key={i}>

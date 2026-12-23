@@ -14,7 +14,7 @@ from realt.analytics.picks import Criteria, Pick, Shown, load_criteria, select
 
 SINCE = datetime(2026, 12, 21, 9, tzinfo=UTC)
 FRESH, OLD = "2026-12-22T06:00:00+00:00", "2026-12-10T06:00:00+00:00"
-WISH = Criteria(price_max=350_000, bedrooms=(2, 3), bedrooms_best=(2,), year_min=2010, year_best=2020)
+WISH = Criteria(price_max=420_000, bedrooms=(2, 3), bedrooms_best=(2,), year_min=2010, year_best=2020)
 
 
 def view(diff: float | None = -15, confidence: str = "high", **changes: Any) -> dict[str, Any]:
@@ -82,7 +82,7 @@ def test_shown_object_returns_only_after_real_change() -> None:
 
 
 def test_personal_limits_reject_known_and_keep_unknown() -> None:
-    assert choose((fresh(1, price_eur=360_000), view())) == []
+    assert choose((fresh(1, price_eur=425_000, vat="none"), view())) == []
     assert choose((fresh(1, bedrooms=1), view())) == []
     assert choose((fresh(1, year_built=2005), view())) == []
     (kept,) = choose((fresh(1, year_built=None), view()))
@@ -110,7 +110,29 @@ def test_confidence_and_suspicion() -> None:
 def test_why_is_one_short_line() -> None:
     (pick,) = choose((fresh(1, listed_at=None, price_from=330_000, price_changed_at=FRESH), view()))
     assert pick.why == "Подешевело на 9 %, на 15 % дешевле 14 похожих, спален: 2, 2026 год"
-    assert "сколько НДС добавится к цене" in pick.clarify
+    assert not any("НДС" in ask for ask in pick.clarify)  # сумма с налогом уже в карточке
+
+
+def test_price_limit_is_the_full_price() -> None:
+    """353 000 € «+ НДС» — это 420 070 €: предел 420 000 € превышен, хотя цена в объявлении намного ниже."""
+    assert choose((fresh(1, price_eur=353_000, vat="extra"), view())) == []
+    (near,) = choose((fresh(1, price_eur=352_000, vat="extra"), view()))
+    assert (near.price_eur, near.full_eur) == (352_000, 418_880)
+    # Налога сверху нет или о нём не сказано — сравнивается цена из объявления.
+    for mark in ("included", "none", None):
+        (kept,) = choose((fresh(1, price_eur=415_000, vat=mark), view()))
+        assert kept.full_eur == 415_000
+    floor = WISH.model_copy(update={"price_min": 350_000})
+    assert len(choose((fresh(1, price_eur=300_000, vat="extra"), view()), criteria=floor)) == 1
+
+
+def test_unclear_tax_is_a_question_to_the_seller() -> None:
+    asks = {
+        mark: choose((fresh(1, vat=mark), view()))[0].clarify for mark in (None, "included", "none", "extra")
+    }
+    assert "входит ли НДС в цену" in asks[None]
+    assert "точно ли НДС уже в цене" in asks["included"]  # новостройка: пометка часто ошибочна
+    assert not any("НДС" in ask for ask in (*asks["none"], *asks["extra"]))
 
 
 def test_criteria_file(tmp_path: Path) -> None:

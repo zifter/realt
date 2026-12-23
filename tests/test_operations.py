@@ -10,9 +10,11 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from analytics.helpers import item as flat
 from conftest import crawled
 
-from realt import cli, digest, health, publish
+from realt import cards, cli, digest, health, publish
+from realt.analytics import Pick
 from realt.db import connect, migrate, now
 from realt.ingest import Ingest
 from realt.jobs import Skipped, StepFailed, step
@@ -38,13 +40,13 @@ class Fakes:
         monkeypatch.setattr(digest, "live_object", lambda ident: ident not in self.dead)
         monkeypatch.setattr(digest, "fetch_photo", lambda *_: None)
         monkeypatch.setattr(digest.cards, "render", lambda _: b"jpg")
-        monkeypatch.setattr(digest, "view", lambda *_: SimpleNamespace(price="300 000 €", old_price=None, facts="Квартира", place="Тала", clarify=None))  # fmt: skip
+        monkeypatch.setattr(digest, "view", lambda *_: SimpleNamespace(price="300 000 €", old_price=None, price_note="НДС не нужен", facts="Квартира", place="Тала", clarify=None))  # fmt: skip
         monkeypatch.setattr(Bot, "load", classmethod(lambda _: Bot("t", "c")))
         monkeypatch.setattr(Bot, "send", lambda _, payload: self.sent.append(payload) or Reply("sent", 7))
 
     def make(self, moment: datetime) -> tuple[Any, list[Any]]:
         self.asked.append(moment)
-        items = {i: SimpleNamespace(id=i, public=True) for i in self.prices}
+        items = {i: flat(i, price_eur=p, vat="none") for i, p in self.prices.items()}
         picks = [
             SimpleNamespace(object_id=i, price_eur=p, reason="new", why="Дешевле похожих", old_price_eur=None)
             for i, p in self.prices.items()
@@ -123,23 +125,57 @@ def test_cards_use_facts_hidden_on_the_site(db: sqlite3.Connection) -> None:
     ]
 
 
-def test_card_does_not_contradict_itself() -> None:
-    item: Any = SimpleNamespace(
-        id=1, sources=("tg_paphos",), ppm2=4000.0, year_built=None, subtype=None, kind="apartment", plot_m2=None,
-        bedrooms=2, covered_m2=80.0, vat=None, area_id=None, district="paphos", lat=None, lng=None,
-        last_seen="2026-01-05T10:00:00+00:00",
+def card(verdict: str = "near", price: int = 320_000, **fields: Any) -> tuple[Any, Any, Any]:
+    """Объект, отбор и готовая карточка по его полям."""
+    subject = flat(1, **({"price_eur": price, "last_seen": "2026-01-05T10:00:00+00:00"} | fields))
+    pick = Pick(
+        object_id=1, reason="price_down" if subject.price_from else "new", score=70, parts={}, price_eur=price,
+        full_eur=subject.full_eur or 0, old_price_eur=subject.price_from, why="Цена как у 20 похожих", clarify=(),
     )  # fmt: skip
-    pick: Any = SimpleNamespace(
-        reason="new", old_price_eur=None, price_eur=320_000, why="Цена как у 20 похожих", clarify=()
+    analysis: Any = SimpleNamespace(brief=lambda _: {"verdict": verdict, "diff_pct": -9.6, "n": 20})
+    return subject, pick, digest.view(subject, pick, analysis, MORNING, "1 из 1", None)
+
+
+def test_card_does_not_contradict_itself() -> None:
+    fields = {"sources": ("tg_paphos",), "year_built": None, "condition": None, "vat": None, "area_id": None}
+    near, below = card("near", **fields)[2], card("below", **fields)[2]
+    assert [label for _, label in near.stats] == ["за м²"]
+    assert [label for _, label in below.stats] == ["за м²", "к 20 похожим"]
+    assert near.footer.startswith("Сообщение от 5 января")
+
+
+def test_card_shows_full_price_next_to_the_listed_one() -> None:
+    subject, pick, shown = card(price=300_000, vat="extra", price_from=310_000, covered_m2=80)
+    assert shown.price == cards.money(357_000) and shown.old_price is None
+    assert shown.badge == f"Дешевле на {cards.money(10_000)}"
+    assert shown.price_note == (
+        f"с НДС 19\u00a0% · в объявлении {cards.money(300_000)}, было {cards.money(310_000)}"
     )
+    assert shown.stats[0] == (cards.money(4462), "за м² с НДС")
+    text = digest.caption(subject, pick, shown)
+    assert cards.money(357_000) in text and cards.money(300_000) in text
+    assert f"Если вам положена льгота 5\u00a0% на основное жильё: примерно {cards.money(315_000)}." in text
 
-    def card(verdict: str) -> Any:
-        analysis: Any = SimpleNamespace(brief=lambda _: {"verdict": verdict, "diff_pct": -9.6, "n": 20})
-        return digest.view(item, pick, analysis, MORNING, "1 из 1", None)
 
-    assert [label for _, label in card("near").stats] == ["за м²"]
-    assert [label for _, label in card("below").stats] == ["за м²", "к 20 похожим"]
-    assert card("near").footer.startswith("Сообщение от 5 января")
+@pytest.mark.parametrize(
+    ("fields", "note"),
+    [
+        ({"vat": "included", "condition": "resale"}, "НДС включён"),
+        ({"vat": "none"}, "НДС не нужен"),
+        ({"vat": None, "condition": "resale"}, "НДС не указан"),
+        (
+            {"vat": None, "condition": "off_plan"},
+            "НДС не указан: жильё новое, налог, скорее всего, добавится",
+        ),
+        ({"vat": "included"}, "НДС включён, если верить объявлению: лучше проверить"),
+    ],
+)
+def test_card_adds_nothing_unless_told_the_tax_is_on_top(fields: dict[str, Any], note: str) -> None:
+    subject, pick, shown = card(price=300_000, price_from=310_000, **fields)
+    assert (shown.price, shown.old_price, shown.price_note) == (
+        cards.money(300_000), cards.money(310_000), note,
+    )  # fmt: skip
+    assert "льгота" not in digest.caption(subject, pick, shown)
 
 
 def test_undelivered_cards_are_not_reported_as_sent(fakes: Fakes, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -150,18 +186,11 @@ def test_undelivered_cards_are_not_reported_as_sent(fakes: Fakes, monkeypatch: p
 
 def test_week_in_review_counts_only_the_chosen_prices(db: sqlite3.Connection) -> None:
     def item(price: int, **more: Any) -> Any:
-        fields = {
-            "district": "paphos",
-            "kind": "apartment",
-            "bedrooms": 2,
-            "ppm2": 3000.0,
-            "price_eur": price,
-        }
-        empty = dict.fromkeys(("listed_at", "ended_at", "price_changed_at", "price_from"))
-        return SimpleNamespace(**(empty | fields | more))
+        fields = {"district": "paphos", "covered_m2": price / 3000, "vat": "none", "listed_at": None}
+        return flat(1, price_eur=price, **(fields | more))
 
     recent = (MORNING - timedelta(days=1)).astimezone(UTC).isoformat(timespec="seconds")
-    live = [item(300_000) for _ in range(10)]
+    live = [item(300_000) for _ in range(9)] + [item(400_000, vat="extra")]
     live += [
         item(280_000, listed_at=recent),
         item(290_000, price_changed_at=recent, price_from=310_000),
@@ -171,6 +200,7 @@ def test_week_in_review_counts_only_the_chosen_prices(db: sqlite3.Connection) ->
     analysis: Any = SimpleNamespace(on_sale=live, items=dict(enumerate([*live, *sold])))
     text = digest.weekly(db, analysis, MORNING)
     assert text and "450 тыс. €: 12. Новых за неделю: 1, подешевели: 1, сняты: 1." in text
+    assert "Вместе с НДС дороже 450 тыс. €: 1." in text  # 400 000 € «+ НДС» — это 476 000 €
     assert "(12 объявл.)" in text
 
 

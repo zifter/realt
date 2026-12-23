@@ -17,6 +17,7 @@
 .list-count { flex: none; }
 .list-count > span { white-space: nowrap; }
 .list-count strong { color: var(--ink); font-size: 15px; }
+.basis { display: flex; align-items: center; gap: 10px; padding: 7px 16px; border-bottom: 1px solid var(--line); color: var(--ink-2); font-size: 13px; }
 .place-note { padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--bg); color: var(--ink-2); font-size: 13px; }
 .rows { container-type: inline-size; }
 .row { display: grid; grid-template-columns: minmax(0, 1fr) 132px; gap: 4px 16px; padding: 13px 16px; border-bottom: 1px solid var(--line); text-decoration: none; scroll-margin-top: 60px; }
@@ -25,7 +26,10 @@
 .row-main { display: grid; align-content: start; gap: 2px; min-width: 0; }
 .row-price { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; font-size: 19px; line-height: 1.25; letter-spacing: -0.01em; }
 .row-price strong { font-weight: 650; }
+.price { display: grid; gap: 1px; justify-items: start; min-width: 0; }
 .vat { color: var(--ink-3); font-size: 13px; letter-spacing: 0; }
+.vat-likely { padding: 1px 6px; border-radius: 5px; background: var(--warn-soft); color: var(--warn); font-weight: 560; }
+.price-other { color: var(--ink-2); font-size: 13px; line-height: 1.35; letter-spacing: 0; }
 .delta { padding: 1px 6px; border-radius: 5px; background: var(--sunk); font-size: 13px; letter-spacing: 0; font-weight: 560; }
 .delta-down { background: var(--ink); color: var(--surface); }
 .row-title { overflow-wrap: anywhere; }
@@ -51,6 +55,7 @@
 .filter-section h3, .range legend { padding: 0; font-size: 14px; font-weight: 620; }
 .range { display: grid; gap: 8px; margin: 0; padding: 0; border: 0; min-width: 0; }
 .range legend { margin-bottom: 6px; }
+.range .segments { justify-self: start; }
 .range-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .number { display: flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: 8px; color: var(--ink-3); }
 .number:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
@@ -75,7 +80,9 @@
 .map-tools { position: absolute; top: 12px; right: 12px; display: grid; justify-items: end; gap: 6px; }
 .tool { min-width: 40px; height: 40px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); font-size: 20px; line-height: 1; box-shadow: 0 1px 4px rgb(0 0 0 / 0.12); }
 .tool-wide { order: 3; padding: 0 12px; font-size: 14px; }
-.legend { position: absolute; left: 12px; bottom: 12px; display: flex; flex-wrap: wrap; gap: 2px 12px; max-width: calc(100% - 90px); padding: 6px 10px; border-radius: 8px; background: color-mix(in srgb, var(--surface) 92%, transparent); color: var(--ink-2); font-size: 12px; }
+.legend { position: absolute; left: 12px; bottom: 12px; display: grid; gap: 1px; max-width: calc(100% - 90px); padding: 6px 10px; border-radius: 8px; background: color-mix(in srgb, var(--surface) 92%, transparent); color: var(--ink-2); font-size: 12px; }
+.legend ul { display: flex; flex-wrap: wrap; gap: 2px 12px; }
+.legend p { color: var(--ink); font-weight: 560; }
 .legend li { display: inline-flex; align-items: center; gap: 5px; }
 .legend i { width: 10px; height: 10px; border-radius: 50%; }
 /* Стили карты приходят позже наших, поэтому правила ниже сильнее на один класс. */
@@ -93,6 +100,7 @@
 .pin-below { background: var(--below-fill); color: #fff; box-shadow: 0 0 0 1.5px var(--surface), 0 2px 5px rgb(0 0 0 / 0.25); }
 .pin-above { background: var(--above-fill); color: #fff; box-shadow: 0 0 0 1.5px var(--surface), 0 2px 5px rgb(0 0 0 / 0.25); }
 .pin-insufficient { background: var(--sunk); color: var(--ink-2); font-weight: 500; }
+.pin small { display: block; margin-top: -2px; font-size: 11px; line-height: 14px; font-weight: 500; }
 .pin-many { display: inline-flex; align-items: baseline; gap: 5px; padding: 5px 9px 8px; border-radius: 9px; overflow: hidden; }
 .pin-many b { font-size: 15px; font-weight: 700; }
 .pin-many > span { color: var(--ink-2); font-size: 12px; font-weight: 500; }
@@ -110,6 +118,9 @@
 .object-head { display: grid; gap: 4px; padding: 18px 20px 20px; }
 .object-price .row-price { font-size: 30px; line-height: 1.15; letter-spacing: -0.02em; }
 .object-price .vat, .object-price .delta { font-size: 15px; }
+.object-price { margin-bottom: 4px; }
+.object-price .price { gap: 4px; }
+.object-price .price-other { font-size: 16px; }
 .object h1 { font-size: 18px; font-weight: 560; letter-spacing: 0; }
 .object-where { display: grid; color: var(--ink-2); }
 .object-checked { color: var(--ink-3); font-size: 13px; }
@@ -134,6 +145,14 @@
 .worth-labels { position: absolute; left: 0; right: 0; bottom: 0; height: 20px; color: var(--ink-3); font-size: 12px; }
 .worth-labels span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
 .worth-note { display: flex; flex-wrap: wrap; gap: 4px 18px; color: var(--ink-2); font-size: 14px; }
+.sum { display: grid; max-width: 360px; font-variant-numeric: tabular-nums; }
+.sum > div { display: flex; justify-content: space-between; gap: 16px; padding: 5px 0; }
+.sum dt { color: var(--ink-2); }
+.sum-total { border-top: 1px solid var(--line-strong); font-weight: 650; }
+.sum-total dt { color: inherit; }
+.eased { display: grid; gap: 5px; padding: 12px; border: 1px dashed var(--line-strong); border-radius: 8px; }
+.eased .hint { max-width: 62ch; }
+.tax-ask { padding: 10px 12px; border-radius: 8px; background: var(--warn-soft); color: var(--warn); }
 .reasons, .plain { display: grid; gap: 6px; }
 .warnings { display: grid; gap: 6px; padding: 10px 12px; border-radius: 8px; background: var(--warn-soft); color: var(--warn); font-size: 14px; }
 .pairs { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 2px 28px; margin: 6px 0; }
@@ -157,7 +176,6 @@
 .switch { position: fixed; left: 50%; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); z-index: 15; min-height: 46px; padding: 0 20px; border: 0; border-radius: 23px; background: var(--ink); color: var(--surface); font-weight: 560; box-shadow: var(--shadow); transform: translateX(-50%); }
 .peek { position: absolute; left: 10px; right: 10px; bottom: calc(76px + env(safe-area-inset-bottom, 0px)); z-index: 8; display: none; border-radius: 12px; background: var(--surface); box-shadow: var(--shadow); }
 .peek-link { flex: 1; display: grid; gap: 2px; padding: 12px 0 12px 14px; text-decoration: none; min-width: 0; }
-.peek-price { font-size: 19px; font-weight: 650; }
 .peek-worth { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; margin-top: 4px; }
 
 .sheet { width: 100%; max-width: 560px; height: calc(100dvh - 24px); max-height: none; margin: auto auto 0; padding: 0; border: 0; border-radius: 16px 16px 0 0; background: var(--surface); color: var(--ink); overflow: hidden; }
@@ -187,7 +205,7 @@
   .list-pane, .object-pane { overflow: visible; border: 0; }
   .list-pane { padding-bottom: 80px; }
   .list-head { position: static; padding-left: 12px; }
-  .row, .place-note { padding-left: 12px; padding-right: 12px; }
+  .row, .place-note, .basis { padding-left: 12px; padding-right: 12px; }
   .switch.only-narrow, .object-bar .only-narrow { display: inline-flex !important; align-items: center; gap: 8px; }
   .map-slot { display: none; }
   .home[data-object]:not([data-view="map"]) .filterbar, .home[data-object]:not([data-view="map"]) .switch { display: none !important; }

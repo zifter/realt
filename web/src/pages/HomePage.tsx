@@ -1,14 +1,14 @@
 import type { ComponentType } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { areasFile, objectsFile } from "../lib/data";
-import { euro, num } from "../lib/format";
+import { num } from "../lib/format";
 import { title } from "../lib/labels";
 import { filters, go, hrefFor, mobileView, objectHref, page, setFilters, setMobileView } from "../lib/route";
 import { byId, listed } from "../lib/state";
 import { Icon, Notice, Scale, VerdictText } from "../ui/bits";
 import { FilterBar } from "../ui/FilterBar";
 import { ObjectList } from "../ui/ObjectList";
-import { where } from "../ui/ObjectRow";
+import { PriceLine, where } from "../ui/ObjectRow";
 import { ObjectPage } from "./ObjectPage";
 
 const narrow = window.matchMedia("(max-width: 719px)");
@@ -59,7 +59,7 @@ function Peek({ id }: { id: number }) {
   return (
     <div class="peek">
       <a class="peek-link" href={objectHref(id).replace(/([?&])view=map&?/, "$1").replace(/[?&]$/, "")}>
-        <span class="peek-price">{o.price_eur == null ? "Цена не указана" : euro(o.price_eur)}</span>
+        <PriceLine o={o} />
         <span>{title(o)}</span>
         <span class="muted">{where(o)}</span>
         <span class="peek-worth"><Scale diff={o.valuation.diff_pct} verdict={o.valuation.verdict} confidence={o.valuation.confidence} /><VerdictText o={o} /></span>

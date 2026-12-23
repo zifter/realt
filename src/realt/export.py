@@ -1,7 +1,7 @@
 """Выгрузка по контракту contracts/export.schema.json: каталог готовых JSON.
 
 Отдельный слой: он не знает, как данные попадут на сайт. Файлы можно выложить статикой, отправить в API
-или хранилище — меняется только publish.py. Несовместимое изменение формата — новый номер CONTRACT.
+или хранилище — меняется только publish.py. Несовместимое изменение формата — новый номер CONTRACT, новые необязательные поля — новый REVISION.
 """
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from realt import geo
+from realt import geo, vat
 from realt.db import last_crawl
 from realt.jobs import StepFailed
 from realt.model import ORIGIN_RANK
@@ -24,7 +24,7 @@ from realt.sources.registry import all_meta, public_ids
 if TYPE_CHECKING:
     from realt.analytics import Analysis, Item
 
-CONTRACT = 1
+CONTRACT, REVISION = 1, 1  # revision растёт, когда появляются необязательные поля
 STALE_HOURS = 30
 KEEP_REMOVED_DAYS = 180
 ACTIVITY_DAYS = 90
@@ -39,6 +39,7 @@ FACT_FIELDS = (
 NOT_VALUED: dict[str, Any] = {
     "verdict": "insufficient", "confidence": None, "diff_pct": None, "expected_eur": None, "range_eur": None, "n": 0,
     "level": None, "peers": [], "factors": [], "reasons": [], "warnings": [], "refusal": "removed",
+    "expected_full_eur": None, "range_full_eur": None,
 }  # fmt: skip
 _ALIVE = {"active": 2, "missing": 1, "removed": 0}
 _PROBLEMS = {
@@ -127,11 +128,22 @@ class Exporter:
             raise StepFailed("нет ни одного завершённого обхода")
         return {
             "contract": CONTRACT,
+            "revision": REVISION,
             "synthetic": False,
             "generated_at": stamp(self.moment.isoformat()),
             "data_at": stamp(finished),
             "stale_after_hours": STALE_HOURS,
             "geo_source": geo.geo_source(),
+            "vat": {
+                "standard_pct": vat.STANDARD_PCT,
+                "reduced_pct": vat.REDUCED_PCT,
+                "reduced_m2": vat.REDUCED_M2,
+                "reduced_eur": vat.REDUCED_EUR,
+                "limit_m2": vat.LIMIT_M2,
+                "limit_eur": vat.LIMIT_EUR,
+                "checked_on": vat.CHECKED_ON,
+                "source_url": vat.SOURCE_URL,
+            },
         }
 
     # -- объект -------------------------------------------------------------------
@@ -154,13 +166,20 @@ class Exporter:
             "geo": place(item),
             "price_eur": item.price_eur,
             "vat": item.vat,
-            "price_change": {"at": stamp(item.price_changed_at), "from_eur": item.price_from}
+            "full_eur": item.full_eur,
+            "vat_likely": item.vat_likely,
+            "price_change": {
+                "at": stamp(item.price_changed_at),
+                "from_eur": item.price_from,
+                "from_full_eur": item.full_from,
+            }
             if item.price_from and item.price_changed_at
             else None,
             "bedrooms": item.bedrooms,
             "covered_m2": item.covered_m2,
             "plot_m2": item.plot_m2,
             "ppm2": round(item.ppm2) if item.ppm2 else None,
+            "full_ppm2": round(item.full_ppm2) if item.full_ppm2 else None,
             "year_built": item.year_built,
             "condition": item.condition,
             "listed_at": stamp(item.listed_at),
@@ -177,8 +196,10 @@ class Exporter:
     def card(self, item: Item, brief: dict[str, Any]) -> dict[str, Any]:
         rows = sorted(self.listings[item.id], key=lambda r: (-_ALIVE[r["status"]], r["id"]))
         by_time = [(r["source"], r["id"]) for r in rows]
+        eased = vat.reduced(item.price_eur, item.vat, item.covered_m2) if item.price_eur else None
         return {
             "object": brief,
+            "reduced": {"eur": eased.eur, "why_not": eased.why_not} if eased else None,
             "listings": [self.listing(r) for r in rows],
             "prices": sorted(
                 (
@@ -227,8 +248,9 @@ class Exporter:
             if not options:
                 continue
             chosen = options[0]
-            if name == "price_eur":  # цена берётся по свежести, а не по месту на странице
-                chosen = next((o for o in options if o[3] == item.price_eur), chosen)
+            # Цена берётся по свежести, а не по месту на странице, и НДС — тот, что относится к этой цене.
+            if name in ("price_eur", "vat"):
+                chosen = next((o for o in options if o[3] == getattr(item, name)), chosen)
             others = {(o[1], o[3]) for o in options if o[3] != chosen[3]}
             result.append(fact(name, chosen[3], chosen[1], chosen[2], sorted(others, key=str)))
         if item.area_id:

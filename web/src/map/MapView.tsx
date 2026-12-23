@@ -7,8 +7,9 @@ import type { RealtObject } from "../contract";
 import type { Box } from "../lib/filters";
 import { euro, num, objects as objectsWord, shortEuro } from "../lib/format";
 import { title, verdictText } from "../lib/labels";
+import { type Basis, priceOf, priceText, taxed, withVat } from "../lib/price";
 import { filters, go, objectHref, page, setFilters } from "../lib/route";
-import { areaName, byId, hot, matched, setHot } from "../lib/state";
+import { areaName, basis, byId, hot, matched, setHot, vatRules } from "../lib/state";
 import { theme } from "../lib/theme";
 import { peers } from "../lib/peers";
 import { circle, Clusters, DEEPEST, type Pin, spread } from "./clusters";
@@ -51,20 +52,33 @@ function boxOf(items: readonly RealtObject[]): Box | null {
   return [Math.min(...lat) - pad, Math.min(...lng) - pad, Math.max(...lat) + pad, Math.max(...lng) + pad];
 }
 
-function describe(pin: Pin): string {
+function describe(pin: Pin, by: Basis): string {
   if (pin.object) {
     const o = pin.object;
-    return [o.price_eur == null ? "Цена не указана" : euro(o.price_eur), title(o), areaName(o.area_id), verdictText(o.valuation.verdict, o.valuation.diff_pct)].filter(Boolean).join(", ");
+    return [priceText(o, by), title(o), areaName(o.area_id), verdictText(o.valuation.verdict, o.valuation.diff_pct)].filter(Boolean).join(", ");
   }
   return `${objectsWord(pin.ids.length)}${pin.minPrice == null ? "" : `, от ${euro(pin.minPrice)}`}${pin.stacked ? ", место указано по району" : ""}`;
 }
 
-function draw(button: HTMLButtonElement, pin: Pin): void {
+/** Вторая строка метки: другая цена того же объекта или вопрос о налоге. Главная цена всегда первая и крупнее. */
+function second(o: RealtObject, by: Basis): string | null {
+  if (taxed(o)) return by === "full" ? `${shortEuro(o.price_eur!)} + НДС` : `${shortEuro(o.full_eur!)} с НДС`;
+  return o.vat_likely && o.price_eur != null ? "НДС?" : null;
+}
+
+function draw(button: HTMLButtonElement, pin: Pin, by: Basis): void {
   const text = document.createElement("span");
   if (pin.object) {
+    const price = priceOf(pin.object, by);
+    const more = second(pin.object, by);
     button.className = `pin pin-${pin.object.valuation.verdict}`;
-    text.textContent = pin.object.price_eur == null ? "?" : shortEuro(pin.object.price_eur);
+    text.textContent = price == null ? "?" : shortEuro(price);
     button.replaceChildren(text);
+    if (more) {
+      const small = document.createElement("small");
+      small.textContent = more;
+      button.append(small);
+    }
   } else {
     button.className = "pin pin-many";
     const n = document.createElement("b");
@@ -80,7 +94,7 @@ function draw(button: HTMLButtonElement, pin: Pin): void {
     }
     button.replaceChildren(n, text, mix);
   }
-  button.setAttribute("aria-label", describe(pin));
+  button.setAttribute("aria-label", describe(pin, by));
 }
 
 /** Просьба извне: показать на карте все подходящие объекты. */
@@ -161,7 +175,7 @@ export default function MapView({ onReady }: { onReady: () => void }) {
         button.type = "button";
         // Клавиатура ходит по списку: он полностью повторяет карту, и сотня остановок Tab не нужна.
         button.tabIndex = -1;
-        draw(button, pin);
+        draw(button, pin, basis.peek());
         button.addEventListener("click", (e) => { e.stopPropagation(); press(pin.key); });
         button.addEventListener("pointerenter", (e) => e.pointerType === "mouse" && setHot(markers.get(pin.key)?.pin.ids ?? []));
         button.addEventListener("pointerleave", () => setHot([]));
@@ -169,7 +183,10 @@ export default function MapView({ onReady }: { onReady: () => void }) {
         markers.set(pin.key, { marker, button, pin });
       }
       const shown = [...markers.values()];
-      const shift = spread(shown.map(({ pin }) => ({ ...map.project([pin.lng, pin.lat]), many: pin.object == null })));
+      const shift = spread(shown.map(({ pin }) => {
+        const { x, y } = map.project([pin.lng, pin.lat]);
+        return { x, y, many: pin.object == null, two: pin.object != null && second(pin.object, basis.peek()) != null };
+      }));
       shown.forEach(({ marker }, i) => marker.setOffset([0, shift[i]!]));
       zoomLevel = Math.floor(map.getZoom());
       highlight();
@@ -199,8 +216,18 @@ export default function MapView({ onReady }: { onReady: () => void }) {
     let shownScope = `${filters.peek().district}|${filters.peek().areas}`;
     let shownObject: number | null = null;
     let shownTheme = theme.peek();
+    let shownBasis = basis.peek();
     const stop = [
-      effect(() => { clusters = new Clusters(matched.value); render(); }),
+      effect(() => {
+        // Готовые метки живут, пока состав тот же. Сменилась главная цена — рисуем их заново.
+        if (basis.value !== shownBasis) {
+          shownBasis = basis.value;
+          for (const { marker } of markers.values()) marker.remove();
+          markers.clear();
+        }
+        clusters = new Clusters(matched.value, basis.value);
+        render();
+      }),
       effect(() => { void hot.value; void peers.value; void page.value; highlight(); }),
       // Выбор округа или района — единственный фильтр, который сам двигает карту.
       effect(() => {
@@ -265,12 +292,15 @@ export default function MapView({ onReady }: { onReady: () => void }) {
 
 function Legend() {
   return (
-    <ul class="legend" aria-label="Цвета на карте: цена относительно похожих">
-      <li><i class="mix-below" />дешевле похожих</li>
-      <li><i class="mix-near" />как у похожих</li>
-      <li><i class="mix-above" />дороже</li>
-      <li><i class="mix-insufficient" />мало данных</li>
-    </ul>
+    <div class="legend">
+      <p>{basis.value === "full" ? `Цены ${withVat(vatRules.value)}` : "Цены из объявлений"}</p>
+      <ul aria-label="Цвета на карте: цена относительно похожих">
+        <li><i class="mix-below" />дешевле похожих</li>
+        <li><i class="mix-near" />как у похожих</li>
+        <li><i class="mix-above" />дороже</li>
+        <li><i class="mix-insufficient" />мало данных</li>
+      </ul>
+    </div>
   );
 }
 

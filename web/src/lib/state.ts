@@ -7,6 +7,11 @@ import { filters } from "./route";
 /** «Сейчас» одно на всю страницу, чтобы список, карта и подписи не расходились. */
 export const now = signal(Date.now());
 
+/** Какую цену человек выбрал главной. Сигнал отдельный, чтобы метки и строки не перерисовывались от каждого фильтра. */
+export const basis = computed(() => filters.value.by);
+/** Ставки и пределы НДС, по которым посчитана выгрузка. */
+export const vatRules = computed(() => (manifest.signal.value.state === "ready" ? manifest.signal.value.value.vat : undefined));
+
 const NONE: readonly RealtObject[] = [];
 export const all = computed(() => (objectsFile.signal.value.state === "ready" ? objectsFile.signal.value.value.objects : NONE));
 export const byId = computed(() => new Map(all.value.map((o) => [o.id, o])));
@@ -15,10 +20,10 @@ export const byId = computed(() => new Map(all.value.map((o) => [o.id, o])));
 export const matched = computed(() => all.value.filter((o) => matches(o, filters.value, now.value)));
 /** Подходят и попадают в видимую область: это видит список. */
 export const listed = computed(() => {
-  const { box, at, sort } = filters.value;
-  return sorted(matched.value.filter((o) => inBox(o, box, at)), sort);
+  const { box, at, sort, by } = filters.value;
+  return sorted(matched.value.filter((o) => inBox(o, box, at)), sort, by);
 });
-export const withoutPlace = computed(() => sorted(matched.value.filter((o) => o.geo == null), filters.value.sort));
+export const withoutPlace = computed(() => sorted(matched.value.filter((o) => o.geo == null), filters.value.sort, filters.value.by));
 
 const areaMap = computed(() => new Map<string, Area>(areasFile.signal.value.state === "ready" ? areasFile.signal.value.value.areas.map((a) => [a.id, a]) : []));
 export const area = (id: string | null) => (id == null ? null : (areaMap.value.get(id) ?? null));

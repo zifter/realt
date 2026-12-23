@@ -4,21 +4,22 @@
  * Момент времени в UTC, ISO 8601: 2026-12-22T07:00:00Z или +00:00.
  */
 export type Time = string;
+export type Day = string;
+export type Url = string;
 export type Kind = "apartment" | "house";
 export type District = "paphos" | "limassol";
 export type Slug = string;
-export type EuroOrNull = number | null;
-/**
- * extra — цена без НДС; included — с НДС; none — НДС нет; null — неизвестно.
- */
-export type Vat = "extra" | "included" | "none" | null;
 export type Euro = number;
 export type NumberOrNull = number | null;
 export type Condition = "new" | "under_construction" | "off_plan" | "resale" | null;
 export type Verdict = "below" | "near" | "above" | "insufficient";
 export type Confidence = "high" | "medium" | "low" | null;
 export type Count = number;
-export type Url = string;
+export type EuroOrNull = number | null;
+/**
+ * extra — цена без НДС; included — с НДС; none — НДС нет; null — неизвестно.
+ */
+export type Vat = "extra" | "included" | "none" | null;
 export type FactField =
   | "price_eur"
   | "vat"
@@ -65,10 +66,9 @@ export type SampleStatus = "ok" | "insufficient";
  * Доля 0..1.
  */
 export type Share = number;
-export type Day = string;
 
 /**
- * Выгрузка Realt, версия 1. Каждое свойство корня — отдельный файл каталога выгрузки: manifest → manifest.json, objects → objects.json и так далее; object → objects/<id>.json.
+ * Выгрузка Realt, версия 1, дополнение 1. Каждое свойство корня — отдельный файл каталога выгрузки: manifest → manifest.json, objects → objects.json и так далее; object → objects/<id>.json.
  */
 export interface Export {
   manifest: Manifest;
@@ -84,6 +84,10 @@ export interface Export {
 export interface Manifest {
   contract: 1;
   /**
+   * Дополнение внутри версии: растёт, когда появляются необязательные поля. 1 — полная цена с НДС. Нет поля — выгрузка без дополнений.
+   */
+  revision?: number;
+  /**
    * true только у тестового набора. Сборка сайта для публикации такой набор отвергает.
    */
   synthetic: boolean;
@@ -96,10 +100,42 @@ export interface Manifest {
    * Через сколько часов после data_at сайт предупреждает, что данные устарели.
    */
   stale_after_hours: number;
+  vat?: VatRules;
   /**
    * Подпись геоданных, например «OpenStreetMap contributors, ODbL 1.0, 2026-12-21».
    */
   geo_source: string;
+}
+/**
+ * Ставки и пределы, по которым посчитаны полная цена и льгота. Сайт берёт числа отсюда, а не хранит свои.
+ */
+export interface VatRules {
+  /**
+   * Обычная ставка, %.
+   */
+  standard_pct: number;
+  /**
+   * Льготная ставка, %.
+   */
+  reduced_pct: number;
+  /**
+   * Льгота действует на столько первых м².
+   */
+  reduced_m2: number;
+  /**
+   * Льгота действует на столько первых евро цены без НДС.
+   */
+  reduced_eur: number;
+  /**
+   * Больше этой площади льготы нет совсем.
+   */
+  limit_m2: number;
+  /**
+   * Дороже этой цены льготы нет совсем.
+   */
+  limit_eur: number;
+  checked_on: Day;
+  source_url: Url;
 }
 /**
  * Все объекты со статусом active и missing.
@@ -130,14 +166,32 @@ export interface RealtObject {
   district: District;
   area_id: Slug | null;
   geo: Geo | null;
-  price_eur: EuroOrNull;
-  vat: Vat;
+  /**
+   * Цена из объявления.
+   */
+  price_eur: number | null;
+  /**
+   * Относится к price_eur: если источники спорят об одной и той же сумме, стоит extra.
+   */
+  vat: "extra" | "included" | "none" | null;
+  /**
+   * Полная цена. vat = extra — прибавлена обычная ставка, иначе равна price_eur. vat = null — налог мог не войти, ничего не прибавлено.
+   */
+  full_eur?: number | null;
+  /**
+   * НДС не указан, а жильё новое: налог, скорее всего, добавится к цене.
+   */
+  vat_likely?: boolean;
   /**
    * Последнее изменение цены: была from_eur, стала price_eur.
    */
   price_change: {
     at: Time;
     from_eur: Euro;
+    /**
+     * Прежняя полная цена: from_eur с тем же налогом, что у full_eur.
+     */
+    from_full_eur?: number | null;
   } | null;
   bedrooms: number | null;
   covered_m2: NumberOrNull;
@@ -146,6 +200,10 @@ export interface RealtObject {
    * Цена за м² крытой площади, €.
    */
   ppm2: number | null;
+  /**
+   * То же по полной цене.
+   */
+  full_ppm2?: number | null;
   year_built: number | null;
   condition: Condition;
   /**
@@ -192,6 +250,10 @@ export interface ValuationBrief {
 export interface ObjectFile {
   object: RealtObject;
   /**
+   * Есть, только когда НДС сверху.
+   */
+  reduced?: Reduced | null;
+  /**
    * @minItems 1
    */
   listings: [Listing, ...Listing[]];
@@ -206,6 +268,16 @@ export interface ObjectFile {
   facts: Fact[];
   valuation: Valuation;
   places: Place[];
+}
+/**
+ * Цена, если покупателю положена льгота. Имеет ли он на неё право, выгрузка не знает. eur = null — посчитать нельзя или льготы нет, причина в why_not.
+ */
+export interface Reduced {
+  eur: EuroOrNull;
+  /**
+   * no_area — площадь не указана; over_area и over_price — больше предела.
+   */
+  why_not: "no_area" | "over_area" | "over_price" | null;
 }
 export interface Listing {
   source: Slug;
@@ -252,9 +324,20 @@ export interface Valuation {
   verdict: Verdict;
   confidence: Confidence;
   diff_pct: NumberOrNull;
-  expected_eur: EuroOrNull;
   /**
-   * [низ, верх] обычной цены похожих.
+   * Ожидаемая цена в тех же условиях, что price_eur: если там НДС сверху, то и здесь без него.
+   */
+  expected_eur: number | null;
+  /**
+   * Ожидаемая полная цена. Сравнение идёт по полным ценам.
+   */
+  expected_full_eur?: number | null;
+  /**
+   * [низ, верх] обычной полной цены похожих.
+   */
+  range_full_eur?: [Euro, Euro] | null;
+  /**
+   * [низ, верх] обычной цены похожих в тех же условиях, что price_eur.
    */
   range_eur: [Euro, Euro] | null;
   n: Count;
@@ -290,6 +373,9 @@ export interface Peer {
   covered_m2: NumberOrNull;
   year_built: number | null;
   area_id: Slug | null;
+  vat?: Vat;
+  full_eur?: EuroOrNull;
+  full_ppm2?: EuroOrNull;
 }
 export interface Place {
   code: QualityCode;

@@ -203,8 +203,12 @@ def test_no_comparison_across_the_whole_district(market: list[Item]) -> None:
 
 
 def test_big_adjustments_lower_confidence(market: list[Item]) -> None:
-    near = v.Peer(market[0], 1.0, 4000, (0.02, -0.03))
-    far = v.Peer(market[1], 1.0, 4000, (0.30, -0.20))
+    def shifts(**known: float) -> tuple[float, ...]:
+        return (*(known.get(code, 0.0) for code in v.SHIFTS), 0.0)
+
+    # Налог — точная арифметика, поэтому непохожестью не считается.
+    near = v.Peer(market[0], 1.0, 4000, shifts(size=0.02, age=-0.03, vat=0.174))
+    far = v.Peer(market[1], 1.0, 4000, shifts(size=0.30, age=-0.20))
     subject = typical()
     assert v.stretch([near]) == pytest.approx(0.05)
     assert v.confidence(subject, "area", [near] * 15, 0.1) == "high"
@@ -257,4 +261,68 @@ def test_noise_separates_shift_from_spread() -> None:
 def test_money_looks_like_on_the_site(market: list[Item]) -> None:
     assert v.money(365_000) == "365\u202f000\u00a0€"
     texts = " ".join(map(str, judge(typical(), market)["reasons"]))  # type: ignore[call-overload]
-    assert "338\u202f000\u00a0€" in texts and "€3" not in texts
+    assert f"{402_220:_}".replace("_", "\u202f") + "\u00a0€" in texts and "€3" not in texts
+
+
+def taxed_town() -> list[Item]:
+    """Новостройки «+ НДС», а вторичка стоит столько же вместе с налогом: 300 000 € «+ НДС» против 357 000 €."""
+    return [
+        replace(i, vat="none", price_eur=round((i.price_eur or 0) * 1.19)) if i.condition == "resale" else i
+        for i in town(400)
+    ]
+
+
+def test_price_with_tax_inside_is_not_equal_to_price_plus_tax() -> None:
+    """Та же сумма в объявлении: у соседей налог сверху, а здесь его платить не нужно."""
+    market = taxed_town()
+    plus, free = (judge(typical(price_eur=338_000, vat=mark), market) for mark in ("extra", "none"))
+    assert plus["verdict"] == "near"
+    assert free["verdict"] == "below"
+    assert float(str(free["diff_pct"])) == pytest.approx((1 / 1.19 - 1) * 100, abs=4)
+    # Равные полные цены — равный вывод, как бы продавец их ни записал.
+    same = judge(typical(price_eur=402_220, vat="none"), market)
+    assert same["diff_pct"] == pytest.approx(plus["diff_pct"], abs=1)
+
+
+def test_expected_price_is_given_both_ways() -> None:
+    answer = judge(typical(price_eur=338_000, vat="extra"), taxed_town())
+    assert answer["expected_full_eur"] == pytest.approx(float(str(answer["expected_eur"])) * 1.19, abs=1500)
+    low, high = answer["range_full_eur"]  # type: ignore[misc]
+    assert low < 402_220 < high
+    peer = answer["peers"][0]  # type: ignore[index]
+    assert peer["full_eur"] == pytest.approx(
+        peer["price_eur"] * (1.19 if peer["vat"] == "extra" else 1), abs=1
+    )
+    assert any("прибавили 19 %" in str(line) for line in answer["reasons"])  # type: ignore[union-attr]
+
+
+def test_silent_new_homes_are_compared_as_they_are_priced() -> None:
+    """Застройщики без пометки просят столько же, сколько соседи «+ НДС»: это обычная цена, а не выгода."""
+    market = [replace(i, vat=None) if i.id % 4 == 1 else i for i in taxed_town()]
+    model = v.fit(market, "apartment", YEAR)
+    assert model and model.beta["vat_silent"] == pytest.approx(-math.log(1.19), abs=0.04)
+    silent = judge(typical(price_eur=338_000, vat=None), market)
+    assert silent["verdict"] == "near"
+    assert silent["expected_eur"] == silent["expected_full_eur"]  # налог к неизвестному не прибавлен
+    assert any("скорее всего, добавится" in str(line) for line in silent["reasons"])  # type: ignore[union-attr]
+
+
+def test_tax_included_in_a_new_home_is_not_sold_as_a_bargain() -> None:
+    answer = judge(typical(price_eur=338_000, vat="included"), taxed_town())
+    assert answer["confidence"] == "low"
+    assert any("пометка часто ошибочна" in str(line) for line in answer["reasons"])  # type: ignore[union-attr]
+
+
+def test_tax_is_a_separate_factor() -> None:
+    """Вторичку сравнили с новостройками: налог назван налогом, а не «состоянием»."""
+    new = [i for i in taxed_town() if i.condition != "resale"]
+    old = [i for i in taxed_town() if i.condition == "resale"][:40]
+    answer = judge(typical(condition="resale", year_built=2024, vat="none", price_eur=390_000), [*new, *old])
+    factors = {f["code"]: f["pct"] for f in answer["factors"]}  # type: ignore[union-attr,index]
+    assert factors["vat"] < -5  # среди похожих есть и вторичка
+
+
+def test_never_more_reasons_than_the_contract_allows(market: list[Item]) -> None:
+    subject = typical(price_eur=230_000, vat=None, condition=None, year_built=None, area_conflict=True)
+    answer = judge(subject, market, noise=v.Noise(15.0, 12.0, 2.0))
+    assert len(answer["reasons"]) <= v.MAX_REASONS  # type: ignore[arg-type]

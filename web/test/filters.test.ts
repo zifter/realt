@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { activeCount, EMPTY, format, inBox, matches, median, parse, sorted } from "../src/lib/filters";
+import { activeCount, cleared, EMPTY, format, inBox, matches, median, parse, sorted } from "../src/lib/filters";
 import { NOW, object } from "./make";
 
 const DAY = 86_400_000;
@@ -14,7 +14,7 @@ describe("адрес и фильтры", () => {
   it("всё, что записали в адрес, читается обратно", () => {
     const full = {
       ...EMPTY, district: "paphos", areas: ["chloraka", "kato-paphos"], kind: "house", price: [200000, 350000], beds: [2, 4], size: [80, null], ppm2: [null, 4000], year: [2005, 2020],
-      build: "resale", deal: ["below", "near"], dropped: true, fresh: 7, sort: "cheap", box: [34.7, 32.3, 34.9, 32.6], at: null,
+      build: "resale", deal: ["below", "near"], dropped: true, fresh: 7, sort: "cheap", by: "listing", box: [34.7, 32.3, 34.9, 32.6], at: null,
     } as const;
     expect(parse(format(full))).toEqual(full);
     expect(parse(format({ ...EMPTY, at: [34.7744, 32.4232] })).at).toEqual([34.7744, 32.4232]);
@@ -25,6 +25,18 @@ describe("адрес и фильтры", () => {
     const f = parse("?d=nicosia&kind=castle&price=abc&beds=9,-1,x,2&year=2020-2000&deal=good,below&fresh=9999&sort=zzz&box=1,2,3&at=5&area=<b>,ok");
     expect(f).toEqual({ ...EMPTY, beds: [2], year: [2000, 2020], deal: ["below"], areas: ["ok"] });
     expect(parse("?box=35,33,34,32").box).toBeNull();
+  });
+
+  it("старая ссылка без выбора цены открывается и считает по полной цене", () => {
+    expect(parse("?price=-450000&sort=cheap&ppm2=2000-")).toEqual({ ...EMPTY, price: [null, 450000], sort: "cheap", ppm2: [2000, null], by: "full" });
+    expect(parse("?by=что-то").by).toBe("full");
+  });
+
+  it("цена из объявления пишется в адрес, полная — нет; сброс её не трогает", () => {
+    expect(format({ ...EMPTY, price: [null, 450000], by: "listing" })).toBe("?price=-450000&by=listing");
+    expect(format({ ...EMPTY, by: "full" })).toBe("");
+    expect(cleared({ ...EMPTY, kind: "house", price: [1, 2], sort: "cheap", by: "listing" })).toEqual({ ...EMPTY, sort: "cheap", by: "listing" });
+    expect(activeCount({ ...EMPTY, by: "listing" })).toBe(0);
   });
 
   it("дополнительные параметры сохраняются рядом с фильтрами", () => {
@@ -50,6 +62,17 @@ describe("отбор", () => {
   it("границы включаются", () => {
     expect(fits({ price_eur: 300000 }, { price: [300000, 300000] })).toBe(true);
     expect(fits({ price_eur: 300001 }, { price: [null, 300000] })).toBe(false);
+  });
+
+  it("граница цены по умолчанию смотрит на полную цену, переключатель возвращает цену из объявления", () => {
+    const extra = { price_eur: 400000, full_eur: 476000, ppm2: 4000, full_ppm2: 4760, vat: "extra" } as const;
+    expect(fits(extra, { price: [null, 450000] })).toBe(false);
+    expect(fits(extra, { price: [null, 450000], by: "listing" })).toBe(true);
+    expect(fits(extra, { ppm2: [null, 4500] })).toBe(false);
+    expect(fits(extra, { ppm2: [null, 4500], by: "listing" })).toBe(true);
+    // Неизвестный НДС ничего не прибавляет, а в старой выгрузке полной цены нет вовсе.
+    expect(fits({ price_eur: 400000, full_eur: 400000, vat: null, vat_likely: true }, { price: [null, 450000] })).toBe(true);
+    expect(fits({ price_eur: 400000 }, { price: [null, 450000] })).toBe(true);
   });
 
   it("4 спальни означают «четыре и больше», студия — ноль", () => {
@@ -98,6 +121,13 @@ describe("порядок", () => {
     const list = [object({ id: 1, price_eur: null }), object({ id: 2, price_eur: 300000 }), object({ id: 3, price_eur: 200000 })];
     expect(ids(list, "cheap")).toEqual([3, 2, 1]);
     expect(ids(list, "dear")).toEqual([2, 3, 1]);
+  });
+
+  it("порядок по цене следует за выбранной ценой", () => {
+    const list = [object({ id: 1, price_eur: 300000, full_eur: 357000, ppm2: 3000, full_ppm2: 3570 }), object({ id: 2, price_eur: 330000, full_eur: 330000, ppm2: 3300, full_ppm2: 3300 })];
+    const order = (sort: "cheap" | "dear" | "ppm2", by: "full" | "listing") => sorted(list, sort, by).map((o) => o.id);
+    expect([order("cheap", "full"), order("dear", "full"), order("ppm2", "full")]).toEqual([[2, 1], [1, 2], [2, 1]]);
+    expect([order("cheap", "listing"), order("dear", "listing"), order("ppm2", "listing")]).toEqual([[1, 2], [2, 1], [1, 2]]);
   });
 
   it("выгода учитывает уверенность: грубая оценка не обгоняет надёжную", () => {
