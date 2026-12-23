@@ -153,4 +153,5 @@ def test_catalog_section_does_not_flip_the_kind(db: sqlite3.Connection, ingest: 
 
 def test_apartment_has_no_plot(db: sqlite3.Connection, ingest: Ingest) -> None:
     ingest.observe(seen(kind="apartment", plot_m2=101), T1)
+    ingest.observe(seen("detail", plot_m2=101), T2, detail=True)  # карточка вид жилья не назвала
     assert "plot_m2" not in json.loads(db.execute("SELECT current FROM listing").fetchone()[0])

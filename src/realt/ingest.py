@@ -72,8 +72,6 @@ class Ingest:
         full — места, которые мы сейчас прочитали целиком: чего в них больше нет, то источник убрал.
         """
         _check_place(obs)
-        if obs.get("kind") == "apartment":
-            obs.facts.pop("plot_m2", None)  # у квартиры агентства пишут так общую площадь, а не участок
         if detail:
             full = DETAIL
         elif segment:
@@ -95,6 +93,8 @@ class Ingest:
                 ):  # из «не подтверждено» объявление не возвращается: оно и не уходило
                     self._event(listing_id, at, "returned", old=row["status"])
                     self.count.returned += 1
+            if (obs.get("kind") or before.get("kind")) == "apartment":
+                obs.facts.pop("plot_m2", None)  # у квартиры агентства пишут так общую площадь, а не участок
             same_origin_changed = self._store_facts(listing_id, obs, at, full)
             after = self._effective(listing_id)
             self._diff(listing_id, at, before, after, same_origin_changed, is_new=row is None)

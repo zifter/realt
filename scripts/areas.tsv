@@ -56,7 +56,8 @@ omonoia	limassol	Омония	city	Omonia|Omonoia|Omonias	омони	Omonoia
 tsiflikoudia	limassol	Цифликудия	city	Tsiflikoudia	цифлик	Tsiflikoudia
 zakaki	limassol	Закаки	suburb	Zakaki|My Mall	закак	Zakachi
 agios-ioannis	limassol	Агиос-Иоаннис	city	Agios Ioannis|Ayios Ioannis	агиос и?о?ан	Agios Ioannis
-agios-georgios	limassol	Агиос-Георгиос	city	Agios Georgios|Agios Georgios Chavouzas|Chavouza|Havouza	агиос георг|хавуз	Agios Georgios
+agios-georgios	limassol	Агиос-Георгиос	city	Agios Georgios|Agios Georgios Chavouzas|Agios Georgios Havouzas|Agios Georgios (Havouzas)|Chavouza|Havouza	агиос георг|хавуз	-	34.6945,33.0100
+agios-georgios-village	limassol	Агиос-Георгиос (деревня)	village	Agios Georgios Lemesou (Village)|Agios Georgios (Village)|Agios Georgios Lemesou|Agios Georgios - Silikou		Agios Georgios	
 agios-spyridon	limassol	Агиос-Спиридон	city	Agios Spyridon|Agios Spiridon|Agios Spyridonas|Ayios Spyridonas|Ayios Spyridon	спиридон	Agios Spyridon
 agios-antonios	limassol	Агиос-Антониос	city	Agios Antonios	агиос антон	Agios Antonios
 apostolos-andreas	limassol	Апостолос-Андреас	city	Apostolos Andreas	апостолос андр	Apostolos Andreas
@@ -92,7 +93,7 @@ episkopi	limassol	Эпископи	suburb	Episkopi|Episkopi Limassol	эписк�
 trachoni	limassol	Трахони	suburb	Trachoni	трахон	Trachoni
 asomatos	limassol	Асоматос	suburb	Asomatos	асомат	Asomatos
 akrotiri	limassol	Акротири	coast	Akrotiri	акротир	Akrotiri	34.6008,32.9562
-tserkezoi	limassol	Церкези	suburb	Tserkezoi|Tserkezi|Fasouri|Tsekerzoi|Tserkezoi Lemesou	церкез|фасури	Tserkezoi
+tserkezoi	limassol	Церкези	suburb	Tserkezoi|Tserkezi|Fasouri|Tsekerzoi|Tserkezoi Lemesou	церкез|фасури	Tserkezoi	34.6526,32.9824
 kantou	limassol	Канту	hills	Kantou	\bканту\b	Kantou
 souni-zanakia	limassol	Суни-Занакия	hills	Souni|Souni-Zanakia|Zanakia|Souni Zanakia|Souni/Zanakia	суни|занаки	Souni	34.7349,32.8825
 palodeia	limassol	Палодия	hills	Palodeia|Palodia	палод	Palodeia
@@ -109,7 +110,7 @@ lania	limassol	Лания	village	Lania|Laneia	лани[яию]	Lania
 doros	limassol	Дорос	village	Doros|Dhoros		Doros
 kalo-chorio-lemesou	limassol	Кало-Хорио	village	Kalo Chorio|Kalo Chorio Lemesou|Kalo Horio	кало хорио	Kalo Chorio Lemesou
 sotira-lemesou	limassol	Сотира	village	Sotira|Sotira Lemesou|Sotira - Lemesou	сотира	Sotira
-agios-silas	limassol	Агиос-Силас	suburb	Agios Sylas|Agios Silas|Ayios Silas	силас	Agios Sylas
+agios-silas	limassol	Агиос-Силас	suburb	Agios Sylas|Agios Silas|Ayios Silas	силас	Agios Sylas	34.6997,32.964
 foini	limassol	Фини	village	Foini|Phini		Foini	34.8908,32.8367
 treis-elies	limassol	Трис-Элиес	village	Treis Elies|Tris Elies		Treis Elies
 nea-dimmata	paphos	Неа-Диммата	village	Nea Dimmata		Nea Dimmata	35.136,32.521
