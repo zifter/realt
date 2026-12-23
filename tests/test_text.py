@@ -26,6 +26,7 @@ def test_euros(raw: str, value: int | None) -> None:
         ("€300,000 + VAT", "extra"),
         ("No VAT", "none"),
         ("VAT included", "included"),
+        ("VAT: Not Applicable", "none"),
         ("VAT not included", "extra"),
         ("not including VAT", "extra"),
         ("No VAT for residents, otherwise plus VAT", None),
@@ -43,6 +44,8 @@ def test_vat(raw: str, value: str | None) -> None:
         ("Title deeds available", True),
         ("title deeds: not yet issued", False),
         ("without title deed", False),
+        ("Full Title Deeds\nNo VAT", True),
+        ("title deeds: no", False),
         ("deed", None),
     ],
 )

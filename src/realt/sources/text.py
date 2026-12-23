@@ -93,7 +93,7 @@ def vat(text: str) -> Hit | None:
         (
             (
                 "none",
-                r"\bno\s+v\.?a\.?t\b|v\.?a\.?t\.?[\s-]*(?:exempt|free|not applicable)|\bwithout v\.?a\.?t\b|без\s+НДС",
+                r"\bno\s+v\.?a\.?t\b|v\.?a\.?t\.?[\s:–-]*(?:exempt|free|not applicable)|\bwithout v\.?a\.?t\b|без\s+НДС",
             ),
             # «not including VAT» содержит «including VAT», поэтому сначала «сверху».
             (
@@ -136,12 +136,12 @@ def title_deed(text: str) -> Hit | None:
             (
                 False,
                 r"\b(?:no|without)\s+(?:separate\s+)?title\s*deeds?\b"
-                r"|title\s*deeds?\s*[:\-–(]?\s*(?:no\b|not\s+(?:yet|available|issued)|pending|in\s+process|under\s+issu\w+|will\s+be)",
+                r"|title\s*deeds?\s*[:\-–(]?\s*(?:no\b(?!\s+(?:v\.?a\.?t|commission|agent))|not\s+(?:yet|available|issued)|pending|in\s+process|under\s+issu\w+|will\s+be)",
             ),
             (
                 True,
                 r"title\s*deeds?\s*[:\-–(]?\s*(?:are\s+|is\s+)?(?:yes\b|available|ready|issued|in\s+(?:hand|place))"
-                r"|\b(?:with|ready|separate|clean|available|individual)\s+title\s*deeds?\b"
+                r"|\b(?:with|ready|separate|clean|clear|full|available|individual)\s+title\s*deeds?\b"
                 r"|титул\s+(?:в наличии|есть|готов)|есть\s+титул|\bс\s+титулом\b|^\s*титул\s*$",
             ),
         ),

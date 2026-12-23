@@ -23,7 +23,16 @@ SAME, MAYBE = 8.0, 6.5
 PRICE_WINDOW = 0.03
 # На досках один объект могут разместить несколько агентств; на сайте самого агентства повторов не ждём.
 BOARDS = frozenset(m.id for m in all_meta() if m.kind in ("portal", "telegram"))
-_AGENCY = {m.id: m.name.split()[0].lower() for m in all_meta() if m.kind == "agency"}
+# Слова, которые есть в названиях многих агентств: по ним одно от другого не отличить.
+_COMMON = frozenset({"cyprus", "buy", "property", "properties", "estates", "realty", "luxury", "villas"})
+
+
+def _marker(name: str) -> str | None:
+    """Слово, по которому агентство узнаётся в имени продавца на доске: «Cyprus Domus» → «domus»."""
+    return next((word for word in name.lower().split() if word not in _COMMON), None)
+
+
+_AGENCY = {m.id: marker for m in all_meta() if m.kind == "agency" and (marker := _marker(m.name))}
 
 
 @dataclass(frozen=True)
