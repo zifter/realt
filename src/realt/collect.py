@@ -339,13 +339,13 @@ class Crawl:
             self.ingest.still_live(listing_id, now())
 
     def _details(self) -> None:
-        """Карточки: сначала целевые цены и новые объявления, затем освежение давно не открывавшихся."""
+        """Карточки: сначала целевые цены — новые, затем давно не открывавшиеся, — и только потом соседние цены."""
         stale = (datetime.now(UTC) - timedelta(days=DETAIL_REFRESH_DAYS)).isoformat(timespec="seconds")
         rows = self.db.execute(
             """SELECT id, key, url, last_seen FROM listing WHERE source=? AND status='active' AND detail_attempts<?
                AND (detail_at IS NULL OR detail_at<?)
-               ORDER BY detail_at IS NOT NULL, detail_attempts,
-                 NOT (json_extract(current, '$.price_eur') BETWEEN ? AND ?), first_seen DESC, id LIMIT ?""",
+               ORDER BY NOT (json_extract(current, '$.price_eur') BETWEEN ? AND ?), detail_at IS NOT NULL,
+                 detail_attempts, first_seen DESC, id LIMIT ?""",
             (self.name, MAX_DETAIL_ATTEMPTS, stale, *CORE, max(self.details_left, 0)),
         ).fetchall()
         failures = 0

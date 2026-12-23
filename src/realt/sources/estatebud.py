@@ -19,6 +19,7 @@ LABELS = (
     "Plot", "Plot area", "Status", "Year of Construction", "Construction year", "Furnished", "Swimming pool",
     "Energy Efficiency Rating", "Energy efficiency", "Title deed", "Title deeds", "Living rooms", "Kitchens",
     "Toilets", "Floors", "Parking spaces", "Uncovered veranda", "Covered veranda", "For", "Area", "Price",
+    "Move in ready", "Covered veranda area",
 )  # fmt: skip
 STOP = re.compile(
     r"^(similar properties|contact us|contact agent|any question\?|interested in this property\?|agent)$",
@@ -30,6 +31,7 @@ FIELDS: tuple[tuple[str, tuple[str, ...], Callable[[str | None], float | None]],
     ("floor", ("floor",), text.whole),
     ("year_built", ("year of construction", "construction year"), text.whole),
     ("covered_m2", ("covered", "covered area", "total covered area"), text.square),
+    ("veranda_m2", ("covered veranda", "covered veranda area"), text.square),
     ("plot_m2", ("plot", "plot area"), text.square),
 )
 XHR = {"X-Requested-With": "XMLHttpRequest"}
@@ -181,6 +183,8 @@ class Estatebud(Source):
             self._inner_area(obs, table)
         if status and (hit := text.condition(status, status_field=True)):
             obs.add("condition", hit.value, hit.raw, "detail")
+        if not obs.get("year_built") and (due := re.search(r"\b20[0-4]\d$", table.get("move in ready", ""))):
+            obs.add("year_built", int(due[0]), f"move in ready: {table['move in ready']}", "detail")
         furnished = table.get("furnished", "").lower()
         obs.add(
             "furnished",
