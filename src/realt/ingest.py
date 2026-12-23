@@ -88,9 +88,11 @@ class Ingest:
             else:
                 listing_id = int(row["id"])
                 before = json.loads(row["current"])
-                if (
-                    row["status"] == "removed"
-                ):  # из «не подтверждено» объявление не возвращается: оно и не уходило
+                if at < row["last_seen"]:
+                    self._fill(listing_id, obs, before, at)
+                    return listing_id
+                # Из «не подтверждено» объявление не возвращается: оно и не уходило.
+                if row["status"] == "removed":
                     self._event(listing_id, at, "returned", old=row["status"])
                     self.count.returned += 1
             if (obs.get("kind") or before.get("kind")) == "apartment":
@@ -169,6 +171,13 @@ class Ingest:
         assert cursor.lastrowid
         self._event(cursor.lastrowid, at, "new")
         return cursor.lastrowid
+
+    def _fill(self, listing_id: int, obs: Observation, known: dict[str, Any], at: str) -> None:
+        """Наблюдение старше последнего (группу читаем заново): дополняет пустые поля, историю не трогает."""
+        obs.facts = {name: facts for name, facts in obs.facts.items() if name not in known}
+        self._store_facts(listing_id, obs, at, ())
+        current = json.dumps(self._effective(listing_id), ensure_ascii=False, sort_keys=True)
+        self.db.execute("UPDATE listing SET current=? WHERE id=?", (current, listing_id))
 
     def _store_facts(self, listing_id: int, obs: Observation, at: str, full: Collection[Origin]) -> set[str]:
         """Поля, где тот же источник поля теперь говорит другое."""

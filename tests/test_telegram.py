@@ -125,3 +125,20 @@ def test_size_and_kind_in_free_text(text: str, kind: str, beds: int, size: float
     obs = telegram.parse_message(GROUP, message(text))
     assert obs
     assert (obs.get("kind"), obs.get("bedrooms"), obs.get("covered_m2")) == (kind, beds, size)
+
+
+@pytest.mark.parametrize(
+    ("tail", "kind", "year"),
+    [
+        ("• 2 спальни\n• 2 этаж\n• новый дом 2026\n• кладовая", "apartment", 2026),
+        ("🔑готовность - июнь 2027\nпоследние доступные квартиры\nв доме всего 8 квартир", "apartment", 2027),
+        ("дом в 2 этажа, 3 спальни, построен 2015 год", "house", 2015),
+        ("дом: 1 этаж - кухня, 2 этаж - 3 спальни", "house", None),
+        ("Квартира, 1 спальня, рядом новые дома, звоните с 2026 вариантов много", "apartment", None),
+    ],
+)
+def test_building_is_not_a_house(tail: str, kind: str, year: int | None) -> None:
+    head = "7 - ПРОДАЖА - Лимассол, Закаки\nцена € 425 000 + НДС\n" + "Вид на море, рядом пляж и порт. " * 5
+    obs = telegram.parse_message(GROUP, message(f"{head}\n{tail}"))
+    assert obs
+    assert (obs.get("kind"), obs.get("year_built")) == (kind, year)

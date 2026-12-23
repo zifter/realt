@@ -155,3 +155,15 @@ def test_apartment_has_no_plot(db: sqlite3.Connection, ingest: Ingest) -> None:
     ingest.observe(seen(kind="apartment", plot_m2=101), T1)
     ingest.observe(seen("detail", plot_m2=101), T2, detail=True)  # карточка вид жилья не назвала
     assert "plot_m2" not in json.loads(db.execute("SELECT current FROM listing").fetchone()[0])
+
+
+def test_older_message_only_fills_the_gaps(db: sqlite3.Connection, ingest: Ingest) -> None:
+    ingest.observe(seen(price_eur=310_000), T1)
+    ident = ingest.observe(seen(price_eur=295_000), T3)
+    before = events(db)
+    assert ingest.observe(seen(price_eur=310_000, bedrooms=3, year_built=2027), T1) == ident
+    row = db.execute("SELECT current, last_seen, status FROM listing").fetchone()
+    current = json.loads(row["current"])
+    assert (current["price_eur"], current["bedrooms"], current["year_built"]) == (295_000, 2, 2027)
+    assert (row["last_seen"], row["status"]) == (T3, "active")
+    assert events(db) == before

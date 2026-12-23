@@ -194,6 +194,15 @@ FLAT = re.compile(
 )
 
 
+STOREY = re.compile(r"\b\d{1,2}(?:-?й)?\s+этаж\b|\b\d(?:st|nd|rd|th) floor\b", re.I)
+# «2015 год», «готовность — июнь 2027», «новый дом 2026»
+YEAR = re.compile(
+    r"\b((?:19[6-9]|20[0-3])\d)\s*(?:г\b|год)"
+    r"|(?:готовност|сдач|заселени|новый дом|постройк|completion|delivery)[^\d\n]{0,25}\b(20[0-3]\d)\b",
+    re.I,
+)
+
+
 def parse_message(group: Group, message: dict[str, Any]) -> Observation | None:
     """Факты из одного сообщения или None, если это не предложение жилья на продажу."""
     raw_text = message.get("text")
@@ -206,12 +215,21 @@ def parse_message(group: Group, message: dict[str, Any]) -> Observation | None:
     if not SALE.search(flat) or NOT_SALE.search(head) or NOT_HOME.search(head):
         return None
     obs = Observation(source=group.meta.id, key=fingerprint(flat), url=f"https://t.me/{group.chat}/{ident}")
-    kind = named = None
-    for part in (head, flat):  # начало сообщения важнее: дальше бывает «готовность дома» и «рядом дома»
-        for value, words in (("apartment", FLAT), ("house", HOUSE)):
-            if kind is None and (named := words.search(part)):
-                kind = value
-                obs.add("kind", kind, named.group(0), "text")
+    kind = None
+    # Начало сообщения важнее. Дальше «дом» часто означает здание: «готовность дома», «2 этаж, новый дом 2026».
+    # Один этаж — это квартира, а «1 этаж — кухня, 2 этаж — спальни» пишут про дом.
+    one_storey = len(set(STOREY.findall(flat))) == 1
+    for value, words, part in (
+        ("apartment", FLAT, head),
+        ("apartment", STOREY, flat if one_storey else ""),
+        ("house", HOUSE, head),
+        ("apartment", FLAT, flat),
+        ("house", HOUSE, flat),
+    ):
+        if named := words.search(part):
+            kind = value
+            obs.add("kind", kind, named.group(0), "text")
+            break
     prices = {value for line in body.splitlines() for value in text.all_euros(line) if value >= 50_000}
     if len(prices) == 1:
         price = prices.pop()
@@ -227,9 +245,8 @@ def parse_message(group: Group, message: dict[str, Any]) -> Observation | None:
     plot = re.search(r"(?:участок|plot)\D{0,12}(\d[\d ]{1,6})\s*(?:м2|м²|кв|m2|m²|sqm)", flat, re.I)
     if plot:
         obs.add("plot_m2", text.square(plot.group(1).replace(" ", "")), plot.group(0), "text")
-    year = re.search(r"\b((?:19[6-9]|20[0-3])\d)\s*(?:г\.?|год\w*|года постройки)", flat, re.I)
-    if year:
-        obs.add("year_built", int(year.group(1)), year.group(0), "text")
+    if year := YEAR.search(flat):
+        obs.add("year_built", int(year.group(1) or year.group(2)), year.group(0), "text")
     for field, hit_ in (
         ("vat", text.vat(flat)),
         ("condition", text.condition(flat)),
