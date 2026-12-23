@@ -107,6 +107,25 @@ def test_run_without_a_crawl_is_not_fresh_data(fakes: Fakes) -> None:
     assert not fakes.sent
 
 
+def test_card_does_not_contradict_itself() -> None:
+    item: Any = SimpleNamespace(
+        id=1, sources=("tg_paphos",), ppm2=4000.0, year_built=None, subtype=None, kind="apartment", plot_m2=None,
+        bedrooms=2, covered_m2=80.0, vat=None, area_id=None, district="paphos", lat=None, lng=None,
+        last_seen="2026-01-05T10:00:00+00:00",
+    )  # fmt: skip
+    pick: Any = SimpleNamespace(
+        reason="new", old_price_eur=None, price_eur=320_000, why="Цена как у 20 похожих", clarify=()
+    )
+
+    def card(verdict: str) -> Any:
+        analysis: Any = SimpleNamespace(brief=lambda _: {"verdict": verdict, "diff_pct": -9.6, "n": 20})
+        return digest.view(item, pick, analysis, MORNING, "1 из 1", None)
+
+    assert [label for _, label in card("near").stats] == ["за м²"]
+    assert [label for _, label in card("below").stats] == ["за м²", "к 20 похожим"]
+    assert card("near").footer.startswith("Сообщение от 5 января")
+
+
 def test_undelivered_cards_are_not_reported_as_sent(fakes: Fakes, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(Bot, "send", lambda *_: Reply("retry", wait=1_000_000_000))
     with pytest.raises(StepFailed, match="отправка"):

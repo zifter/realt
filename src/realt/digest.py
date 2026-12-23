@@ -95,12 +95,14 @@ def view(
     if item.year_built:
         stats.append((str(item.year_built), "год постройки"))
     brief = analysis.brief(item.id)
-    if brief["diff_pct"] is not None:
+    if brief["diff_pct"] is not None and brief["verdict"] != "near":  # про «как у похожих» сказано словами
         diff = round(brief["diff_pct"])
         sign = "−" if diff < 0 else "+" if diff > 0 else ""
         stats.append((f"{sign}{abs(diff)}\u00a0%", f"к {brief['n']} похожим"))
     kind = SUBTYPES.get(item.subtype or "") or KINDS.get(item.kind or "", "Жильё")
     plot = f"участок {size(item.plot_m2)}" if item.kind == "house" and item.plot_m2 else None
+    # У сообщения есть только его дата: заново его никто не подтверждал.
+    seen = "Сообщение от" if all(s.startswith("tg_") for s in item.sources) else "Проверено"
     return cards.CardView(
         badge=badge,
         tone=pick.reason,
@@ -113,7 +115,7 @@ def view(
         stats=tuple(stats),
         why=pick.why,
         clarify=", ".join(pick.clarify[:3]) or None,
-        footer=f"Проверено {date(datetime.fromisoformat(item.last_seen))} · цена предложения, не сделки",
+        footer=f"{seen} {date(datetime.fromisoformat(item.last_seen))} · цена предложения, не сделки",
         photo=photo,
     )
 

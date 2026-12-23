@@ -74,7 +74,7 @@ if [[ "$active" != "$release" ]]; then
   switch_to "$release"
 fi
 schedule
-# Держим три последние версии, кроме действующей и предыдущей.
+# Держим три последние версии, действующую, предыдущую и ту, на которой ещё идёт обход.
 for old in $(ls -1dt "$APP"/releases/*(/) | tail -n +4); do
-  [[ "$old" == "$(readlink "$APP/current")" || "$old" == "$(cat "$APP/previous" 2>/dev/null)" ]] || rm -rf "$old"
+  [[ "$old" == "$(readlink "$APP/current")" || "$old" == "$(cat "$APP/previous" 2>/dev/null)" ]] || pgrep -qf "$old/" || rm -rf "$old"
 done
