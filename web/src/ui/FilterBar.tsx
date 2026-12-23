@@ -210,7 +210,7 @@ function Menu({ label, active, children, wide }: { label: string; active: boolea
 function rangeLabel(name: RangeKey, short: string): string {
   const [low, high] = filters.value[name];
   const { show, unit } = RANGES[name];
-  const text = (n: number) => (name === "price" ? `${num(n / 1000)}к` : show(n));
+  const text = (n: number) => (name === "price" && n >= 1000 ? `${num(n / 1000)}к` : name === "price" ? num(n) : show(n));
   if (low == null && high == null) return short;
   // Граница по полной цене и по цене из объявления — разные условия, поэтому кнопка их различает.
   const tail = name === "price" && filters.value.by === "full" ? `${unit} с НДС` : unit;

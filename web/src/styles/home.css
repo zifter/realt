@@ -4,7 +4,9 @@
 .home { flex: 1; display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 0; }
 .filterbar { display: flex; align-items: center; gap: 8px; padding: 9px 16px; background: var(--surface); border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: none; }
 .filterbar-wide, .filterbar-quick { display: flex; gap: 8px; flex: none; }
-.reset { flex: none; padding: 8px; }
+.reset { flex: none; min-height: 36px; padding: 0 8px; }
+/* Число фильтров появляется внутри кнопки, соседние при этом остаются на месте. */
+.chip-main { justify-content: center; min-width: 126px; }
 .only-narrow { display: none !important; }
 .split { display: grid; grid-template-columns: minmax(420px, 36%) minmax(0, 1fr); min-height: 0; }
 .list-pane, .object-pane { overflow-y: auto; overscroll-behavior: contain; background: var(--surface); border-right: 1px solid var(--line); min-width: 0; }
@@ -22,6 +24,8 @@
 .rows { container-type: inline-size; }
 .row { display: grid; grid-template-columns: minmax(0, 1fr) 132px; gap: 4px 16px; padding: 13px 16px; border-bottom: 1px solid var(--line); text-decoration: none; scroll-margin-top: 60px; }
 .row:focus-visible { outline-offset: -3px; }
+/* Небольшая задержка, чтобы строки не вспыхивали под пальцем при прокрутке. */
+.row:active, .price-row:active, .peek-link:active { background: var(--sunk); transition: background-color 0ms 60ms; }
 .row[data-hot] { background: var(--accent-soft); }
 .row-main { display: grid; align-content: start; gap: 2px; min-width: 0; }
 .row-price { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; font-size: 19px; line-height: 1.25; letter-spacing: -0.01em; }
@@ -46,6 +50,14 @@
   .row-ppm2 { justify-self: end; line-height: 1.2; }
 }
 .more { margin: 16px; }
+.skeleton-rows { --x: 16px; gap: 0; padding: 0; }
+.skeleton-rows span {
+  height: 126px; border-radius: 0; border-bottom: 1px solid var(--line);
+  background:
+    linear-gradient(var(--sunk) 0 0) var(--x) 16px / 38% 18px no-repeat,
+    linear-gradient(var(--sunk) 0 0) var(--x) 48px / 62% 13px no-repeat,
+    linear-gradient(var(--sunk) 0 0) var(--x) 72px / 46% 13px no-repeat;
+}
 
 /* Панели фильтров */
 .panel { position: fixed; inset: auto; margin: 0; width: 320px; max-height: min(70dvh, 560px); overflow: auto; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--ink); box-shadow: var(--shadow); }
@@ -67,6 +79,7 @@
 .bins i[data-in] { background: var(--ink-3); }
 .checks { display: grid; gap: 2px; width: 100%; }
 .check { display: flex; align-items: center; gap: 10px; min-height: 36px; cursor: pointer; }
+@media (pointer: coarse) { .check { min-height: 44px; } }
 .check input { width: 18px; height: 18px; margin: 0; accent-color: var(--ink); }
 .check i { width: 12px; height: 12px; border-radius: 50%; }
 .check-count { margin-left: auto; color: var(--ink-3); font-size: 13px; font-variant-numeric: tabular-nums; }
@@ -80,7 +93,8 @@
 .map-tools { position: absolute; top: 12px; right: 12px; display: grid; justify-items: end; gap: 6px; }
 .tool { min-width: 40px; height: 40px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); font-size: 20px; line-height: 1; box-shadow: 0 1px 4px rgb(0 0 0 / 0.12); }
 .tool-wide { order: 3; padding: 0 12px; font-size: 14px; }
-.legend { position: absolute; left: 12px; bottom: 12px; display: grid; gap: 1px; max-width: min(calc(100% - 270px), 470px); padding: 6px 10px; border-radius: 8px; background: color-mix(in srgb, var(--surface) 92%, transparent); color: var(--ink-2); font-size: 12px; }
+.legend { position: absolute; left: 12px; bottom: 12px; display: grid; gap: 1px; max-width: min(calc(100% - 270px), 470px); padding: 6px 10px; border-radius: 8px; background: var(--surface); box-shadow: 0 1px 4px rgb(0 0 0 / 0.12); color: var(--ink-2); font-size: 12px; }
+.legend-toggle { display: none; }
 .legend ul { display: flex; flex-wrap: wrap; gap: 2px 12px; }
 .legend p { color: var(--ink); font-weight: 560; }
 .legend li { display: inline-flex; align-items: center; gap: 5px; }
@@ -110,6 +124,8 @@
 .pin-many > i { position: absolute; left: 0; right: 0; bottom: 0; display: flex; gap: 1px; height: 4px; }
 .pin-area { outline: 1.5px dashed var(--ink-3); outline-offset: 2px; }
 .maplibregl-marker { cursor: pointer; }
+/* Без transform: им библиотека карты ставит метку на место. */
+.pin:active, .price-pin:active { filter: brightness(0.88); }
 .pin[data-hot], .pin[data-chosen] { z-index: 5; box-shadow: 0 0 0 3px var(--accent), 0 3px 10px rgb(0 0 0 / 0.3); }
 .pin[data-chosen] { z-index: 6; background: var(--ink); color: var(--surface); }
 .pin-many[data-chosen] > span { color: inherit; }
@@ -148,6 +164,8 @@
 .worth-dot { position: absolute; top: 3px; width: 16px; height: 16px; margin-left: -8px; border-radius: 50%; box-shadow: 0 0 0 2px var(--surface) !important; }
 .worth-labels { position: absolute; left: 0; right: 0; bottom: 0; height: 20px; color: var(--ink-3); font-size: 12px; }
 .worth-labels span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+.worth-labels[data-tight] span:first-child { transform: translateX(calc(-100% - 5px)); }
+.worth-labels[data-tight] span:last-child { transform: translateX(5px); }
 .worth-note { display: flex; flex-wrap: wrap; gap: 4px 18px; color: var(--ink-2); font-size: 14px; }
 .sum { display: grid; max-width: 360px; font-variant-numeric: tabular-nums; }
 .sum > div { display: flex; justify-content: space-between; gap: 16px; padding: 5px 0; }
@@ -177,11 +195,14 @@
 .events li { display: grid; grid-template-columns: 104px 1fr; gap: 10px; font-size: 14px; }
 .events time { color: var(--ink-3); }
 
-.switch { position: fixed; left: 50%; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); z-index: 15; min-height: 46px; padding: 0 20px; border: 0; border-radius: 23px; background: var(--ink); color: var(--surface); font-weight: 560; white-space: nowrap; box-shadow: var(--shadow); transform: translateX(-50%); }
+.switch { position: fixed; left: 50%; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); z-index: 15; min-height: 46px; padding: 0 20px; border: 0; border-radius: 23px; background: var(--ink); color: var(--surface); font-weight: 560; white-space: nowrap; box-shadow: var(--shadow); transform: translateX(-50%); transition: transform 140ms var(--ease); }
+.switch:active { transform: translateX(-50%) scale(0.97); }
 .peek { position: absolute; left: 10px; right: 10px; bottom: calc(76px + env(safe-area-inset-bottom, 0px)); z-index: 8; display: none; border-radius: 12px; background: var(--surface); box-shadow: var(--shadow); }
-.peek-link { flex: 1; display: grid; gap: 2px; padding: 12px 0 12px 14px; text-decoration: none; min-width: 0; }
+.peek-link { flex: 1; display: grid; gap: 2px; padding: 12px 0 12px 14px; border-radius: 12px 0 0 12px; text-decoration: none; min-width: 0; }
 .peek-worth { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; margin-top: 4px; }
 
+/* Пока открыты фильтры, страница под ними не прокручивается. */
+html:has(.sheet[open]) { overflow: hidden; }
 .sheet { width: 100%; max-width: 560px; height: calc(100dvh - 24px); max-height: none; margin: auto auto 0; padding: 0; border: 0; border-radius: 16px 16px 0 0; background: var(--surface); color: var(--ink); overflow: hidden; }
 .sheet:focus-visible { outline: none; }
 .sheet[open] { transition: transform 280ms cubic-bezier(0.32, 0.72, 0, 1); @starting-style { transform: translateY(60px); } }
@@ -206,21 +227,32 @@
   .home { display: block; }
   .filterbar { position: sticky; top: var(--top); z-index: 10; padding: 7px 12px; }
   .split { display: block; min-height: calc(100dvh - var(--top) - 56px); background: var(--surface); }
+  .home[data-object]:not([data-view="map"]) .split { min-height: calc(100dvh - var(--top)); }
   .list-pane, .object-pane { overflow: visible; border: 0; }
-  .list-pane { padding-bottom: 80px; }
+  .list-pane { padding-bottom: calc(80px + env(safe-area-inset-bottom, 0px)); }
   .list-head { position: static; padding-left: 12px; }
   .row, .place-note, .basis { padding-left: 12px; padding-right: 12px; }
+  .skeleton-rows { --x: 12px; }
   .switch.only-narrow, .object-bar .only-narrow { display: inline-flex !important; align-items: center; gap: 8px; }
   .map-slot { display: none; }
   .home[data-object]:not([data-view="map"]) .filterbar, .home[data-object]:not([data-view="map"]) .switch { display: none !important; }
   .object-bar { top: var(--top); }
   #app:has(> .home[data-view="map"]) { display: flex; height: 100dvh; }
+  html:has(.home[data-view="map"]) { overscroll-behavior: none; }
   .home[data-view="map"] { display: grid; }
   .home[data-view="map"] .split { display: grid; grid-template-columns: 1fr; }
   .home[data-view="map"] .map-slot { display: block; }
   .home[data-view="map"] .list-pane, .home[data-view="map"] .object-pane { display: none; }
   .peek { display: flex; }
-  .legend { left: 8px; bottom: 74px; max-width: 170px; }
+  .legend { left: 10px; bottom: calc(74px + env(safe-area-inset-bottom, 0px)); max-width: 190px; padding: 0; border-radius: 9px; }
+  .legend-toggle { display: flex; align-items: center; gap: 5px; min-height: 40px; padding: 0 10px; border: 0; background: none; font-size: 13px; }
+  .legend-toggle .icon { width: 16px; height: 16px; margin-left: auto; transform: rotate(180deg); }
+  .legend[data-open] .legend-toggle { order: 1; }
+  .legend[data-open] .legend-toggle .icon { transform: none; }
+  .legend-toggle .mix-above { margin-left: 5px; }
+  .legend > :is(p, ul) { padding: 0 10px; }
+  .legend > p { padding-top: 9px; }
+  .legend:not([data-open]) > :is(p, ul) { display: none; }
   /* Снизу кнопка «Список» и карточка, поэтому авторство карты стоит вверху слева. */
   .map-canvas .maplibregl-ctrl-bottom-right { inset: 0 auto auto 0; }
   .map-canvas .maplibregl-ctrl-bottom-right .maplibregl-ctrl { margin: 10px 0 0 10px; }

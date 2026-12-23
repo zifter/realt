@@ -1,5 +1,5 @@
 import type { Area, Condition, District, FactField, FactValue, Kind, QualityCode, RealtObject, Source, Valuation, Vat, Verdict } from "../contract";
-import { m2, NBSP, percent, plural } from "./format";
+import { m2, NBSP, plural, wholePercent } from "./format";
 
 export const DISTRICT: Record<District, string> = { paphos: "Пафос", limassol: "Лимассол" };
 export const KIND: Record<Kind, string> = { apartment: "Квартира", house: "Дом" };
@@ -76,7 +76,7 @@ export function factValue(field: FactField, value: FactValue, areaName: (id: str
 export function verdictText(verdict: Verdict, diff: number | null): string {
   if (verdict === "insufficient" || diff == null) return "Мало данных для оценки";
   if (verdict === "near") return "Как у похожих";
-  return verdict === "below" ? `На ${percent(diff)} дешевле похожих` : `На ${percent(diff)} дороже похожих`;
+  return verdict === "below" ? `На ${wholePercent(diff)} дешевле похожих` : `На ${wholePercent(diff)} дороже похожих`;
 }
 
 export const isNewBuild = (c: Condition) => c === "new" || c === "under_construction" || c === "off_plan";

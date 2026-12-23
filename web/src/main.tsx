@@ -11,6 +11,8 @@ import { startRouter } from "./lib/route";
 import { startTheme } from "./lib/theme";
 
 startTheme();
+// Safari на айфоне включает :active, только если страница слушает касания: без этого кнопки не отзываются на нажатие.
+document.addEventListener("touchstart", () => {}, { passive: true });
 startRouter();
 sourcesFile.load();
 render(<App />, document.getElementById("app")!);

@@ -21,6 +21,13 @@ test("на карте все объекты с местом, авторство 
   expect(violations.map((v) => `${v.id}: ${v.nodes.slice(0, 3).map((n) => `${n.target.join(" ")} ${n.any[0]?.message ?? ""}`).join(" | ")}`)).toEqual([]);
   expect(await pinsTotal(page)).toBe(data.objects.objects.filter((o) => o.geo).length);
   await expect(page.locator(".maplibregl-ctrl-attrib")).toContainText("OpenStreetMap");
+  if (!isPhone(page)) return;
+  // На телефоне легенда — одна строка, чтобы не закрывать метки; целиком она открывается касанием.
+  await expect(page.locator(".legend li").first()).toBeHidden();
+  await page.getByRole("button", { name: /все обозначения/ }).click();
+  await expect(page.locator(".legend")).toContainText("только район");
+  await page.getByRole("button", { name: "Свернуть" }).click();
+  await expect(page.locator(".legend li").first()).toBeHidden();
 });
 
 test("нажатие на кластер приближает, список и адрес следуют за картой", async ({ page }) => {
@@ -116,6 +123,12 @@ test("слой цен: подписи по районам, объектов не
   await expect(page.locator(".price-card")).toContainText("€/м²");
   await expect(page.locator(".price-pin[data-chosen]")).toHaveCount(1);
   await expect(page).toHaveURL(/box=/);
+  // Карточка не закрывает ни выбранный район, ни кнопку, которая возвращает карту целиком.
+  const box = async (selector: string) => (await page.locator(selector).boundingBox())!;
+  const [card, all, chosen] = [await box(".price-card"), await box(".tool-wide"), await box(".price-pin[data-chosen]")];
+  const apart = (a: typeof card, b: typeof card) => a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y;
+  expect(apart(card, all), "карточка закрывает «Показать всё»").toBe(true);
+  if (isPhone(page)) expect(apart(card, chosen), "карточка закрывает выбранный район").toBe(true);
   await page.locator(".layer-switch.on-map").getByRole("button", { name: "Объекты" }).click();
   await expect(page.locator(".pin").first()).toBeVisible();
   await expect(page.locator(".price-pin")).toHaveCount(0);

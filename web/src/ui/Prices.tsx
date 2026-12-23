@@ -1,13 +1,13 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef } from "preact/hooks";
 import type { District, HeatArea, HeatFile, HeatLayer, Kind } from "../contract";
-import { heatFile } from "../lib/data";
+import { areasFile, heatFile } from "../lib/data";
 import { EMPTY, format } from "../lib/filters";
 import { count, num, objects as objectsWord, plural, ppm2, signed } from "../lib/format";
 import { halfText, homeText, layerOf, levelText, limitText, middleOf, tone } from "../lib/heat";
 import { DISTRICT, KINDS } from "../lib/labels";
 import { filters, focus, mapLayer, setFilters, setFocus, setMapLayer } from "../lib/route";
-import { narrow } from "../lib/screen";
+import { narrow, refocus } from "../lib/screen";
 import { all, area as areaOf } from "../lib/state";
 import { theme } from "../lib/theme";
 import { Icon, Ready } from "./bits";
@@ -104,7 +104,7 @@ export function PriceList() {
   useEffect(() => { if (chosen) pane.current?.querySelector(`[data-area="${chosen}"]`)?.scrollIntoView({ block: "nearest" }); }, [chosen]);
   return (
     <Ready of={heatFile} what="цены по районам" rows={8}>
-      {(file) => {
+      {(file) => <Ready of={areasFile} what="районы" rows={8}>{() => {
         const layer = layerOf(file, kindShown());
         if (!layer) return null;
         const only = filters.value.district;
@@ -120,7 +120,7 @@ export function PriceList() {
             ))}
           </div>
         );
-      }}
+      }}</Ready>}
     </Ready>
   );
 }
@@ -131,7 +131,7 @@ function closeCard(): void {
   // Фокус возвращаем на строку района, а на телефоне, где списка не видно, — на кнопку «Список».
   requestAnimationFrame(() => {
     const row = document.querySelector<HTMLElement>(`[data-area="${id}"]`);
-    (row?.offsetParent ? row : document.querySelector<HTMLElement>(".switch"))?.focus({ preventScroll: true });
+    refocus(row?.offsetParent ? row : document.querySelector<HTMLElement>(".switch"));
   });
 }
 
@@ -146,7 +146,7 @@ export function PriceCard() {
   useEffect(() => {
     // Нажали в списке телефона, и список спрятался: фокус не должен пропасть.
     const at = document.activeElement as HTMLElement | null;
-    if (!at?.offsetParent) close.current?.focus({ preventScroll: true });
+    if (!at?.offsetParent) refocus(close.current);
   }, [id]);
   if (!layer || !area) return null;
   const middle = middleOf(layer, area.district);

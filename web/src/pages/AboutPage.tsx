@@ -16,9 +16,10 @@ export function AboutPage() {
     <main class="page" id="main">
       <header class="page-head">
         <h1>О данных</h1>
-        {fresh ? <p>{fresh.stale ? "Данные устарели: последний обход закончился" : "Последний обход закончился"} {dateTime(fresh.at)} ({ago(fresh.at, now.value)}).{all.value.length ? ` На сайте ${num(all.value.length)} живых объектов.` : ""}</p> : null}
+        {fresh ? <p>{fresh.stale ? "Данные устарели: последний обход закончился" : "Последний обход закончился"} {dateTime(fresh.at)} ({ago(fresh.at, now.value)}).{all.value.length ? ` На сайте ${num(all.value.length)} живых объектов.` : objectsFile.signal.value.state === "loading" ? <span class="wait" aria-hidden="true"> На сайте 0 000 живых объектов.</span> : ""}</p>
+          : manifest.signal.value.state === "loading" ? <p class="wait" aria-hidden="true">Последний обход закончился 00 декабря в 00:00 (0 часов назад). На сайте 0 000 живых объектов.</p> : null}
       </header>
-      <Ready of={sourcesFile} what="источники" rows={8}>{(value) => <Sources file={value} />}</Ready>
+      <Ready of={sourcesFile} what="источники" rows={12}>{(value) => <Sources file={value} />}</Ready>
       <Ready of={methodFile} what="методика" rows={8}>{(value) => <Method file={value} />}</Ready>
       <section class="block" aria-labelledby="h-limits">
         <h2 id="h-limits">Чего здесь нет</h2>

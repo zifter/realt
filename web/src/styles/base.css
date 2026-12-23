@@ -24,6 +24,7 @@
   --series-3: #927000;
   --warn: #7a5200;
   --warn-soft: #fff3d6;
+  --edge: rgb(21 33 30 / 0.2);
   --shadow: 0 1px 2px rgb(21 33 30 / 0.08), 0 8px 24px rgb(21 33 30 / 0.12);
   --ease: cubic-bezier(0.23, 1, 0.32, 1);
   --top: 56px;
@@ -53,6 +54,7 @@
   --series-3: #b8973c;
   --warn: #f0c566;
   --warn-soft: #33290f;
+  --edge: rgb(0 0 0 / 0.7);
   --shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 10px 30px rgb(0 0 0 / 0.45);
 }
 
@@ -60,6 +62,8 @@
 html { -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; background: var(--bg); }
 body {
   margin: 0;
+  /* Телефон боком: вырез камеры не должен закрывать начало строк. */
+  padding: 0 env(safe-area-inset-right, 0px) 0 env(safe-area-inset-left, 0px);
   background: var(--bg);
   color: var(--ink);
   font: 400 15px/1.45 "Geologica Variable", system-ui, sans-serif;
@@ -90,7 +94,8 @@ h2 { scroll-margin-top: calc(var(--top) + 14px); }
   display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 40px; padding: 8px 16px; border: 1px solid var(--line-strong); border-radius: 8px;
   background: var(--surface); color: var(--ink); font-weight: 560; text-decoration: none; transition: transform 140ms var(--ease), background-color 140ms;
 }
-.button:active, .chip:active, .icon-button:active, .tool:active { transform: scale(0.97); }
+.button:active:not(:disabled), .chip:active, .icon-button:active, .tool:active { transform: scale(0.97); }
+.link:active { color: var(--ink-3); }
 .button:disabled { opacity: 0.45; cursor: default; }
 .button-main { background: var(--ink); border-color: var(--ink); color: var(--surface); }
 .button-quiet { border-color: transparent; background: none; }
@@ -100,6 +105,9 @@ h2 { scroll-margin-top: calc(var(--top) + 14px); }
   .button-main:hover:not(:disabled) { background: var(--ink-2); }
   .icon-button:hover { background: var(--sunk); }
   a:hover, .link:hover { text-decoration-color: currentColor; }
+  .top nav a:hover { color: var(--ink); }
+  .chip:hover:not([aria-pressed="true"], [data-active]), .tool:hover { border-color: var(--line-strong); background: var(--bg); }
+  .segments :is(button, a):hover { color: var(--ink); }
 }
 
 .skip { position: absolute; left: 8px; top: -60px; z-index: 50; padding: 8px 14px; border-radius: 8px; background: var(--ink); color: var(--surface); }
@@ -129,6 +137,7 @@ h2 { scroll-margin-top: calc(var(--top) + 14px); }
 
 .segments { display: inline-flex; padding: 2px; border-radius: 9px; background: var(--sunk); }
 .segments button { min-height: 32px; min-width: 36px; padding: 4px 11px; border: 0; border-radius: 7px; background: none; color: var(--ink-2); white-space: nowrap; }
+.segments button:active:not([aria-pressed="true"]), .segments a:active:not([aria-current]) { background: color-mix(in srgb, var(--surface) 60%, transparent); color: var(--ink); }
 .segments button[aria-pressed="true"] { background: var(--surface); color: var(--ink); font-weight: 560; box-shadow: 0 1px 2px rgb(21 33 30 / 0.16); }
 .chip { display: inline-flex; align-items: center; gap: 4px; min-height: 36px; padding: 5px 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); white-space: nowrap; transition: transform 140ms var(--ease); }
 .chip .icon { width: 16px; height: 16px; }
@@ -139,11 +148,19 @@ h2 { scroll-margin-top: calc(var(--top) + 14px); }
 @media (pointer: coarse) {
   input, select { font-size: 16px; }
   .chip, .segments button, .sort select { min-height: 40px; }
+  summary { padding-block: 12px; }
+  /* Строки остаются плотными, а нажимать можно рядом со ссылкой: пальцу нужно около 44 px. */
+  :is(.crumbs, .areas th, .ranking, .near) a { position: relative; }
+  :is(.crumbs, .areas th, .ranking, .near) a::before { content: ""; position: absolute; inset: -12px -4px; }
 }
 
 .skeleton { display: grid; gap: 12px; padding: 16px; }
 .skeleton span { height: 84px; border-radius: 8px; background: var(--sunk); animation: wait 1.4s ease-in-out infinite alternate; }
 @keyframes wait { to { opacity: 0.5; } }
+/* Место под то, что ещё грузится: размер уже готовый, текста пока не видно. */
+.wait { visibility: hidden; }
+.wait .parts-bar { visibility: visible; }
+.wait .parts-bar i { background: var(--sunk); }
 .notice { display: grid; gap: 10px; justify-items: start; max-width: 460px; padding: 32px 20px; }
 .notice-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
 .hints { display: grid; gap: 8px; }

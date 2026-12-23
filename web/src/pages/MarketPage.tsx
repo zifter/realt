@@ -7,7 +7,7 @@ import { dropsAnswer, EXPOSURE_NOTE, exposureAnswer, Market, MIN_SHARE, mixByAre
 import { all } from "../lib/state";
 import { Ready, Stat } from "../ui/bits";
 import { Columns, LineChart, Parts, RangeBar, type Series } from "../ui/charts";
-import { WorthParts } from "./AreasPage";
+import { WorthParts, WorthWait } from "./AreasPage";
 
 const DISTRICTS: District[] = ["paphos", "limassol"];
 const TONE = { paphos: 1, limassol: 2 } as const;
@@ -101,11 +101,12 @@ function useAreas(): Map<string, Area> {
 function Worth() {
   const areas = useAreas();
   const rows = useMemo(() => [...mixByArea(all.value)].flatMap(([id, mix]) => { const area = areas.get(id); return area && mix.known >= 20 ? [{ area, mix, low: mix.below / mix.known, high: mix.above / mix.known }] : []; }), [all.value, areas]);
-  if (!rows.length) return null;
+  const waiting = objectsFile.signal.value.state === "loading";
+  if (!rows.length && !waiting) return null;
   const list = (title: string, items: typeof rows) => (
     <div>
       <h3>{title}</h3>
-      <ol class="ranking">{items.map(({ area, mix }) => <li key={area.id}><a href={`/areas/${area.id}`}>{area.name}</a><WorthParts mix={mix} name={area.name} /><span class="muted">{num(mix.known)}</span></li>)}</ol>
+      <ol class="ranking" aria-busy={waiting}>{waiting ? Array.from({ length: 8 }, (_, i) => <li key={i}><span /><WorthWait /><span /></li>) : items.map(({ area, mix }) => <li key={area.id}><a href={`/areas/${area.id}`}>{area.name}</a><WorthParts mix={mix} name={area.name} /><span class="muted">{num(mix.known)}</span></li>)}</ol>
     </div>
   );
   return (

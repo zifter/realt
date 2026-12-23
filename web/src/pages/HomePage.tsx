@@ -4,7 +4,7 @@ import { areasFile, heatFile, objectsFile } from "../lib/data";
 import { num } from "../lib/format";
 import { title } from "../lib/labels";
 import { filters, focus, go, hrefFor, mapLayer, mobileView, objectHref, page, setFilters, setMobileView } from "../lib/route";
-import { narrow } from "../lib/screen";
+import { narrow, refocus } from "../lib/screen";
 import { byId, listed } from "../lib/state";
 import { Icon, Notice, Scale, VerdictText } from "../ui/bits";
 import { FilterBar } from "../ui/FilterBar";
@@ -80,7 +80,7 @@ export function HomePage() {
   const last = useRef<number | null>(null);
   useEffect(() => {
     // Закрыли карточку: фокус возвращается на строку, с которой её открыли.
-    if (id == null && last.current != null) document.getElementById(`o${last.current}`)?.focus({ preventScroll: true });
+    if (id == null && last.current != null) refocus(document.getElementById(`o${last.current}`));
     last.current = id;
   }, [id]);
   useEffect(() => {
