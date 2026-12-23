@@ -96,3 +96,84 @@ def test_contradiction_splits_group_back(db: sqlite3.Connection) -> None:
     put(db, "offer", "9", T2, bedrooms=3)
     assert dedupe.run(db)["split"] == 1
     assert objects(db)[a] != objects(db)[b]
+
+
+def test_agency_number_on_board_beats_everything(db: sqlite3.Connection) -> None:
+    board = put(db, "offer", "9", seller="Vivo Realty Cyprus", refs=["86537"], price_eur=320_000, bedrooms=3)
+    mine = put(db, "vivo", "77186537")
+    twin = put(db, "vivo", "77186538", price_eur=320_000, bedrooms=3)
+    assert dedupe.run(db)["merged"] == 1
+    found = objects(db)
+    assert found[board] == found[mine] != found[twin]
+
+
+def test_agency_number_is_read_the_way_each_agency_writes_it(db: sqlite3.Connection) -> None:
+    board = put(db, "offer", "9", seller="CYPRUS DOMUS", refs=["8716"], price_eur=320_000, bedrooms=3)
+    mine, longer = put(db, "domus", "8716"), put(db, "domus", "18716", price_eur=320_000, bedrooms=3)
+    dedupe.run(db)
+    found = objects(db)
+    assert found[board] == found[mine] != found[longer]
+
+
+def test_agency_number_splits_a_wrong_pair(db: sqlite3.Connection) -> None:
+    board, twin = put(db, "offer", "9", seller="FOX Smart Estate"), put(db, "fox", "35557")
+    assert dedupe.run(db)["merged"] == 1
+    put(db, "offer", "9", T2, seller="FOX Smart Estate", refs=["35556"])
+    mine = put(db, "fox", "35556", T2)
+    result = dedupe.run(db)
+    found = objects(db)
+    assert (result["split"], result["merged"]) == (1, 1)
+    assert found[board] == found[mine] != found[twin]
+
+
+TYPICAL: dict[str, Any] = {"price_eur": 300_000, "lat": None, "lng": None, "year_built": 2027}
+
+
+@pytest.mark.parametrize(
+    ("both", "merged"),
+    [
+        ({}, 0),  # цена, метры, район и год совпадают у каждой шестой случайной пары новостроек
+        ({"price_eur": 301_500}, 1),
+        ({"covered_m2": 85.4}, 1),
+        ({"subtype": "penthouse"}, 1),
+        ({"floor": 3}, 1),
+        ({"floor": 3, "year_built": None}, 0),
+        ({"lat": 34.837, "lng": 32.43}, 1),  # на этой точке больше никого нет
+        ({"kind": "house"}, 1),
+    ],
+)
+def test_usual_flats_need_one_rare_match(db: sqlite3.Connection, both: dict[str, Any], merged: int) -> None:
+    put(db, "vivo", "1", **(TYPICAL | both))
+    put(db, "kadis", "2", **(TYPICAL | both))
+    result = dedupe.run(db)
+    assert (result["merged"], result["maybe"]) == (merged, 1 - merged)
+
+
+def test_point_shared_by_many_listings_proves_nothing(db: sqlite3.Connection) -> None:
+    put(db, "vivo", "1")
+    put(db, "kadis", "2")
+    for n in range(2):
+        put(db, "purple", str(n), bedrooms=3, price_eur=400_000 + n * 50_000)
+    assert dedupe.run(db)["merged"] == 0
+
+
+def test_houses_with_different_plots_stay_apart(db: sqlite3.Connection) -> None:
+    house = {"kind": "house", "price_eur": 440_000, "bedrooms": 3, "covered_m2": 140}
+    put(db, "vivo", "1", plot_m2=171, **house)
+    put(db, "kadis", "2", plot_m2=160, **house)
+    assert dedupe.run(db)["merged"] == 0
+
+
+def test_new_rule_reviews_old_groups_once(db: sqlite3.Connection) -> None:
+    first, second = (put(db, s, k, **TYPICAL) for s, k in (("vivo", "1"), ("kadis", "2")))
+    third = put(db, "offer", "3", seller="Vivo Realty Cyprus", **TYPICAL)
+    dedupe.run(db)
+    assert len(set(objects(db).values())) == 2  # объявление Vivo на доске и на его сайте
+    db.execute("UPDATE listing SET object_id=(SELECT min(object_id) FROM listing)")
+    kept = objects(db)[first]
+    assert dedupe.run(db)["split"] == 0  # это правило прежние склейки уже проверило
+    db.execute("UPDATE dedupe_rules SET version=1")
+    assert dedupe.run(db)["split"] == 1
+    found = objects(db)
+    assert found[first] == found[third] == kept != found[second]
+    assert dedupe.run(db)["split"] == 0

@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 from conftest import crawled
 
-from realt import dedupe
+from realt import dedupe, locate
 from realt.ingest import Ingest
 from realt.jobs import StepFailed
 from realt.model import Gone, Observation
@@ -44,6 +44,7 @@ def export(db: sqlite3.Connection, folder: Path) -> dict[str, Any]:
             (T2,),
         )
     dedupe.run(db)
+    locate.run(db)
     Exporter(db, analytics.analyse(db, NOW), NOW).write(folder)
     data: dict[str, Any] = {p.stem: json.loads(p.read_text()) for p in folder.glob("*.json")}
     data["files"] = {int(p.stem): json.loads(p.read_text()) for p in (folder / "objects").glob("*.json")}
@@ -65,6 +66,15 @@ def test_history_and_sources_reach_the_card(db: sqlite3.Connection, tmp_path: Pa
     assert brief["geo"]["precision"] == "area"
     price = next(f for f in card["facts"] if f["field"] == "price_eur")
     assert (price["value"], price["others"]) == (290_000, [{"source": "offer", "value": 300_000}])
+
+
+def test_corrected_bedrooms_keep_the_source_value(db: sqlite3.Connection, tmp_path: Path) -> None:
+    put(db, "vivo", "1", title="Apartment 1+1", bedrooms=2)
+    data = export(db, tmp_path / "out")
+    [brief] = data["objects"]["objects"]
+    beds = next(f for f in data["files"][brief["id"]]["facts"] if f["field"] == "bedrooms")
+    assert (brief["bedrooms"], beds["value"], beds["origin"]) == (1, 1, "text")
+    assert beds["others"] == [{"source": "vivo", "value": 2}]
 
 
 def test_closed_source_and_private_fields_never_leak(db: sqlite3.Connection, tmp_path: Path) -> None:
@@ -109,6 +119,16 @@ def test_merged_number_becomes_alias(db: sqlite3.Connection, tmp_path: Path) -> 
     assert int(old) not in data["files"] and new in data["files"]
 
 
+def test_place_says_how_it_was_found(db: sqlite3.Connection, tmp_path: Path) -> None:
+    put(db, "offer", "1", lat=34.837, lng=32.43)  # точку одного неизвестного продавца проверить не на чем
+    put(db, "offer", "2", area_raw=None, bedrooms=3)
+    data = export(db, tmp_path / "out")
+    known, lost = sorted(data["objects"]["objects"], key=lambda o: o["bedrooms"])
+    assert (known["geo"]["level"], known["geo"]["method"], known["geo"]["blurred"]) == ("area", "area", False)
+    assert known["geo"]["radius_m"] >= 300 and data["files"][known["id"]]["places"]
+    assert lost["geo"] is None and data["files"][lost["id"]]["places"] == []
+
+
 def test_empty_result_does_not_replace_previous(db: sqlite3.Connection, tmp_path: Path) -> None:
     put(db, "vivo", "1")
     export(db, tmp_path / "out")
@@ -116,6 +136,27 @@ def test_empty_result_does_not_replace_previous(db: sqlite3.Connection, tmp_path
     with pytest.raises(StepFailed):
         export(db, tmp_path / "out")
     assert json.loads((tmp_path / "out/objects.json").read_text())["objects"]
+
+
+def test_feed_links_to_the_offer_with_the_shown_price(db: sqlite3.Connection, tmp_path: Path) -> None:
+    for n in range(60):
+        year = 2012 + n % 5
+        put(db, "vivo", str(n), T2, price_eur=300_000 + 1_500 * n, covered_m2=85 + n % 7, year_built=year)
+    good = {"covered_m2": 95, "year_built": 2016, "price_eur": 262_000, "lat": 34.841, "lng": 32.441}
+    put(db, "vivo", "good", T2, **good)
+    put(db, "offer", "good", T1, **good | {"price_eur": 270_000})
+    data = export(db, tmp_path / "out")
+    paphos, limassol = data["feed"]["cities"]
+    assert all(s["groups"] == [] for s in limassol["slices"])
+    common = paphos["slices"][0]
+    assert (common["kind"], common["beds"]) == (None, None)
+    assert common["checked"] == len(data["objects"]["objects"])
+    choice = next(c for c in data["feed"]["cards"] if c["object"]["price_eur"] == 262_000)
+    shown = {i["id"] for s in paphos["slices"] for group in s["groups"] for i in group["items"]}
+    assert shown == {c["object"]["id"] for c in data["feed"]["cards"]}
+    assert (choice["source"], choice["url"]) == ("vivo", "https://example.org/vivo/good")
+    assert choice["object"] in data["objects"]["objects"]
+    assert "Агентство" not in json.dumps(data["feed"], ensure_ascii=False)
 
 
 @pytest.mark.skipif(not SCHEMA.exists(), reason="контракт лежит в ветке сайта")
@@ -136,3 +177,35 @@ def test_files_match_contract(db: sqlite3.Connection, tmp_path: Path) -> None:
             for e in Draft202012Validator(rule).iter_errors(content)
         ]
         assert not errors, errors[:3]
+
+
+@pytest.mark.parametrize(
+    ("fields", "full", "likely", "reduced"),
+    [
+        ({"vat": "extra", "condition": "new"}, 357_000, False, {"eur": 315_000, "why_not": None}),
+        ({"vat": "included", "condition": "resale"}, 300_000, False, None),
+        ({"vat": "none"}, 300_000, False, None),
+        ({"condition": "off_plan"}, 300_000, True, None),
+        ({"condition": "resale"}, 300_000, False, None),
+    ],
+)
+def test_full_price_reaches_the_site(
+    db: sqlite3.Connection, tmp_path: Path, fields: dict[str, Any], full: int, likely: bool, reduced: Any
+) -> None:
+    put(db, "offer", "1", **fields)
+    data = export(db, tmp_path / "out")
+    [brief] = data["objects"]["objects"]
+    assert (brief["price_eur"], brief["full_eur"], brief["vat_likely"]) == (300_000, full, likely)
+    assert (brief["ppm2"], brief["full_ppm2"]) == (3529, round(full / 85))
+    [card] = data["files"].values()
+    assert card["object"] == brief and card["reduced"] == reduced
+
+
+def test_site_gets_the_rules_and_the_revision(db: sqlite3.Connection, tmp_path: Path) -> None:
+    put(db, "offer", "1", vat="extra")
+    put(db, "offer", "1", T2, vat="extra", price_eur=290_000)
+    data = export(db, tmp_path / "out")
+    assert (data["manifest"]["contract"], data["manifest"]["revision"]) == (1, 4)
+    assert data["manifest"]["vat"]["standard_pct"] == 19
+    [brief] = data["objects"]["objects"]
+    assert brief["price_change"]["from_full_eur"] == 357_000 and brief["full_eur"] == 345_100

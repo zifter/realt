@@ -3,7 +3,8 @@ import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import Ajv from "ajv/dist/2020.js";
 
-const FILES = ["manifest", "objects", "areas", "market", "trends", "official", "method", "sources"];
+const FILES = ["manifest", "objects", "areas", "market", "heat", "feed", "trends", "official", "method", "sources"];
+const SINCE = { heat: 2, feed: 3 }; // файл появился в этом дополнении контракта, в прежней выгрузке его может не быть
 const EMAIL = /[\w.+-]+@[\w-]+\.[a-z]{2,}/i;
 // Кипрские и международные номера. Адреса страниц проверяем отдельно: в них встречаются длинные номера объявлений.
 const PHONE = /(?:\+|\b00)\d[\d\s().-]{7,}\d|\b(?:357[\s-]?)?(?:9[4-9]|2[2-6])[\s-]?\d{3}[\s-]?\d{3}\b/;
@@ -61,6 +62,7 @@ export function validateExport(dir, { allowSynthetic = false } = {}) {
   };
 
   for (const name of FILES) {
+    if (SINCE[name] > (data.manifest?.revision ?? 0) && !existsSync(join(dir, `${name}.json`))) continue;
     const value = read(`${name}.json`, join(dir, `${name}.json`));
     if (value !== undefined && check(name, `${name}.json`, value)) data[name] = value;
   }
@@ -98,6 +100,24 @@ export function validateExport(dir, { allowSynthetic = false } = {}) {
   }
   for (const [old, id] of Object.entries(data.objects.aliases)) if (!present.has(id)) errors.push(`objects.json: замена ${old} → ${id} ведёт в никуда`);
   for (const row of data.market.rows) if (row.area_id && !areas.has(row.area_id)) errors.push(`market.json: района ${row.area_id} нет в areas.json`);
+  for (const { kind, areas: rows } of data.heat?.layers ?? []) for (const row of rows) if (!areas.has(row.area_id)) errors.push(`heat.json, ${kind}: района ${row.area_id} нет в areas.json`);
+  const picks = new Map((data.feed?.cards ?? []).map((card) => [card.object.id, card]));
+  for (const { object, source } of picks.values()) {
+    if (!ids.has(object.id)) errors.push(`feed.json: объекта ${object.id} нет в objects.json`);
+    if (object.status !== "active") errors.push(`feed.json: объект ${object.id} не продаётся`);
+    if (!sources.has(source)) errors.push(`feed.json: источника ${source} нет в sources.json`);
+  }
+  for (const { district, slices } of data.feed?.cities ?? [])
+    for (const { kind, beds, groups } of slices) {
+      const name = `feed.json, ${district}, ${kind ?? "всё"}, спален ${beds ?? "любое число"}`;
+      const items = groups.flatMap((g) => g.items);
+      if (new Set(items.map((i) => i.id)).size !== items.length) errors.push(`${name}: объект повторяется`);
+      for (const { id } of items) {
+        const o = picks.get(id)?.object;
+        if (!o) errors.push(`${name}: объекта ${id} нет в cards`);
+        else if (o.district !== district || (kind && o.kind !== kind) || (beds && Math.min(Math.max(o.bedrooms ?? 0, 1), 4) !== beds)) errors.push(`${name}: объекту ${id} здесь не место`);
+      }
+    }
   data.cards = cards;
   return { errors, data };
 }

@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { objectsFile } from "../lib/data";
-import { activeCount, EMPTY, type Filters, matches, median, SORTS, type Sort } from "../lib/filters";
+import { activeCount, cleared, EMPTY, type Filters, matches, median, SORTS, type Sort } from "../lib/filters";
 import { euro, num, objects as objectsWord, ppm2 } from "../lib/format";
+import { meterOf, priceOf } from "../lib/price";
 import { filters, setFilters } from "../lib/route";
+import { levelOf } from "../lib/place";
 import { all, areaName, listed, matched, now, withoutPlace } from "../lib/state";
 import { Notice, Ready } from "./bits";
+import { BasisChoice } from "./FilterBar";
 import { ObjectRow } from "./ObjectRow";
 
 const PAGE = 30;
@@ -28,8 +31,8 @@ function Listed() {
     return () => watcher.disconnect();
   }, [limit, signature, items.length > limit]);
 
-  const price = median(items.map((o) => o.price_eur));
-  const meter = median(items.map((o) => o.ppm2));
+  const price = median(items.map((o) => priceOf(o, f.by)));
+  const meter = median(items.map((o) => meterOf(o, f.by)));
   return (
     <>
       <div class="list-head">
@@ -44,6 +47,7 @@ function Listed() {
           </select>
         </label>
       </div>
+      <div class="basis"><span aria-hidden="true">Цены</span><BasisChoice /></div>
       <PlaceNote />
       {items.length ? (
         <ol class="rows">{items.slice(0, limit).map((o) => <ObjectRow key={o.id} o={o} />)}</ol>
@@ -65,9 +69,11 @@ function PlaceNote() {
     return <p class="place-note">Место этих объектов неизвестно, на карте их нет. <button type="button" class="link" onClick={() => setFilters({ at: null })}>Вернуться к карте</button></p>;
   if (f.at) {
     const names = [...new Set(listed.value.map((o) => areaName(o.area_id)).filter(Boolean))];
+    const vague = listed.value.every((o) => o.geo && levelOf(o.geo) === "area");
     return (
       <p class="place-note">
-        {names.length === 1 ? `Район ${names[0]}.` : "Одна точка."} Точного места в объявлениях нет, поэтому они стоят в центре района.{" "}
+        {names.length === 1 ? `Район ${names[0]}.` : "Одна точка."}{" "}
+        {vague ? "Точного места в объявлениях нет, поэтому они стоят в центре района." : "У этих объектов одно место: это один проект или соседние дома."}{" "}
         <button type="button" class="link" onClick={() => setFilters({ at: null })}>Показать соседние</button>
       </p>
     );
@@ -104,7 +110,7 @@ function Nothing() {
     .sort((a, b) => b.n - a.n)
     .slice(0, 3);
   return (
-    <Notice title="Под такие условия ничего нет" actions={activeCount(f) ? <button type="button" class="button" onClick={() => setFilters({ ...EMPTY, sort: f.sort })}>Сбросить все условия</button> : null}>
+    <Notice title="Под такие условия ничего нет" actions={activeCount(f) ? <button type="button" class="button" onClick={() => setFilters(cleared(f))}>Сбросить все условия</button> : null}>
       {hints.length ? (
         <ul class="hints">
           {hints.map((h) => <li key={h.name}><button type="button" class="link" onClick={() => setFilters({ ...h.patch, box: null, at: null })}>Без {h.name}: {objectsWord(h.n)}</button></li>)}

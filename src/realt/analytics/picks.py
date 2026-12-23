@@ -17,9 +17,10 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from realt import geo
 from realt.analytics.items import Item, moment
-from realt.analytics.value import same_offer
+from realt.analytics.value import MIN_GAP, same_offer
 
 Reason = Literal["new", "price_down", "returned"]
+CROWD = 4  # столько таких же за те же деньги рядом — и выгода весит вдвое меньше
 TRUST = {"high": 1.0, "medium": 0.8, "low": 0.5}
 IMPORTANT = ("price_eur", "covered_m2", "bedrooms", "area_id", "year_built", "condition", "vat", "title_deed")
 
@@ -70,7 +71,8 @@ class Pick:
     reason: Reason
     score: float
     parts: dict[str, float]
-    price_eur: int
+    price_eur: int  # из объявления
+    full_eur: int  # с НДС, если он сверху
     old_price_eur: int | None
     why: str
     clarify: tuple[str, ...]
@@ -131,7 +133,7 @@ def why_now(item: Item, since: datetime) -> Reason | None:
 
 def suits(item: Item, c: Criteria, year: int) -> bool:
     """Жёсткие условия. Неизвестное не отсекаем: оно попадёт в «уточнить» и снизит балл."""
-    price = item.price_eur or 0
+    price = item.full_eur or 0  # предел — это сколько придётся заплатить, поэтому с НДС
     state = item.condition
     if item.year_built is not None and item.year_built > year and state != "off_plan":
         state = "under_construction"  # «новое» с годом сдачи в будущем ещё не построено
@@ -166,7 +168,7 @@ def _pick(
     old = item.price_from if reason == "price_down" else None
     fall = (1 - item.price_eur / old) * 100 if old else 0.0
     parts = {
-        "price": _price(valuation),
+        "price": price_points(valuation),
         "area": _area(item, comfort, c),
         "fit": _fit(item, c),
         "fresh": {"new": 100.0, "returned": 50.0, "price_down": min(60 + 4 * fall, 100.0)}[reason],
@@ -181,23 +183,29 @@ def _pick(
         score=round(score, 1),
         parts={name: round(value, 1) for name, value in parts.items()},
         price_eur=item.price_eur,
+        full_eur=item.full_eur or item.price_eur,
         old_price_eur=old,
         why=_why(item, reason, fall, valuation, c),
-        clarify=tuple(_clarify(item, valuation)),
+        clarify=tuple(questions(item, valuation)),
     )
 
 
-def _price(valuation: Mapping[str, Any]) -> float:
+def price_points(valuation: Mapping[str, Any]) -> float:
     """50 — как у похожих, 100 — на 20 % дешевле. Чем ниже уверенность, тем ближе к 50; без оценки — 35.
 
-    Дешевле больше чем на 30 % — скорее скрытая причина или ошибка в площади, поэтому балл снова падает.
+    Дешевле больше чем на 30 % — скорее скрытая причина или ошибка в площади, поэтому балл снова падает. Если вывод —
+    «как у похожих», большое отличие выгодой не считаем: оно не подтвердилось или меньше обычной ошибки.
     """
     if valuation["diff_pct"] is None:
         return 35.0
     cheaper = -valuation["diff_pct"]
+    if valuation["verdict"] == "near":
+        cheaper = min(cheaper, 100 * MIN_GAP)
     gain = min(max(cheaper / 20, -1.0), 1.0)
     if cheaper > 30:
         gain = max(1 - (cheaper - 30) / 15, 0.0)
+    if gain > 0 and valuation.get("twins"):
+        gain *= CROWD / (CROWD + valuation["twins"]["same"])
     return 50.0 + 50.0 * gain * TRUST[valuation["confidence"]]
 
 
@@ -234,6 +242,8 @@ def _why(item: Item, reason: Reason, fall: float, valuation: Mapping[str, Any], 
     if valuation["verdict"] == "below":
         note = ", но сравнение неточное" if valuation["confidence"] == "low" else ""
         facts.append(f"на {abs(diff):.0f} % дешевле {valuation['n']} похожих{note}")
+    elif "usual_price" in valuation["warnings"]:
+        facts.append("цена обычная для района")
     elif diff is not None:
         facts.append(f"цена как у {valuation['n']} похожих")
     if item.area_id in c.areas_best and item.area_id in geo.areas():
@@ -246,12 +256,12 @@ def _why(item: Item, reason: Reason, fall: float, valuation: Mapping[str, Any], 
     return text[0].upper() + text[1:]
 
 
-def _clarify(item: Item, valuation: Mapping[str, Any]) -> list[str]:
+def questions(item: Item, valuation: Mapping[str, Any]) -> list[str]:
     asks = []
-    if item.vat is None:
+    if item.vat is None and item.new_build is not False:  # со вторичного жилья НДС не берут
         asks.append("входит ли НДС в цену")
-    elif item.vat == "extra":
-        asks.append("сколько НДС добавится к цене")
+    elif item.vat_doubtful:
+        asks.append("точно ли НДС уже в цене")
     if item.title_deed is None:
         asks.append("есть ли титул")
     elif item.title_deed is False:
@@ -266,6 +276,8 @@ def _clarify(item: Item, valuation: Mapping[str, Any]) -> list[str]:
         asks.append("площадь")
     elif item.area_conflict:
         asks.append("какая площадь верная: источники расходятся")
+    elif "size_large" in valuation["warnings"]:
+        asks.append("какая площадь без веранд")
     if item.area_id is None:
         asks.append("где именно находится")
     if valuation["verdict"] == "below" and valuation["diff_pct"] <= -20:

@@ -4,7 +4,7 @@
 * ошибка загрузки никогда не меняет статус объявления;
 * снятым объявление становится только после явного ответа источника (Gone);
 * повторное наблюдение без изменений не создаёт событий;
-* появление более точного источника поля — уточнение, а не изменение объявления.
+* появление более точного источника поля и новый разбор старой карточки — уточнение, а не изменение объявления.
 """
 
 from __future__ import annotations
@@ -27,6 +27,9 @@ TRACKED = (
 )  # fmt: skip
 # Для цены важна свежесть, а не место: последнее наблюдение заменяет прежние.
 FRESHEST = frozenset({"price_eur"})
+# Такое время чтения ставит миграция, когда разбор карточек поумнел. Отличия при первом перечитывании — его
+# заслуга, а не правка в объявлении, поэтому событий, кроме цены, нет.
+REREAD = "2026-01-01T00:00:00+00:00"
 
 
 @dataclass
@@ -98,6 +101,8 @@ class Ingest:
             if (obs.get("kind") or before.get("kind")) == "apartment":
                 obs.facts.pop("plot_m2", None)  # у квартиры агентства пишут так общую площадь, а не участок
             same_origin_changed = self._store_facts(listing_id, obs, at, full)
+            if detail and row and row["detail_at"] == REREAD:
+                same_origin_changed.clear()
             after = self._effective(listing_id)
             self._diff(listing_id, at, before, after, same_origin_changed, is_new=row is None)
             self.db.execute(

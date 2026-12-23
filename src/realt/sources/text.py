@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable
+from datetime import date
 from typing import NamedTuple
 
 from selectolax.lexbor import LexborHTMLParser, LexborNode
@@ -93,7 +94,7 @@ def vat(text: str) -> Hit | None:
         (
             (
                 "none",
-                r"\bno\s+v\.?a\.?t\b|v\.?a\.?t\.?[\s-]*(?:exempt|free|not applicable)|\bwithout v\.?a\.?t\b|без\s+НДС",
+                r"\bno\s+v\.?a\.?t\b|v\.?a\.?t\.?[\s:–-]*(?:exempt|free|not applicable)|\bwithout v\.?a\.?t\b|без\s+НДС",
             ),
             # «not including VAT» содержит «including VAT», поэтому сначала «сверху».
             (
@@ -108,25 +109,84 @@ def vat(text: str) -> Hit | None:
     )
 
 
-_CONDITIONS: tuple[tuple[str, str], ...] = (
-    ("off_plan", r"\boff[\s-]?plan\b"),
-    ("under_construction", r"\bunder[\s-]construction\b|\bстроящ\w+|\bв стадии строительства"),
-    ("resale", r"\bre-?sale\b|\bвторичк\w+"),
-    ("new", r"\bkey[\s-]?ready\b|\bready key\b|\bbrand[\s-]new\b|\bnewly built\b|\bпод ключ\b"),
+class Completion(NamedTuple):
+    """Срок сдачи: год, если он назван, и главное — впереди этот срок или уже прошёл."""
+
+    year: int | None
+    future: bool | None  # None — этот год, но месяц не назван
+    raw: str
+
+
+_MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
+_DONE = r"\b(?:complet(?:ion|ed)|compeltion|deliver(?:y|ed)|hand(?:ed)?[\s-]?over|move[\s-]in ready|ready (?:by|in|from))\b"
+_DUE = re.compile(
+    _DONE
+    + r"(?P<when>[^.!?€%]{0,45}?(?:\d{1,2}[./-]){0,2})\b(?P<year>20[0-4]\d)\b(?!\s*(?:sq|m²|m2|€|euro))",
+    re.I,
+)
+_TERM = re.compile(
+    r"\b(?:complet(?:ion|ed)|compeltion|deliver(?:y|ed))\b[^.!?€%]{0,30}?\b\d{1,2}(?:\s*[–-]\s*\d{1,2})?\s*months?\b(?!\s+ago)",
+    re.I,
+)
+# Сдают не дом, а что-то рядом или ремонт.
+_OTHER = re.compile(
+    r"renovat|refurb|\bmall\b|casino|marina|golf|universit|highway|hospital|school|payment", re.I
 )
 
 
-def condition(text: str, *, status_field: bool = False) -> Hit | None:
+def completion(text: str, today: date) -> Completion | None:
+    """«Completion date: Q1 2028», «scheduled for completion in October 2027», «Delivery: 18 months»."""
+    for match in _DUE.finditer(text):
+        around = text[max(match.start() - 60, 0) : match.end()]
+        if _OTHER.search(re.split(r"[.!?]\s", around)[-1]):
+            continue
+        when, year = match["when"].lower(), int(match["year"])
+        month = next((n for n, name in enumerate(_MONTHS, 1) if re.search(rf"\b{name}", when)), None)
+        if quarter := re.search(r"\bq([1-4])\b", when):
+            month = int(quarter[1]) * 3
+        elif digits := re.search(r"\b(\d{1,2})[./-]$", when):
+            month = int(digits[1]) if int(digits[1]) <= 12 else None
+        elif re.search(r"\bend of\b", when):
+            month = month or 12
+        if year != today.year:
+            future: bool | None = year > today.year
+        else:
+            future = month > today.month if month else None
+        return Completion(year, future, " ".join(match[0].split())[:80])
+    if (term := _TERM.search(text)) and not _OTHER.search(term[0]):
+        return Completion(None, True, " ".join(term[0].split())[:80])
+    return None
+
+
+_CONDITIONS: tuple[tuple[str, str], ...] = (
+    ("off_plan", r"\boff[\s-]?plan\b|\bpre[\s-]?sales?\b|\bstatus:? starting soon\b"),
+    ("under_construction", r"\bunder[\s-]construction\b|\bстроящ\w+|\bв стадии строительства"),
+    # «strong rental and resale potential» — это про выгоду, а не про вторичное жильё.
+    (
+        "resale",
+        r"(?<!and )(?<!or )\bre-?sale\b(?!\s+(?:potential|value|prospect|opportunit|market|and\b|or\b))|\bвторичк\w+",
+    ),
+    ("new", r"\bkey[\s-]?ready\b|\bready key\b|\bпод ключ\b"),
+)
+# «Brand-new» пишут и про дом, которого ещё нет: слово решает, только если о стройке не сказано.
+_BRAND_NEW = r"\bbrand[\s-]new\b|\bnewly built\b"
+
+
+def condition(text: str, *, status_field: bool = False, due: Completion | None = None) -> Hit | None:
     """Состояние. Для явного поля «Status» достаточно одного слова, для описания нужна однозначность."""
     if status_field and re.fullmatch(r"\s*(new|completed|ready)\s*", text, re.I):
         return Hit("new", text.strip())
-    found = [(value, m.group(0)) for value, pattern in _CONDITIONS if (m := re.search(pattern, text, re.I))]
-    values = {value for value, _ in found}
-    if len(values) == 1:
-        return Hit(*found[0])
-    if values == {"off_plan", "under_construction"}:
-        return Hit("under_construction", found[1][1])
-    return None
+    found = {value: m.group(0) for value, pattern in _CONDITIONS if (m := re.search(pattern, text, re.I))}
+    building = found.keys() & {"off_plan", "under_construction"}
+    if due and due.future and "resale" not in found:
+        found.pop("new", None)  # «под ключ» со сдачей через год — обещание, а не состояние
+        if not building:
+            return Hit("under_construction", due.raw)
+    elif not building and (brand := re.search(_BRAND_NEW, text, re.I)):
+        found.setdefault("new", brand.group(0))
+    if building == found.keys() and "under_construction" in found:
+        return Hit("under_construction", found["under_construction"])
+    return Hit(*next(iter(found.items()))) if len(found) == 1 else None
 
 
 def title_deed(text: str) -> Hit | None:
@@ -136,12 +196,12 @@ def title_deed(text: str) -> Hit | None:
             (
                 False,
                 r"\b(?:no|without)\s+(?:separate\s+)?title\s*deeds?\b"
-                r"|title\s*deeds?\s*[:\-–(]?\s*(?:no\b|not\s+(?:yet|available|issued)|pending|in\s+process|under\s+issu\w+|will\s+be)",
+                r"|title\s*deeds?\s*[:\-–(]?\s*(?:no\b(?!\s+(?:v\.?a\.?t|commission|agent))|not\s+(?:yet|available|issued)|pending|in\s+process|under\s+issu\w+|will\s+be)",
             ),
             (
                 True,
                 r"title\s*deeds?\s*[:\-–(]?\s*(?:are\s+|is\s+)?(?:yes\b|available|ready|issued|in\s+(?:hand|place))"
-                r"|\b(?:with|ready|separate|clean|available|individual)\s+title\s*deeds?\b"
+                r"|\b(?:with|ready|separate|clean|clear|full|available|individual)\s+title\s*deeds?\b"
                 r"|титул\s+(?:в наличии|есть|готов)|есть\s+титул|\bс\s+титулом\b|^\s*титул\s*$",
             ),
         ),
@@ -158,6 +218,9 @@ def year_built(text: str) -> Hit | None:
     return Hit(int(match.group(1)), match.group(0)[:80]) if match else None
 
 
+# Пишут и «Semi- Detached», и «semi - detached», и с опечаткой: «semi-derached».
+_SEMI = r"\b(?:semi|link(?:ed)?)[\s-]*de[rt]ac\w+"
+
 SUBTYPES: tuple[tuple[str, str, str], ...] = (
     # (подтип, вид, правило). Порядок важен: более узкие раньше.
     ("penthouse", "apartment", r"\bpent[\s-]?house\b|пентхаус"),
@@ -166,7 +229,7 @@ SUBTYPES: tuple[tuple[str, str, str], ...] = (
     ("maisonette", "house", r"\bmaisonn?ette\b|мезонет"),
     ("bungalow", "house", r"\bbungalow\b|бунгало"),
     ("townhouse", "house", r"\btown[\s-]?house\b|таунхаус"),
-    ("semi_detached", "house", r"\b(?:semi|link)[\s-]?detached\b"),
+    ("semi_detached", "house", _SEMI),
     ("villa", "house", r"\bvilla\b|вилл[аыу]"),
     ("detached", "house", r"\bdetached\b"),
 )
@@ -178,6 +241,18 @@ def subtype(text: str, kind: str | None = None) -> Hit | None:
         if match and (kind is None or kind == of_kind):
             return Hit(name, match.group(0))
     return None
+
+
+def shares_wall(title: str) -> bool:
+    """Дом с общей стеной: половина, таунхаус, мезонет. «Semi-detached villa» — тоже, хотя вид у неё «вилла»."""
+    pattern = rf"{_SEMI}|\bmaisonn?ette|\btown[\s-]?house|\bterraced\b|мезонет|таунхаус"
+    return re.search(pattern, title, re.I) is not None
+
+
+def bedrooms_before_plus(title: str) -> int | None:
+    """«1+1», «2 + 1 Bedroom»: спальни и ещё одна комната без окна или кабинет. Число спален — до плюса."""
+    match = re.search(r"(?<![\d+/.])(\d)\s*\+\s*1(?![\d.])", title)
+    return int(match.group(1)) if match else None
 
 
 _BED_WORDS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6}
@@ -195,6 +270,49 @@ def bedrooms(text: str) -> Hit | None:
         return Hit(_BED_WORDS.get(token) or int(token), match.group(0))
     match = re.search(r"\bstudio\b", text, re.I)
     return Hit(0, match.group(0)) if match else None
+
+
+def studio(body: str) -> Hit | None:
+    """Заголовок не назвал спальни: «contemporary third-floor studio apartment» в начале описания — студия."""
+    match = re.search(r"\bstudio (?:apartment|flat)\b(?!s)", body[:600], re.I)
+    return Hit(0, match.group(0)) if match and not bedrooms(body[:600].replace(match.group(0), "")) else None
+
+
+_ORDINALS = {"ground": 0, "first": 1, "second": 2, "third": 3, "fourth": 4, "fifth": 5, "sixth": 6}
+_FLOOR = re.compile(
+    r"\b(?:on|occupying)\s+(?:the\s+)?(?P<a>first|second|third|fourth|fifth|sixth|\d{1,2}(?:st|nd|rd|th))[\s-]+floor\b(?!\s+of\s+the\s+maisonette)"
+    r"|\b(?P<b>ground|first|second|third|fourth|fifth|sixth|\d{1,2}(?:st|nd|rd|th))[\s-]+floor\s+(?:[\w-]+\s+){0,3}?"
+    r"(?:apartment|flat|unit|residence|penthouse|studio)\b",
+    re.I,
+)
+_VERANDA = re.compile(
+    r"(?<!un)(?<!un-)\bcovered\s+verandas?(?:\s+area)?\s*[:\-–]?\s*(?:of\s+)?(?P<a>\d{1,3}(?:[.,]\d{1,2})?)\s*(?:m2|m²|sq\.?\s?m)"
+    r"|(?P<b>\d{1,3}(?:[.,]\d{1,2})?)\s*(?:m2|m²|sq\.?\s?m\.?|sqm)\s+covered\s+veranda(?!s?(?:\s+area)?\s*[:\-–]?\s*(?:of\s+)?\d)",
+    re.I,
+)
+
+
+def floor(body: str) -> Hit | None:
+    """Этаж квартиры, если в описании назван ровно один. «Three-floor building» этажом не считается."""
+    found = {}
+    for match in _FLOOR.finditer(body):
+        word = (match["a"] or match["b"]).lower()
+        found[_ORDINALS[word] if word in _ORDINALS else int(re.sub(r"\D", "", word))] = match[0][:80]
+    if not found:  # строка списка «3rd floor»: годится, если другой этаж не упомянут вовсе
+        for match in re.finditer(
+            r"\b(ground|first|second|third|fourth|fifth|sixth|\d{1,2}(?=st|nd|rd|th))(?:st|nd|rd|th)?[\s-]+floors?\b",
+            body,
+            re.I,
+        ):
+            word = match[1].lower()
+            found[_ORDINALS[word] if word in _ORDINALS else int(word)] = match[0]
+        found = {} if 0 in found else found  # на первом уровне чаще парковка, чем квартира
+    return Hit(*next(iter(found.items()))) if len(found) == 1 else None
+
+
+def veranda(body: str) -> tuple[float, str] | None:
+    found = {float((m["a"] or m["b"]).replace(",", ".")): m[0][:80] for m in _VERANDA.finditer(body)}
+    return next(iter(found.items())) if len(found) == 1 else None
 
 
 def label_values(chunks: list[str], labels: Iterable[str]) -> dict[str, str]:

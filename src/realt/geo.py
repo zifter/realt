@@ -5,17 +5,20 @@ from __future__ import annotations
 import json
 import math
 import re
+import unicodedata
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from functools import cache
 from importlib import resources
 from itertools import pairwise
-from typing import Any, NamedTuple
+from typing import Any, Literal, NamedTuple
 
 # «Paphos» и «Limassol» в адресе чаще означают весь округ, а не центр города.
 TOO_BROAD = frozenset({"paphos", "pafos", "limassol", "lemesos"})
 # «City Center» есть в каждом городе: годится, только если адрес состоит из этих слов и округ известен.
-NEEDS_CITY = frozenset({"town center", "town centre", "city center", "city centre", "old town", "old city"})
+NEEDS_CITY = frozenset(
+    {"town center", "town centre", "city center", "city centre", "old town", "old city", "green area"}
+)
 DISTRICTS = ("paphos", "limassol")
 _CELL = 0.02
 
@@ -29,6 +32,26 @@ class Area:
     aliases: tuple[str, ...]
     stems: tuple[str, ...]
     center: tuple[float, float] | None
+
+
+Level = Literal["complex", "street", "quarter", "area"]
+Method = Literal["name", "agree", "street", "source", "project", "area"]
+AREA_RADIUS_M = 1500  # район без границ и без измеренных мест
+
+
+@dataclass(frozen=True)
+class Place:
+    """Точка и круг, в котором стоит дом. Способы и уровни объясняет locate.py."""
+
+    lat: float
+    lng: float
+    level: Level
+    radius_m: int
+    method: Method
+    confidence: str
+    source: str | None = None  # чьи данные: источники объявлений или открытая карта
+    evidence: dict[str, Any] = field(default_factory=dict)
+    blurred: bool = False  # огрублена нарочно: точный адрес жилья от собственника не раскрываем
 
 
 class AreaHit(NamedTuple):
@@ -90,6 +113,29 @@ def _patterns() -> list[tuple[re.Pattern[str], Area]]:
         for stem in area.stems:
             items.append((len(stem), re.compile(rf"\b{stem}\w*", re.I), area))
     return [(p, a) for _, p, a in sorted(items, key=lambda x: -x[0])]
+
+
+# Греческие буквы по ELOT 743, затем частые расхождения записи: Germasoyia, Germasogeia и Γερμασόγεια — одно имя.
+_GREEK = str.maketrans(
+    {"α": "a", "β": "v", "γ": "g", "δ": "d", "ε": "e", "ζ": "z", "η": "i", "θ": "th", "ι": "i", "κ": "k", "λ": "l",
+     "μ": "m", "ν": "n", "ξ": "x", "ο": "o", "π": "p", "ρ": "r", "σ": "s", "ς": "s", "τ": "t", "υ": "y", "φ": "f",
+     "χ": "ch", "ψ": "ps", "ω": "o"}
+)  # fmt: skip
+_SOUNDS = (
+    ("ph", "f"), ("ou", "u"), ("oo", "u"), ("ee", "i"), ("ei", "i"), ("oi", "i"), ("ai", "e"), ("ch", "h"),
+    ("ck", "k"), ("c", "k"), ("q", "k"), ("y", "i"), ("w", "v"), ("b", "v"), ("nd", "nt"), ("gi", "i"), ("ii", "i"),
+)  # fmt: skip
+
+
+@cache
+def name_key(name: str) -> str:
+    """Имя места, приведённое к звучанию: чтобы сравнивать греческую, английскую и вольную запись."""
+    plain = unicodedata.normalize("NFKD", name.lower())
+    plain = "".join(c for c in plain if not unicodedata.combining(c)).translate(_GREEK)
+    for old, new in _SOUNDS:
+        plain = plain.replace(old, new)
+    words = re.sub(r"[^a-z0-9]+", " ", plain.replace("'", "").replace("’", "")).split()
+    return " ".join(re.sub(r"(.)\1+", r"\1", word) for word in words)
 
 
 def resolve(place: str | None, district: str | None) -> Area | None:
@@ -194,11 +240,165 @@ def count_within(kind: str, lat: float, lng: float, meters: float) -> int:
     )
 
 
+# «Близко к марине», «5 минут до Корал-Бэй» — это ориентир, а не место самого жилья.
+_NEARBY = re.compile(
+    r"(?:\b(?:near(?:by)?|close|closer|next|opposite|walk|walking|minutes?|mins?|km|metres?|meters?|from|before|"
+    r"towards?|proximity|via|access|behind|overlooking|views? (?:of|to)|klose|kloser|opposit|valk|valking)\b"
+    r"|\d\s*m\b)[^.,;|–-]{0,30}$",
+    re.I,
+)
+
+
+def is_landmark(text: str, start: int) -> bool:
+    return bool(_NEARBY.search(text[:start]))
+
+
+# «2 Bedroom Apartment in City Center, Paphos for Sale»: место стоит в конце, перед городом.
+_TAIL = re.compile(
+    r"\bin (?:the )?(?P<place>[^,()]{4,40}?)(?:[\s,(]+(?:paphos|pafos|limassol|lemesos)\b[)\s]*)*(?:for sale)?\W*$",
+    re.I,
+)
+
+
+# «Kato Paphos - Universal», «Peyia - Sea Caves»: после крупного района доски через тире называют его часть.
+_WIDE = frozenset({"kato-paphos", "peyia", "limassol-center"})
+_DETAIL = re.compile(r"\s+[-–]\s+(?P<place>[^,]+)")
+
+
+def titled(title: str | None, district: str | None) -> Area | None:
+    """Район из заголовка. Доски часто пишут в адресе только «Limassol», а район — в заголовке."""
+    if not title:
+        return None
+    if hit := find_area(title, district):
+        start = title.find(hit.raw)
+        if is_landmark(title, start):
+            return None
+        rest = _DETAIL.match(title, start + len(hit.raw)) if hit.area.id in _WIDE else None
+        closer = find_area(rest["place"], district) if rest else None
+        return closer.area if closer and rest and rest["place"].startswith(closer.raw) else hit.area
+    tail = _TAIL.search(title)
+    key = _norm(tail["place"]) if tail else ""
+    return _exact().get((district, key)) if district and key not in TOO_BROAD else None
+
+
 def locate(fields: dict[str, Any]) -> Area | None:
-    """Район объявления: по адресу источника, а если адрес слишком общий — по точке на карте."""
+    """Район объявления: адрес источника, затем заголовок, затем ближайший центр к точке на карте."""
     district = fields.get("district")
-    district = district if district in ("paphos", "limassol") else None
-    if area := resolve(fields.get("area_raw"), district):
+    district = district if district in DISTRICTS else None
+    if area := resolve(fields.get("area_raw"), district) or titled(fields.get("title"), district):
         return area
     lat, lng = fields.get("lat"), fields.get("lng")
     return nearest(lat, lng, district) if lat and lng else None
+
+
+# -- газетир: границы, комплексы, улицы -----------------------------------------------
+
+
+class Site(NamedTuple):
+    """Место из открытой карты: середина и радиус, внутри которого лежит весь комплекс или вся улица."""
+
+    lat: float
+    lng: float
+    radius_m: int
+
+
+def _in_ring(ring: list[list[float]], lat: float, lng: float) -> bool:
+    hit = False
+    for (a, b), (c, d) in pairwise([*ring, ring[0]]):
+        if (a > lat) != (c > lat) and lng < (d - b) * (lat - a) / (c - a) + b:
+            hit = not hit
+    return hit
+
+
+def outside(area_id: str, lat: float, lng: float) -> float | None:
+    """На сколько метров точка вышла за границу района; 0 — внутри, None — граница неизвестна."""
+    ring = _load("gazetteer.json")["outlines"].get(area_id)
+    if ring is None:
+        return None
+    if _in_ring(ring, lat, lng):
+        return 0.0
+    kx = math.cos(math.radians(lat))
+    best = math.inf
+    for (a, b), (c, d) in pairwise([*ring, ring[0]]):
+        ax, ay, bx, by = (b - lng) * kx, a - lat, (d - lng) * kx, c - lat
+        dx, dy = bx - ax, by - ay
+        length = dx * dx + dy * dy
+        t = min(max(-(ax * dx + ay * dy) / length, 0.0), 1.0) if length else 0.0
+        best = min(best, math.hypot(ax + t * dx, ay + t * dy))
+    return best * 111_195
+
+
+def reach(area_id: str) -> int | None:
+    """Радиус вокруг центра района, накрывающий 80 % его площади."""
+    value = _load("gazetteer.json")["reach"].get(area_id)
+    return int(value) if value else None
+
+
+def area_place(area: Area | None, radius_m: int | None = None) -> Place | None:
+    """Центр района: точнее места не знаем."""
+    if area is None or area.center is None:
+        return None
+    return Place(*area.center, "area", radius_m or reach(area.id) or AREA_RADIUS_M, "area", "low", "osm")
+
+
+BLUR_M = 300
+
+
+def blur(place: Place) -> Place:
+    """Точка, сдвинутая в узел сетки: по ней виден квартал, но не дом. Узел постоянный, поэтому усреднить
+    сдвиг по нескольким выгрузкам нельзя."""
+    down, across = BLUR_M / 111_195, BLUR_M / (111_195 * math.cos(math.radians(34.8)))
+    lat, lng = round(place.lat / down) * down, round(place.lng / across) * across
+    radius = math.ceil((place.radius_m + BLUR_M * 0.71) / 50) * 50
+    return replace(
+        place,
+        lat=round(lat, 5),
+        lng=round(lng, 5),
+        level="quarter",
+        radius_m=radius,
+        evidence={},
+        blurred=True,
+    )
+
+
+@cache
+def _complexes() -> tuple[re.Pattern[str], dict[tuple[str, str], Site]]:
+    sites = {
+        (key, district): Site(lat, lng, radius)
+        for key, district, lat, lng, radius in _load("gazetteer.json")["complexes"]
+    }
+    names = sorted({key for key, _ in sites}, key=len, reverse=True)
+    return re.compile(rf"(?<!\S)(?:{'|'.join(map(re.escape, names))})(?!\S)"), sites
+
+
+def find_complex(text: str | None, district: str | None) -> tuple[str, Site] | None:
+    """Комплекс, названный в тексте целиком. «Рядом с Elysia Park» — ориентир, такое не считается."""
+    pattern, _ = _complexes()
+    key = name_key(text or "")
+    found = {m.group(0) for m in pattern.finditer(key) if not is_landmark(key, m.start())}
+    hits = [(name, site) for name in found if (site := complex_site(name, district))]
+    return hits[0] if len(hits) == 1 else None
+
+
+def complex_site(key: str | None, district: str | None) -> Site | None:
+    """Место комплекса по имени, которое дал find_complex."""
+    return _complexes()[1].get((key, district)) if key and district else None
+
+
+@cache
+def _streets() -> dict[str, list[Site]]:
+    found: dict[str, list[Site]] = defaultdict(list)
+    for key, lat, lng, half in _load("gazetteer.json")["streets"]:
+        found[key].append(Site(lat, lng, half))
+    return dict(found)
+
+
+def find_street(name: str | None, area_id: str | None) -> Site | None:
+    """Улица внутри района. Без района или при двух одноимённых улицах места не называем."""
+    if not name or not area_id:
+        return None
+    hits = [s for s in _streets().get(name_key(name), ()) if (outside(area_id, s.lat, s.lng) or 0) <= 300]
+    area = areas()[area_id]
+    if outside(area_id, 0, 0) is None:  # границы нет: держимся ближе к центру
+        hits = [s for s in hits if area.center and distance(s.lat, s.lng, *area.center) <= 2000]
+    return hits[0] if len(hits) == 1 else None

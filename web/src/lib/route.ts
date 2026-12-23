@@ -1,4 +1,5 @@
 import { computed, signal } from "@preact/signals";
+import type { District } from "../contract";
 import { type Filters, format, parse } from "./filters";
 
 export type Page =
@@ -7,6 +8,7 @@ export type Page =
   | { name: "areas" }
   | { name: "area"; id: string }
   | { name: "market" }
+  | { name: "picks"; district: District }
   | { name: "about" }
   | { name: "missing" };
 
@@ -21,6 +23,8 @@ export function pageOf(path: string): Page {
   const area = /^\/areas\/([a-z0-9_-]+)$/.exec(clean);
   if (area) return { name: "area", id: area[1]! };
   if (clean === "/areas") return { name: "areas" };
+  const picks = /^\/picks(?:\/(paphos|limassol))?$/.exec(clean);
+  if (picks) return { name: "picks", district: (picks[1] as District | undefined) ?? "paphos" };
   if (clean === "/market") return { name: "market" };
   if (clean === "/about") return { name: "about" };
   return { name: "missing" };
@@ -33,6 +37,11 @@ export const filters = computed(() => parse(place.value.search));
 /** На телефоне экран показывает либо список, либо карту. */
 export const mobileView = computed<"list" | "map">(() => (query.value.get("view") === "map" ? "map" : "list"));
 
+/** Что показывает карта: объекты или цены по районам. У открытой карточки слой всегда с объектами. */
+export const mapLayer = computed<"objects" | "prices">(() => (page.value.name === "map" && query.value.get("layer") === "prices" ? "prices" : "objects"));
+/** Район, выбранный на карте цен. */
+export const focus = computed(() => (/^[a-z0-9_-]+$/.exec(query.value.get("focus") ?? "")?.[0] ?? null));
+
 interface Entry { y?: number; fromList?: boolean }
 const entry = () => (history.state ?? {}) as Entry;
 /** Прокрутка окна, которую нужно поставить после смены страницы. */
@@ -42,8 +51,9 @@ let listY = 0;
 export function go(href: string, { replace = false } = {}): void {
   if (replace) history.replaceState(history.state, "", href);
   else {
-    const fromList = page.value.name === "map";
-    if (fromList) listY = window.scrollY;
+    const map = page.value.name === "map";
+    const fromList = map || page.value.name === "picks";
+    if (map) listY = window.scrollY;
     history.replaceState({ ...entry(), y: window.scrollY }, "");
     history.pushState({ fromList } satisfies Entry, "", href);
     restoreY.value = window.location.pathname === "/" ? listY : 0;
@@ -57,7 +67,11 @@ export function closeObject(): void {
   else go(`/${window.location.search}`);
 }
 
-const extras = () => ({ view: query.value.get("view") });
+type View = { view: "map" | null; layer: "prices" | null; focus: string | null };
+const extras = (): View => {
+  const layer = query.value.get("layer") === "prices" ? "prices" : null;
+  return { view: query.value.get("view") === "map" ? "map" : null, layer, focus: layer && focus.value };
+};
 export const hrefFor = (f: Filters, path = "/") => `${path}${format(f, extras())}`;
 export const objectHref = (id: number) => `/o/${id}${search.value}`;
 
@@ -66,10 +80,12 @@ export function setFilters(patch: Partial<Filters>): void {
   go(hrefFor({ ...filters.value, ...patch }, window.location.pathname), { replace: true });
 }
 
-export function setMobileView(view: "list" | "map", { push = false } = {}): void {
-  const path = window.location.pathname;
-  go(`${path}${format(filters.value, { view: view === "map" ? "map" : null })}`, { replace: !push });
-}
+const setView = (patch: Partial<View>, filter: Partial<Filters> = {}, push = false) =>
+  go(`${window.location.pathname}${format({ ...filters.value, ...filter }, { ...extras(), ...patch })}`, { replace: !push });
+
+export const setMobileView = (view: "list" | "map", { push = false } = {}) => setView({ view: view === "map" ? "map" : null }, {}, push);
+export const setMapLayer = (layer: "objects" | "prices") => setView({ layer: layer === "prices" ? "prices" : null, focus: null }, { at: null });
+export const setFocus = (id: string | null, patch: Partial<{ view: "map" }> = {}) => setView({ focus: id, ...patch });
 
 export function startRouter(): void {
   history.scrollRestoration = "manual";

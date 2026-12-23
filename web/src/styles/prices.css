@@ -1,0 +1,72 @@
+/* Карта цен. Фиолетовая шкала — только здесь: зелёный и медный заняты сравнением с похожими. */
+.layer-switch.on-map { position: absolute; top: 12px; left: 12px; z-index: 4; background: var(--surface); box-shadow: 0 1px 4px rgb(0 0 0 / 0.12), inset 0 0 0 1px var(--line); }
+.layer-switch.on-map button { min-height: 36px; }
+.layer-switch.on-map button[aria-pressed="true"] { background: var(--ink); color: var(--surface); box-shadow: none; }
+.only-list { display: none; }
+.price-bar .segments { flex: none; }
+
+.price-pin {
+  padding: 4px 8px; border: 0; border-radius: 7px; font-size: 13px; line-height: 20px; font-weight: 650; white-space: nowrap; font-variant-numeric: tabular-nums;
+  box-shadow: 0 0 0 1.5px var(--surface), 0 2px 5px rgb(0 0 0 / 0.28); forced-color-adjust: none;
+}
+.price-pin-none { width: 12px; height: 12px; padding: 0; border: 2px solid var(--ink-3); border-radius: 50%; background: var(--surface); box-shadow: none; }
+.price-pin::before { content: ""; position: absolute; inset: -6px; }
+.price-pin[data-chosen] { z-index: 5; box-shadow: 0 0 0 1.5px var(--surface), 0 0 0 4.5px var(--accent), 0 3px 10px rgb(0 0 0 / 0.3); }
+
+.swatch { width: 14px; height: 14px; flex: none; border-radius: 4px; forced-color-adjust: none; }
+.swatch-none { border: 2px solid var(--ink-3); border-radius: 50%; background: none; }
+
+.price-legend { position: absolute; left: 12px; bottom: 12px; display: grid; gap: 6px; width: 320px; max-width: calc(100% - 90px); padding: 9px 12px; border-radius: 10px; background: color-mix(in srgb, var(--surface) 94%, transparent); color: var(--ink-2); font-size: 12px; line-height: 1.35; }
+.ramp { position: relative; display: flex; gap: 2px; padding-bottom: 17px; font-variant-numeric: tabular-nums; }
+.ramp i { flex: 1; height: 10px; forced-color-adjust: none; }
+.ramp i:first-child { border-radius: 4px 0 0 4px; }
+.ramp i:nth-last-of-type(1) { border-radius: 0 4px 4px 0; }
+.ramp span { position: absolute; bottom: 0; transform: translateX(-50%); color: var(--ink); white-space: nowrap; }
+.legend-signs { display: flex; flex-wrap: wrap; gap: 2px 12px; }
+.legend-signs span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.legend-signs i { width: 10px; height: 10px; }
+
+.price-card { position: absolute; top: 62px; left: 12px; z-index: 8; display: grid; gap: 6px; width: 344px; max-width: calc(100% - 90px); padding: 6px 14px 14px; border-radius: 12px; background: var(--surface); box-shadow: var(--shadow); font-size: 14px; }
+.price-card header { display: flex; align-items: center; justify-content: space-between; margin-right: -8px; }
+.price-card h2 { font-size: 17px; }
+.price-level { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; }
+.price-level strong { font-size: 22px; font-weight: 650; letter-spacing: -0.015em; }
+.price-links { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+
+.price-list { padding: 18px 16px 24px; }
+.price-title { font-size: 22px; }
+.price-notes { display: grid; gap: 6px; margin: 8px 0 4px; font-size: 14px; }
+.price-city { margin-top: 20px; }
+.price-city > header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 12px; padding-bottom: 8px; }
+.price-city h2 { font-size: 18px; }
+.price-city > header .muted { font-size: 13px; }
+.price-rows li { border-top: 1px solid var(--line); }
+.price-row { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; align-items: center; gap: 12px; width: 100%; min-height: 48px; padding: 7px 8px; border: 0; border-radius: 0; background: none; text-align: left; text-decoration: none; user-select: text; scroll-margin: 60px; }
+.price-row[aria-pressed="true"] { background: var(--accent-soft); }
+.price-name { display: grid; min-width: 0; overflow-wrap: anywhere; }
+.price-row .muted { font-size: 13px; }
+.price-value { display: grid; justify-items: end; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.price-rest { padding: 12px 8px 0; border-top: 1px solid var(--line); color: var(--ink-2); font-size: 14px; }
+.price-rest p { margin-top: 6px; }
+.price-more { font-size: 14px; }
+.price-same { display: flex; flex-wrap: wrap; gap: 12px 48px; margin-bottom: 8px; }
+.price-same li { display: grid; }
+.price-same b { font-size: 19px; font-weight: 620; }
+.price-same .muted { font-size: 13px; }
+.price-cities { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 0 48px; }
+@media (hover: hover) and (pointer: fine) { .price-row:hover:not([aria-pressed="true"]) { background: var(--bg); } }
+
+@media (max-width: 1179px) { .price-legend { bottom: 44px; } }
+@media (max-width: 719px) {
+  .home:not([data-view="map"]) .only-list { display: inline-flex; }
+  .price-bar { flex-wrap: wrap; }
+  .price-bar .segments button { padding-inline: 8px; font-size: 14px; }
+  .price-list { padding: 16px 12px 90px; }
+  .layer-switch.on-map { top: 10px; left: 10px; }
+  .home[data-view="map"] .map-canvas .maplibregl-ctrl-bottom-right { top: 48px; }
+  .price-legend { left: 10px; bottom: calc(74px + env(safe-area-inset-bottom, 0px)); width: 260px; font-size: 11px; }
+  .price-legend .legend-limit { display: none; }
+  .price-card { top: auto; left: 10px; right: 10px; bottom: calc(76px + env(safe-area-inset-bottom, 0px)); width: auto; max-width: none; }
+  /* Карточка района встаёт на место шкалы. */
+  .map-slot:has(.price-card) .price-legend { display: none; }
+}

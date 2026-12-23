@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://realt.zifter.dev/contracts/export.schema.json",
   "title": "Export",
-  "description": "Выгрузка Realt, версия 1. Каждое свойство корня — отдельный файл каталога выгрузки: manifest → manifest.json, objects → objects.json и так далее; object → objects/<id>.json.",
+  "description": "Выгрузка Realt, версия 1, дополнение 3. Каждое свойство корня — отдельный файл каталога выгрузки: manifest → manifest.json, objects → objects.json и так далее; object → objects/<id>.json.",
   "type": "object",
   "additionalProperties": false,
   "required": ["manifest", "objects", "object", "areas", "market", "trends", "official", "method", "sources"],
@@ -12,6 +12,8 @@
     "object": { "$ref": "#/$defs/ObjectFile" },
     "areas": { "$ref": "#/$defs/AreasFile" },
     "market": { "$ref": "#/$defs/MarketFile" },
+    "heat": { "$ref": "#/$defs/HeatFile" },
+    "feed": { "$ref": "#/$defs/FeedFile" },
     "trends": { "$ref": "#/$defs/TrendsFile" },
     "official": { "$ref": "#/$defs/OfficialFile" },
     "method": { "$ref": "#/$defs/MethodFile" },
@@ -53,14 +55,32 @@
       "required": ["contract", "synthetic", "generated_at", "data_at", "stale_after_hours", "geo_source"],
       "properties": {
         "contract": { "const": 1 },
+        "revision": { "description": "Дополнение внутри версии: растёт, когда появляются необязательные поля. 1 — полная цена с НДС, 2 — карта цен, 3 — рекомендации, 4 — обычная цена и большая площадь в оценке. Нет поля — выгрузка без дополнений.", "type": "integer", "minimum": 0 },
         "synthetic": { "description": "true только у тестового набора. Сборка сайта для публикации такой набор отвергает.", "type": "boolean" },
         "generated_at": { "$ref": "#/$defs/Time" },
         "data_at": { "description": "Конец последнего успешного обхода: от него считается свежесть.", "$ref": "#/$defs/Time" },
         "stale_after_hours": { "description": "Через сколько часов после data_at сайт предупреждает, что данные устарели.", "type": "integer", "minimum": 1 },
+        "vat": { "$ref": "#/$defs/VatRules" },
         "geo_source": { "description": "Подпись геоданных, например «OpenStreetMap contributors, ODbL 1.0, 2026-12-21».", "$ref": "#/$defs/Text" }
       }
     },
 
+    "VatRules": {
+      "description": "Ставки и пределы, по которым посчитаны полная цена и льгота. Сайт берёт числа отсюда, а не хранит свои.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["standard_pct", "reduced_pct", "reduced_m2", "reduced_eur", "limit_m2", "limit_eur", "checked_on", "source_url"],
+      "properties": {
+        "standard_pct": { "description": "Обычная ставка, %.", "type": "number", "minimum": 0 },
+        "reduced_pct": { "description": "Льготная ставка, %.", "type": "number", "minimum": 0 },
+        "reduced_m2": { "description": "Льгота действует на столько первых м².", "type": "number", "minimum": 0 },
+        "reduced_eur": { "description": "Льгота действует на столько первых евро цены без НДС.", "$ref": "#/$defs/Euro" },
+        "limit_m2": { "description": "Больше этой площади льготы нет совсем.", "type": "number", "minimum": 0 },
+        "limit_eur": { "description": "Дороже этой цены льготы нет совсем.", "$ref": "#/$defs/Euro" },
+        "checked_on": { "$ref": "#/$defs/Day" },
+        "source_url": { "$ref": "#/$defs/Url" }
+      }
+    },
     "Geo": {
       "type": "object",
       "additionalProperties": false,
@@ -69,7 +89,14 @@
         "lat": { "type": "number", "minimum": 34.4, "maximum": 35.8 },
         "lng": { "type": "number", "minimum": 32.1, "maximum": 34.7 },
         "precision": { "description": "approx — точку дал источник; area — точки нет, взят центр района.", "enum": ["approx", "area"] },
-        "radius_m": { "description": "Насколько точка может отстоять от настоящего места.", "type": "integer", "minimum": 0 }
+        "radius_m": { "description": "Насколько точка может отстоять от настоящего места.", "type": "integer", "minimum": 0 },
+        "level": { "description": "Что известно: здание или комплекс, улица, квартал, район.", "enum": ["complex", "street", "quarter", "area"] },
+        "method": {
+          "description": "name — комплекс назван в объявлении и есть на открытой карте; agree — точки двух агентств сошлись; street — улица из адреса; source — точка агентства; project — точка другого агентства для того же проекта; area — центр района.",
+          "enum": ["name", "agree", "street", "source", "project", "area"]
+        },
+        "confidence": { "$ref": "#/$defs/Confidence" },
+        "blurred": { "description": "Точка огрублена нарочно: точный адрес жилья от собственника не раскрываем.", "type": "boolean" }
       }
     },
     "ValuationBrief": {
@@ -100,8 +127,10 @@
         "district": { "$ref": "#/$defs/District" },
         "area_id": { "anyOf": [{ "$ref": "#/$defs/Slug" }, { "type": "null" }] },
         "geo": { "anyOf": [{ "$ref": "#/$defs/Geo" }, { "type": "null" }] },
-        "price_eur": { "$ref": "#/$defs/EuroOrNull" },
-        "vat": { "$ref": "#/$defs/Vat" },
+        "price_eur": { "description": "Цена из объявления.", "$ref": "#/$defs/EuroOrNull" },
+        "vat": { "description": "Относится к price_eur: если источники спорят об одной и той же сумме, стоит extra.", "$ref": "#/$defs/Vat" },
+        "full_eur": { "description": "Полная цена. vat = extra — прибавлена обычная ставка, иначе равна price_eur. vat = null — налог мог не войти, ничего не прибавлено.", "$ref": "#/$defs/EuroOrNull" },
+        "vat_likely": { "description": "НДС не указан, а жильё новое: налог, скорее всего, добавится к цене.", "type": "boolean" },
         "price_change": {
           "description": "Последнее изменение цены: была from_eur, стала price_eur.",
           "anyOf": [
@@ -109,7 +138,11 @@
               "type": "object",
               "additionalProperties": false,
               "required": ["at", "from_eur"],
-              "properties": { "at": { "$ref": "#/$defs/Time" }, "from_eur": { "$ref": "#/$defs/Euro" } }
+              "properties": {
+                "at": { "$ref": "#/$defs/Time" },
+                "from_eur": { "$ref": "#/$defs/Euro" },
+                "from_full_eur": { "description": "Прежняя полная цена: from_eur с тем же налогом, что у full_eur.", "$ref": "#/$defs/EuroOrNull" }
+              }
             },
             { "type": "null" }
           ]
@@ -118,6 +151,7 @@
         "covered_m2": { "$ref": "#/$defs/NumberOrNull" },
         "plot_m2": { "$ref": "#/$defs/NumberOrNull" },
         "ppm2": { "description": "Цена за м² крытой площади, €.", "$ref": "#/$defs/EuroOrNull" },
+        "full_ppm2": { "description": "То же по полной цене.", "$ref": "#/$defs/EuroOrNull" },
         "year_built": { "type": ["integer", "null"] },
         "condition": { "$ref": "#/$defs/Condition" },
         "listed_at": { "description": "Когда объявление появилось. null, если оно уже висело при первом обходе источника: тогда мы этого не знаем.", "anyOf": [{ "$ref": "#/$defs/Time" }, { "type": "null" }] },
@@ -219,7 +253,10 @@
         "bedrooms": { "type": ["integer", "null"] },
         "covered_m2": { "$ref": "#/$defs/NumberOrNull" },
         "year_built": { "type": ["integer", "null"] },
-        "area_id": { "anyOf": [{ "$ref": "#/$defs/Slug" }, { "type": "null" }] }
+        "area_id": { "anyOf": [{ "$ref": "#/$defs/Slug" }, { "type": "null" }] },
+        "vat": { "$ref": "#/$defs/Vat" },
+        "full_eur": { "$ref": "#/$defs/EuroOrNull" },
+        "full_ppm2": { "$ref": "#/$defs/EuroOrNull" }
       }
     },
     "Valuation": {
@@ -230,9 +267,17 @@
         "verdict": { "$ref": "#/$defs/Verdict" },
         "confidence": { "$ref": "#/$defs/Confidence" },
         "diff_pct": { "$ref": "#/$defs/NumberOrNull" },
-        "expected_eur": { "$ref": "#/$defs/EuroOrNull" },
+        "expected_eur": { "description": "Ожидаемая цена в тех же условиях, что price_eur: если там НДС сверху, то и здесь без него.", "$ref": "#/$defs/EuroOrNull" },
+        "expected_full_eur": { "description": "Ожидаемая полная цена. Сравнение идёт по полным ценам.", "$ref": "#/$defs/EuroOrNull" },
+        "range_full_eur": {
+          "description": "[низ, верх] обычной полной цены похожих.",
+          "anyOf": [
+            { "type": "array", "items": { "$ref": "#/$defs/Euro" }, "minItems": 2, "maxItems": 2 },
+            { "type": "null" }
+          ]
+        },
         "range_eur": {
-          "description": "[низ, верх] обычной цены похожих.",
+          "description": "[низ, верх] обычной цены похожих в тех же условиях, что price_eur.",
           "anyOf": [
             { "type": "array", "items": { "$ref": "#/$defs/Euro" }, "minItems": 2, "maxItems": 2 },
             { "type": "null" }
@@ -256,7 +301,14 @@
         "reasons": { "description": "Готовые предложения по-русски, без разметки.", "type": "array", "maxItems": 8, "items": { "$ref": "#/$defs/Text" } },
         "warnings": {
           "type": "array",
-          "items": { "enum": ["vat_unknown", "vat_extra", "area_ambiguous", "approx_location", "size_missing", "outlier"] }
+          "items": { "enum": ["vat_unknown", "vat_extra", "area_ambiguous", "size_ambiguous", "size_large", "usual_price", "approx_location", "size_missing", "outlier"] }
+        },
+        "twins": {
+          "description": "Такое же или более просторное жильё того же района, без поправок: сколько всего (all) и сколько стоит почти столько же или меньше (same). Считается, когда цена выглядит низкой.",
+          "type": ["object", "null"],
+          "additionalProperties": false,
+          "required": ["same", "all"],
+          "properties": { "same": { "$ref": "#/$defs/Count" }, "all": { "$ref": "#/$defs/Count" } }
         },
         "refusal": {
           "description": "Почему оценки нет. Заполнено только при verdict = insufficient.",
@@ -273,6 +325,16 @@
         "meters": { "description": "По прямой от точки объекта; при precision = area — от центра района.", "$ref": "#/$defs/Count" }
       }
     },
+    "Reduced": {
+      "description": "Цена, если покупателю положена льгота. Имеет ли он на неё право, выгрузка не знает. eur = null — посчитать нельзя или льготы нет, причина в why_not.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["eur", "why_not"],
+      "properties": {
+        "eur": { "$ref": "#/$defs/EuroOrNull" },
+        "why_not": { "description": "no_area — площадь не указана; over_area и over_price — больше предела.", "enum": ["no_area", "over_area", "over_price", null] }
+      }
+    },
     "ObjectFile": {
       "description": "objects/<id>.json. Есть у каждого объекта из objects.json и ещё 180 дней у снятых, чтобы старые ссылки открывались.",
       "type": "object",
@@ -280,6 +342,7 @@
       "required": ["object", "listings", "prices", "events", "facts", "valuation", "places"],
       "properties": {
         "object": { "$ref": "#/$defs/RealtObject" },
+        "reduced": { "description": "Есть, только когда НДС сверху.", "anyOf": [{ "$ref": "#/$defs/Reduced" }, { "type": "null" }] },
         "listings": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/Listing" } },
         "prices": { "description": "По возрастанию времени.", "type": "array", "items": { "$ref": "#/$defs/PricePoint" } },
         "events": { "description": "По возрастанию времени.", "type": "array", "items": { "$ref": "#/$defs/Event" } },
@@ -424,6 +487,159 @@
       "additionalProperties": false,
       "required": ["rows"],
       "properties": { "rows": { "type": "array", "items": { "$ref": "#/$defs/MarketRow" } } }
+    },
+
+    "HeatArea": {
+      "description": "Район на карте цен. Уровень есть только при status = ok.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["area_id", "n", "status", "reason", "ppm2", "half", "diff_pct", "rough", "one_spot", "capped", "cells"],
+      "properties": {
+        "area_id": { "$ref": "#/$defs/Slug" },
+        "n": { "description": "Сколько разных объявлений учтено: одинаковые квартиры одного проекта считаются за одну.", "$ref": "#/$defs/Count" },
+        "status": { "$ref": "#/$defs/SampleStatus" },
+        "reason": { "description": "few — объявлений мало; spread — цены слишком разные, середина ничего не говорит.", "enum": ["few", "spread", null] },
+        "ppm2": { "description": "Медиана цены м², приведённой к образцу layer.home, €.", "$ref": "#/$defs/EuroOrNull" },
+        "half": {
+          "description": "[низ, верх]: между ними половина приведённых цен района.",
+          "anyOf": [
+            { "type": "array", "items": { "$ref": "#/$defs/Euro" }, "minItems": 2, "maxItems": 2 },
+            { "type": "null" }
+          ]
+        },
+        "diff_pct": { "description": "Отличие от медианы своего округа, %.", "$ref": "#/$defs/NumberOrNull" },
+        "rough": { "description": "Число примерное: объявлений меньше 20 или больше половины в одной точке.", "type": "boolean" },
+        "one_spot": { "description": "Больше половины объявлений в одной точке: возможно, это один проект.", "type": "boolean" },
+        "capped": { "description": "Многие объявления стоят у верхней границы сбора: настоящий уровень выше.", "type": "boolean" },
+        "cells": {
+          "description": "Ячейки сетки grid, где стоят объявления района: осевые координаты [q, r] шестиугольников вершиной вверх. Пусто, если своей точки нет ни у одного.",
+          "type": "array",
+          "items": { "type": "array", "items": { "type": "integer" }, "minItems": 2, "maxItems": 2 }
+        }
+      }
+    },
+    "HeatLayer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "home", "size_m2", "vat_assumed", "breaks", "districts", "areas"],
+      "properties": {
+        "kind": { "$ref": "#/$defs/Kind" },
+        "home": {
+          "description": "Образец, к которому приведены цены: новое жильё, цена с НДС.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["covered_m2", "bedrooms", "plot_m2", "vat_pct"],
+          "properties": {
+            "covered_m2": { "type": "number" },
+            "bedrooms": { "$ref": "#/$defs/Count" },
+            "plot_m2": { "$ref": "#/$defs/NumberOrNull" },
+            "vat_pct": { "type": "number" }
+          }
+        },
+        "size_m2": { "description": "[от, до]: жильё другой площади не учитываем.", "type": "array", "items": { "$ref": "#/$defs/Count" }, "minItems": 2, "maxItems": 2 },
+        "vat_assumed": { "description": "У какой доли новостроек НДС не указан или пометка сомнительна, поэтому он предположен.", "$ref": "#/$defs/ShareOrNull" },
+        "breaks": { "description": "Границы ступеней шкалы, €/м², по возрастанию. Ступеней на одну больше.", "type": "array", "maxItems": 8, "items": { "$ref": "#/$defs/Euro" } },
+        "districts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["district", "n", "ppm2"],
+            "properties": { "district": { "$ref": "#/$defs/District" }, "n": { "$ref": "#/$defs/Count" }, "ppm2": { "$ref": "#/$defs/EuroOrNull" } }
+          }
+        },
+        "areas": { "description": "От дорогих к дешёвым, затем районы без уровня.", "type": "array", "items": { "$ref": "#/$defs/HeatArea" } }
+      }
+    },
+    "HeatFile": {
+      "description": "Карта цен: сколько просят за м² одинакового жилья. Учтены все собранные цены price_eur, а не только показанные на сайте.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["grid", "price_eur", "layers"],
+      "properties": {
+        "grid": {
+          "description": "Начало шестиугольной сетки и радиус ячейки.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["lat", "lng", "radius_m"],
+          "properties": { "lat": { "type": "number" }, "lng": { "type": "number" }, "radius_m": { "type": "integer", "minimum": 1 } }
+        },
+        "price_eur": { "type": "array", "items": { "$ref": "#/$defs/Euro" }, "minItems": 2, "maxItems": 2 },
+        "layers": { "type": "array", "items": { "$ref": "#/$defs/HeatLayer" } }
+      }
+    },
+
+    "FeedCard": {
+      "description": "Рекомендованный объект и что спросить у продавца.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["object", "ask", "source", "url"],
+      "properties": {
+        "object": { "$ref": "#/$defs/RealtObject" },
+        "ask": { "type": "array", "maxItems": 12, "items": { "type": "string", "maxLength": 160 } },
+        "source": { "description": "Источник объявления, из которого взята цена.", "$ref": "#/$defs/Slug" },
+        "url": { "$ref": "#/$defs/Url" }
+      }
+    },
+    "FeedItem": {
+      "description": "Место в ленте: номер объекта из cards и почему он здесь.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "why"],
+      "properties": {
+        "id": { "type": "integer" },
+        "why": { "type": "string", "minLength": 1, "maxLength": 200 }
+      }
+    },
+    "FeedGroup": {
+      "description": "below — дешевле похожих при надёжном сравнении; new — появились за неделю; dropped — подешевели за месяц. Пустых групп нет, порядок — от лучших.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code", "items"],
+      "properties": {
+        "code": { "enum": ["below", "new", "dropped"] },
+        "items": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/FeedItem" } }
+      }
+    },
+    "FeedSlice": {
+      "description": "Лента для одного выбора. Отбор идёт внутри среза, поэтому это не часть общей ленты.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "beds", "checked", "held", "groups"],
+      "properties": {
+        "kind": { "description": "null — и квартиры, и дома.", "enum": ["apartment", "house", null] },
+        "beds": { "description": "1 — студия или одна спальня, 4 — четыре и больше, null — любое число.", "enum": [1, 2, 3, 4, null] },
+        "checked": { "description": "Из скольких вариантов выбирали.", "$ref": "#/$defs/Count" },
+        "held": {
+          "description": "Выглядят дешевле похожих, но выгодными не названы: stale — давно не проверяли, cheap — слишком дёшево, unsure — сравнение неточное, usual — рядом такие же по той же цене.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["stale", "cheap", "unsure", "usual"],
+          "properties": { "stale": { "$ref": "#/$defs/Count" }, "cheap": { "$ref": "#/$defs/Count" }, "unsure": { "$ref": "#/$defs/Count" }, "usual": { "$ref": "#/$defs/Count" } }
+        },
+        "groups": { "type": "array", "items": { "$ref": "#/$defs/FeedGroup" } }
+      }
+    },
+    "FeedCity": {
+      "description": "Срезы города: каждый вид жилья с каждым числом спален, включая «любые».",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["district", "slices"],
+      "properties": {
+        "district": { "$ref": "#/$defs/District" },
+        "slices": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/FeedSlice" } }
+      }
+    },
+    "FeedFile": {
+      "description": "Лента «Рекомендации»: отбор по общим правилам, без личных условий. В одном срезе объект стоит один раз.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["rules", "cards", "cities"],
+      "properties": {
+        "rules": { "description": "Правила отбора словами, числа взяты из кода.", "type": "array", "minItems": 1, "items": { "type": "string" } },
+        "cards": { "type": "array", "items": { "$ref": "#/$defs/FeedCard" } },
+        "cities": { "type": "array", "items": { "$ref": "#/$defs/FeedCity" } }
+      }
     },
 
     "TrendSeries": {

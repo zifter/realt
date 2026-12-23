@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
-import type { MarketRow, Quality } from "../src/contract";
+import type { MarketRow, Quality, RealtObject } from "../src/contract";
 import { ago, count, date, euro, meters, percent, plural, shortEuro, signed, tidy } from "../src/lib/format";
 import { title, verdictText } from "../src/lib/labels";
+import { away, explain, levelOf } from "../src/lib/place";
 import { dropsAnswer, exposureAnswer, Market, mixByArea, qualityScore, scaleOf } from "../src/lib/market";
+import { change, meterOf, priceOf, priceText, taxed, vatNote, withVat } from "../src/lib/price";
 import { circle, Clusters, DEEPEST, spread } from "../src/map/clusters";
 import { ticks } from "../src/ui/charts";
 import { NOW, object } from "./make";
@@ -112,6 +114,59 @@ describe("рынок", () => {
   });
 });
 
+describe("цена с НДС", () => {
+  const extra = object({ price_eur: 425000, full_eur: 505750, ppm2: 5000, full_ppm2: 5950, vat: "extra", price_change: { at: "2026-12-10T00:00:00Z", from_eur: 450000, from_full_eur: 535500 } });
+
+  it("НДС сверху: две цены, разница посчитана в тех же условиях", () => {
+    expect(taxed(extra)).toBe(true);
+    expect([priceOf(extra, "full"), priceOf(extra, "listing"), meterOf(extra, "full"), meterOf(extra, "listing")]).toEqual([505750, 425000, 5950, 5000]);
+    expect([change(extra, "full"), change(extra, "listing")]).toEqual([-29750, -25000]);
+    expect(plain(priceText(extra, "full"))).toBe("505 750 € с НДС, в объявлении 425 000 €");
+    expect(plain(priceText(extra, "listing"))).toBe("425 000 € в объявлении, 505 750 € с НДС");
+  });
+
+  it("остальные пометки: одна цена и слова о налоге", () => {
+    const note = (patch: Parameters<typeof object>[0]) => vatNote(object({ full_eur: 300000, ...patch }));
+    expect([note({ vat: "included" }), note({ vat: "none" }), note({ vat: null }), note({ vat: null, vat_likely: true })])
+      .toEqual(["НДС включён", "НДС не нужен", "НДС не указан", "НДС не указан, вероятен"]);
+    expect(taxed(object({ vat: null, full_eur: 300000 }))).toBe(false);
+    expect(priceText(object({ price_eur: null, full_eur: null, vat: "extra" }), "full")).toBe("Цена не указана");
+  });
+
+  it("старая выгрузка без полной цены: цена из объявления и «+ НДС», ничего не выдумываем", () => {
+    const old = object({ price_eur: 300000, vat: "extra", price_change: { at: "2026-12-10T00:00:00Z", from_eur: 310000 } });
+    expect([taxed(old), priceOf(old, "full"), vatNote(old), change(old, "full")]).toEqual([false, 300000, "+ НДС", -10000]);
+    expect(plain(withVat(undefined))).toBe("с НДС");
+  });
+});
+
+describe("место словами", () => {
+  const geo = { lat: 34.8, lng: 32.4, radius_m: 750, precision: "approx" } as const;
+
+  it("называет уровень, способ и радиус", () => {
+    expect(plain(explain({ ...geo, level: "quarter", method: "project" }, "Тала"))).toBe(
+      "Место известно до квартала: дом, скорее всего, в круге радиусом 750 м. Точку дало другое агентство: оно продаёт квартиры в том же проекте.",
+    );
+    expect(explain({ ...geo, level: "quarter", method: "source", blurred: true }, null)).toContain("нарочно сдвинули");
+    expect(plain(explain({ ...geo, radius_m: 1600, precision: "area", level: "area", method: "area" }, "Тала"))).toBe(
+      "Известен только район Тала. На карте стоит его центр, дом, скорее всего, в круге радиусом 1,6 км.",
+    );
+    expect(explain(null, null)).toContain("Точки на карте нет");
+  });
+
+  it("прежняя выгрузка без уровня читается", () => {
+    expect(levelOf(geo)).toBe("quarter");
+    expect(levelOf({ ...geo, precision: "area" })).toBe("area");
+  });
+
+  it("расстояние не обещает больше, чем известно о точке", () => {
+    expect(plain(away(400, 750))).toBe("до 1,2 км");
+    expect(plain(away(3000, 750))).toBe("2,3–3,8 км");
+    expect(plain(away(510, 300))).toBe("210–810 м");
+    expect(plain(away(800, 300))).toBe("500 м – 1,1 км");
+  });
+});
+
 describe("кластеры", () => {
   const at = (id: number, lat: number, lng: number, patch = {}) => object({ id, geo: { lat, lng, radius_m: 300, precision: "approx" }, ...patch });
   const everywhere = [34, 32, 36, 34] as const;
@@ -123,6 +178,12 @@ describe("кластеры", () => {
     expect([...pins[0]!.ids].sort()).toEqual([1, 2, 3]);
   });
 
+  it("минимальная цена кластера — по выбранной цене", () => {
+    const items = [at(1, 34.8, 32.4, { price_eur: 250000, full_eur: 297500, vat: "extra" }), at(2, 34.801, 32.401, { price_eur: 280000, full_eur: 280000 })];
+    expect(new Clusters(items).pins(everywhere, 9)[0]!.minPrice).toBe(280000);
+    expect(new Clusters(items, "listing").pins(everywhere, 9)[0]!.minPrice).toBe(250000);
+  });
+
   it("вблизи распадается на отдельные метки", () => {
     const pins = new Clusters([at(1, 34.8, 32.4), at(2, 34.81, 32.42)]).pins(everywhere, 15);
     expect(pins.map((p) => p.object?.id).sort()).toEqual([1, 2]);
@@ -131,6 +192,16 @@ describe("кластеры", () => {
   it("общая точка района не распадается и помечена", () => {
     const [pin] = new Clusters([at(1, 34.8, 32.4), at(2, 34.8, 32.4)]).pins(everywhere, DEEPEST);
     expect(pin).toMatchObject({ stacked: true });
+  });
+
+  it("кластер помечен, если у половины объектов известен только район", () => {
+    const rough = (id: number) => object({ id });
+    const exact = (id: number) => object({ id, geo: { lat: 34.8, lng: 32.4, radius_m: 300, precision: "approx", level: "complex", method: "agree" } });
+    const pin = (items: readonly RealtObject[], zoom: number = DEEPEST) => new Clusters(items).pins(everywhere, zoom)[0]!;
+    expect(pin([exact(1)])).toMatchObject({ level: "complex", vague: 0 });
+    expect(pin([rough(1), exact(2)])).toMatchObject({ level: "area", vague: 1 });
+    expect(pin([rough(1), exact(2), exact(3)])).toMatchObject({ level: "quarter", vague: 1 });
+    expect(pin([rough(1), rough(2)], 9)).toMatchObject({ level: "quarter", vague: 2 }); // издалека неточность не видна
   });
 
   it("имя кластера зависит от состава: тот же состав — та же метка", () => {
@@ -144,6 +215,9 @@ describe("кластеры", () => {
     expect(far).toBe(0);
     expect(spread([{ x: 100, y: 100, many: false }, { x: 105, y: 100, many: false }])).toEqual([0, 0]);
     expect(spread([{ x: 100, y: 100, many: false }, { x: 105, y: 100, many: true }])[0]).toBe(0);
+    // Метка с двумя ценами выше обычной: кластер над ней отходит дальше.
+    const above = (two: boolean) => spread([{ x: 100, y: 100, many: false, two }, { x: 105, y: 60, many: true }])[1]!;
+    expect(above(true)).toBeLessThan(above(false));
   });
 
   it("круг примерного места имеет нужный радиус", () => {

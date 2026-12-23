@@ -19,7 +19,7 @@ from zoneinfo import ZoneInfo
 
 import httpx
 
-from realt import cards, geo
+from realt import cards, geo, vat
 from realt.db import last_crawl, tx
 from realt.http import Client, FetchError
 from realt.jobs import Skipped, StepFailed
@@ -57,7 +57,6 @@ SUBTYPES = {
     "bungalow": "Бунгало", "townhouse": "Таунхаус", "semi_detached": "Дом на две семьи", "villa": "Вилла",
     "detached": "Отдельный дом",
 }  # fmt: skip
-VAT = {"extra": "плюс НДС", "none": "без НДС", "included": "НДС включён"}
 DISTRICTS = {"paphos": "Пафос", "limassol": "Лимассол"}
 
 
@@ -87,13 +86,31 @@ def where(item: Item) -> str:
 def known(db: sqlite3.Connection, moment: datetime) -> Analysis:
     """Всё, что известно об объектах: группа закрытая, поэтому факты берём и из источников, скрытых на сайте.
 
-    Иначе карточка пишет «НДС не указан», хотя у второго объявления того же объекта он назван.
+    Иначе карточка пишет «НДС не указан», хотя у второго объявления того же объекта он назван. Но оценка цены у
+    объекта одна: если он есть на сайте, берём ту, что там.
     """
     from realt.analytics import Analysis, analyse
 
-    site = analyse(db, moment).items
+    open_ = analyse(db, moment)
+    shown = {i for i, x in open_.items.items() if x.public}
     full = analyse(db, moment, [m.id for m in all_meta()]).items
-    return Analysis({i: replace(x, public=i in site and site[i].public) for i, x in full.items()}, moment)
+    return Analysis(
+        {i: replace(x, public=i in shown) for i, x in full.items()},
+        moment,
+        {i: v for i, v in open_.valuations.items() if i in shown},
+    )
+
+
+def tax_note(item: Item, pick: Pick) -> str:
+    """Строка под полной ценой: что в ней от объявления и что от налога."""
+    if item.vat == "extra":
+        old = f", было {cards.money(pick.old_price_eur)}" if pick.old_price_eur else ""
+        return f"с НДС {vat.STANDARD_PCT}\u00a0% · в объявлении {cards.money(pick.price_eur)}{old}"
+    if item.vat_likely:
+        return "НДС не указан: жильё новое, налог, скорее всего, добавится"
+    if item.vat_doubtful:
+        return "НДС включён, если верить объявлению: лучше проверить"
+    return {"none": "НДС не нужен", "included": "НДС включён"}.get(item.vat or "", "НДС не указан")
 
 
 def view(
@@ -103,8 +120,8 @@ def view(
     if pick.reason == "price_down" and pick.old_price_eur:
         badge = f"Дешевле на {cards.money(pick.old_price_eur - pick.price_eur)}"
     stats = []
-    if item.ppm2:
-        stats.append((cards.money(round(item.ppm2)), "за м²"))
+    if item.full_ppm2:
+        stats.append((cards.money(round(item.full_ppm2)), "за м² с НДС" if item.vat == "extra" else "за м²"))
     if item.year_built:
         stats.append((str(item.year_built), "год постройки"))
     brief = analysis.brief(item.id)
@@ -120,9 +137,10 @@ def view(
         badge=badge,
         tone=pick.reason,
         counter=counter,
-        price=cards.money(pick.price_eur),
-        old_price=cards.money(pick.old_price_eur) if pick.old_price_eur else None,
-        price_note=VAT.get(item.vat or "", "НДС не указан"),
+        price=cards.money(pick.full_eur),
+        # Прежняя цена — из объявления. Рядом с суммой, где уже есть налог, её не зачёркиваем: она в строке ниже.
+        old_price=cards.money(pick.old_price_eur) if pick.old_price_eur and item.vat != "extra" else None,
+        price_note=tax_note(item, pick),
         facts=" · ".join(x for x in (kind, rooms(item.bedrooms), size(item.covered_m2), plot) if x),
         place=where(item),
         stats=tuple(stats),
@@ -141,7 +159,14 @@ def date(moment: datetime) -> str:
 def caption(item: Item, pick: Pick, card: cards.CardView) -> str:
     """Текст под картинкой: то же главное словами, чтобы находилось поиском и читалось вслух."""
     price = f"<b>{escape(card.price)}</b>" + (f" вместо {escape(card.old_price)}" if card.old_price else "")
-    lines = [f"{price} · {escape(card.facts)}", escape(card.place), "", escape(pick.why) + "."]
+    if card.price_note:
+        price += f" ({escape(card.price_note)})"
+    lines = [price, escape(card.facts), escape(card.place), "", escape(pick.why) + "."]
+    eased = vat.reduced(pick.price_eur, item.vat, item.covered_m2)
+    if eased and eased.eur:
+        lines.append(
+            f"Если вам положена льгота {vat.REDUCED_PCT}\u00a0% на основное жильё: примерно {cards.money(eased.eur)}."
+        )
     if card.clarify:
         lines.append(f"<i>Уточнить: {escape(card.clarify)}.</i>")
     return "\n".join(lines)[:1000]
@@ -244,23 +269,28 @@ def weekly(db: sqlite3.Connection, analysis: Analysis, moment: datetime) -> str 
         bool(i.ended_at and i.ended_at >= since and i.price_eur and CORE[0] <= i.price_eur <= CORE[1])
         for i in analysis.items.values()
     )
+    over = sum((i.full_eur or 0) > CORE[1] for i in alive)
     lines = [
         f"<b>Обзор недели · {date(moment)}</b>",
         f"В продаже от 200 до 450 тыс. €: {len(alive)}. Новых за неделю: {fresh}, подешевели: {len(cheaper)}, сняты: {gone}.",
+        f"Вместе с НДС дороже 450 тыс. €: {over}.",
         "",
     ]
     for district, name in DISTRICTS.items():
         for beds in (2, 3):
             rates = [
-                i.ppm2
+                i.full_ppm2
                 for i in alive
-                if i.district == district and i.kind == "apartment" and i.bedrooms == beds and i.ppm2
+                if i.district == district and i.kind == "apartment" and i.bedrooms == beds and i.full_ppm2
             ]
             if len(rates) >= 10:
                 lines.append(
                     f"{name}, квартиры, {rooms(beds)}: обычно {cards.money(int(round(median(rates), -1)))} за м² ({len(rates)} объявл.)"
                 )
-    lines += ["", "Это цены предложения в выбранном диапазоне, а не цены сделок."]
+    lines += [
+        "",
+        "Диапазон — по ценам из объявлений, это не цены сделок. Цена за м² — с НДС там, где он указан сверху.",
+    ]
     return "\n".join(lines)
 
 

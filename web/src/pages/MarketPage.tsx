@@ -74,7 +74,7 @@ function Cuts({ id, title, rows, note }: { id: string; title: string; note?: str
           </tbody>
         </table>
       </div>
-      <p class="hint">Полоса — средняя половина цен, тонкая линия — 80 % цен, риска — медиана.{note ? ` ${note}` : ""}</p>
+      <p class="hint">Полоса — средняя половина цен, тонкая линия — 80 % цен, риска — медиана. Цены из объявлений: НДС, который идёт сверху, к ним не прибавлен.{note ? ` ${note}` : ""}</p>
     </section>
   );
 }

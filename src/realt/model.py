@@ -26,6 +26,7 @@ FIELD_TYPES: dict[str, type | tuple[type, ...]] = {
     "bedrooms": int,
     "bathrooms": int,
     "covered_m2": (int, float),
+    "veranda_m2": (int, float),  # крытая веранда: отличает квартиры одного дома
     "plot_m2": (int, float),
     "year_built": int,
     "condition": str,
@@ -38,6 +39,10 @@ FIELD_TYPES: dict[str, type | tuple[type, ...]] = {
     "area_raw": str,
     "lat": float,
     "lng": float,
+    "map_radius_m": int,
+    "street": str,
+    "complex": str,
+    "sea_m": int,
     "published_at": str,
     "seller": str,
     "photo_url": str,
@@ -57,11 +62,14 @@ RANGES: dict[str, tuple[float, float]] = {
     "bedrooms": (0, 20),
     "bathrooms": (0, 20),
     "covered_m2": (12, 3000),
+    "veranda_m2": (1, 300),
     "plot_m2": (10, 2_000_000),
     "year_built": (1850, 2040),
     "floor": (-2, 60),
     "lat": (34.4, 35.8),
     "lng": (32.1, 34.7),
+    "map_radius_m": (50, 5000),
+    "sea_m": (0, 30_000),
 }
 
 

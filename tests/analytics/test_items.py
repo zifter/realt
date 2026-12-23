@@ -11,6 +11,7 @@ from realt.analytics import market
 from realt.analytics.items import Item, load
 from realt.ingest import Ingest
 from realt.model import Gone, Observation, Origin, Segment
+from realt.sources.registry import all_meta
 
 SEGMENT = Segment(
     id="limassol/apartment/200000-450000", district="limassol", price_min=200_000, price_max=450_000
@@ -160,3 +161,72 @@ def test_auto_refreshed_board_does_not_make_one_district_faster(db: sqlite3.Conn
     whole = {r["district"]: r["exposure"] for r in rows if r["area_id"] is None and r["kind"] is None}
     unknown = {"n": 0, "median_days": None, "basis": None, "censored": None}
     assert whole == {"paphos": unknown, "limassol": unknown}
+
+
+def test_vat_belongs_to_the_shown_price(db: sqlite3.Connection) -> None:
+    """Одно жильё: 300 000 € «+ НДС» и 357 000 € с налогом внутри. Налог нельзя прибавить дважды."""
+    net = see(db, "offer", "a", D1, vat="extra", condition="new", covered_m2=80)
+    join(db, net, see(db, "kadis", "b", D3, price_eur=357_000, condition="new", covered_m2=80))
+    found = only(db)
+    assert (found.price_eur, found.vat, found.full_eur, found.vat_likely) == (357_000, None, 357_000, True)
+    see(db, "offer", "a", D3, vat="extra", condition="new", covered_m2=80)  # теперь свежи оба, берём меньшую
+    found = only(db)
+    assert (found.price_eur, found.vat, found.full_eur, found.vat_likely) == (
+        300_000,
+        "extra",
+        357_000,
+        False,
+    )
+    assert found.full_ppm2 == pytest.approx(357_000 / 80)
+
+
+@pytest.mark.parametrize("marked", ["offer", "kadis"])
+@pytest.mark.parametrize("later", ["offer", "kadis"])
+def test_plain_plus_vat_beats_silence(db: sqlite3.Connection, marked: str, later: str) -> None:
+    """Одно объявление пишет «+ НДС», другое молчит: порядок и свежесть объявлений ничего не меняют."""
+    ids = [
+        see(db, source, "a", D3 if source == later else D1, vat="extra" if source == marked else None)
+        for source in ("offer", "kadis")
+    ]
+    join(db, *ids)
+    found = only(db)
+    assert (found.vat, found.full_eur) == ("extra", 357_000)
+
+
+def test_mark_of_a_hidden_source_stays_off_the_site(db: sqlite3.Connection) -> None:
+    """Условия FOX не разрешают публикацию: сайт его отметку не показывает, закрытая группа видит."""
+    join(db, see(db, "offer", "a", D3), see(db, "fox", "b", D3, vat="extra"))
+    everything = [m.id for m in all_meta()]
+    assert [i.vat for i in load(db)] == [None]
+    assert [i.vat for i in load(db, everything)] == ["extra"]
+
+
+@pytest.mark.parametrize(
+    ("fields", "likely", "doubtful"),
+    [
+        ({"vat": None, "condition": "off_plan"}, True, False),
+        ({"vat": None, "condition": "resale"}, False, False),
+        ({"vat": None, "condition": None, "year_built": None}, False, False),
+        ({"vat": "extra"}, False, False),
+        ({"vat": "included"}, False, True),
+        ({"vat": "included", "condition": "resale"}, False, False),
+        ({"vat": "none"}, False, False),
+    ],
+)
+def test_tax_doubts_concern_only_new_homes(fields: dict[str, Any], likely: bool, doubtful: bool) -> None:
+    found = item(1, **fields)
+    assert (found.vat_likely, found.vat_doubtful) == (likely, doubtful)
+
+
+def test_previous_price_carries_the_same_tax() -> None:
+    assert item(1, price_eur=300_000, price_from=310_000, vat="extra").full_from == 368_900
+    assert item(1, price_eur=300_000, price_from=310_000, vat=None).full_from == 310_000
+
+
+@pytest.mark.parametrize(
+    ("title", "said", "beds"),
+    [("1+1 Apartment", 2, 1), ("1+1 Apartment", 1, 1), ("1+1 Apartment", 3, 3), ("Apartment", 2, 2)],
+)
+def test_one_plus_one_is_one_bedroom(db: sqlite3.Connection, title: str, said: int, beds: int) -> None:
+    see(db, "offer", "a", D1, title=title, bedrooms=said)
+    assert only(db).bedrooms == beds

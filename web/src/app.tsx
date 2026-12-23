@@ -11,21 +11,22 @@ import { Icon, Notice, Skeleton } from "./ui/bits";
 const pick = <P,>(load: () => Promise<ComponentType<P>>) => lazy(() => load().then((c) => ({ default: c })));
 const AreasPage = pick(() => import("./pages/AreasPage").then((m) => m.AreasPage));
 const AreaPage = pick(() => import("./pages/AreaPage").then((m) => m.AreaPage));
+const PicksPage = pick(() => import("./pages/PicksPage").then((m) => m.PicksPage));
 const MarketPage = pick(() => import("./pages/MarketPage").then((m) => m.MarketPage));
 const AboutPage = pick(() => import("./pages/AboutPage").then((m) => m.AboutPage));
 
-const LINKS = [["/", "Карта"], ["/areas", "Районы"], ["/market", "Рынок"], ["/about", "О данных"]] as const;
-const TITLES = { map: "Realt: жильё в Пафосе и Лимассоле", object: null, areas: "Районы — Realt", area: "Район — Realt", market: "Рынок — Realt", about: "О данных — Realt", missing: "Нет такой страницы — Realt" };
+const LINKS = [["/", "Карта"], ["/picks", "Рекомендации"], ["/areas", "Районы"], ["/market", "Рынок"], ["/about", "О данных"]] as const;
+const TITLES = { map: "Realt: жильё в Пафосе и Лимассоле", object: null, areas: "Районы — Realt", area: "Район — Realt", market: "Рынок — Realt", picks: null, about: "О данных — Realt", missing: "Нет такой страницы — Realt" };
 
 function Header() {
   const p = page.value;
-  const at = { map: "/", object: "/", areas: "/areas", area: "/areas", market: "/market", about: "/about", missing: "" }[p.name];
+  const at = { map: "/", object: "/", areas: "/areas", area: "/areas", market: "/market", picks: "/picks", about: "/about", missing: "" }[p.name];
   const fresh = freshness.value;
   return (
     <header class="top">
       <a class="skip" href="#main">К содержанию</a>
       <a class="logo" href="/" aria-label="Realt, на главную"><span class="logo-mark" aria-hidden="true" />Realt</a>
-      <nav aria-label="Разделы">{LINKS.map(([href, name]) => <a key={href} href={href} aria-current={at === href ? "page" : undefined}>{name}</a>)}</nav>
+      <nav aria-label="Разделы">{LINKS.map(([href, name]) => <a key={href} href={href} data-name={name} aria-current={at === href ? "page" : undefined}>{name}</a>)}</nav>
       {fresh ? <a class="fresh" href="/about" data-stale={fresh.stale ? "" : undefined} title={`Обход закончился ${dateTime(fresh.at)}`}>обновлено {ago(fresh.at, now.value)}</a> : <span class="fresh" />}
       <button type="button" class="icon-button" aria-label={theme.value === "dark" ? "Светлая тема" : "Тёмная тема"} onClick={toggleTheme}><Icon name={theme.value === "dark" ? "sun" : "moon"} /></button>
     </header>
@@ -67,7 +68,7 @@ export function App() {
       <Banners />
       {home ? <HomePage /> : (
         <Suspense fallback={<main class="page" id="main"><Skeleton rows={8} /></main>}>
-          {p.name === "areas" ? <AreasPage /> : p.name === "area" ? <AreaPage key={p.id} id={p.id} /> : p.name === "market" ? <MarketPage /> : p.name === "about" ? <AboutPage /> : (
+          {p.name === "areas" ? <AreasPage /> : p.name === "area" ? <AreaPage key={p.id} id={p.id} /> : p.name === "market" ? <MarketPage /> : p.name === "picks" ? <PicksPage district={p.district} /> : p.name === "about" ? <AboutPage /> : (
             <main class="page" id="main"><Notice main title="Такой страницы нет" actions={<a class="button button-main" href="/">Открыть карту</a>}><p>Проверьте адрес или вернитесь к объектам.</p></Notice></main>
           )}
         </Suspense>

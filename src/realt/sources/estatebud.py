@@ -1,16 +1,18 @@
-"""Агентства на платформе Estatebud: плагин WordPress (Kadis, Vivo, Option) и сайты Labify (Purple, FOX)."""
+"""Агентства на платформе Estatebud: плагин WordPress (Kadis, Vivo, Option, Cyprus Domus) и сайты Labify
+(Purple, FOX, Cyprus Properties)."""
 
 from __future__ import annotations
 
 import json
 import re
 from collections.abc import Callable, Iterator
+from typing import ClassVar
 from urllib.parse import urlencode, urljoin
 
 from selectolax.lexbor import LexborHTMLParser
 
 from realt.http import Client, FetchError
-from realt.model import Gone, ListPage, Observation, Segment, SourceMeta
+from realt.model import Gone, ListPage, Observation, Origin, Segment, SourceMeta
 from realt.sources import text
 from realt.sources.base import ParseError, Source, describe
 
@@ -19,6 +21,7 @@ LABELS = (
     "Plot", "Plot area", "Status", "Year of Construction", "Construction year", "Furnished", "Swimming pool",
     "Energy Efficiency Rating", "Energy efficiency", "Title deed", "Title deeds", "Living rooms", "Kitchens",
     "Toilets", "Floors", "Parking spaces", "Uncovered veranda", "Covered veranda", "For", "Area", "Price",
+    "Move in ready", "Covered veranda area",
 )  # fmt: skip
 STOP = re.compile(
     r"^(similar properties|contact us|contact agent|any question\?|interested in this property\?|agent)$",
@@ -30,6 +33,7 @@ FIELDS: tuple[tuple[str, tuple[str, ...], Callable[[str | None], float | None]],
     ("floor", ("floor",), text.whole),
     ("year_built", ("year of construction", "construction year"), text.whole),
     ("covered_m2", ("covered", "covered area", "total covered area"), text.square),
+    ("veranda_m2", ("covered veranda", "covered veranda area"), text.square),
     ("plot_m2", ("plot", "plot area"), text.square),
 )
 XHR = {"X-Requested-With": "XMLHttpRequest"}
@@ -44,8 +48,7 @@ class Estatebud(Source):
 
     def parse_list(self, html: str, segment: Segment) -> ListPage:
         tree = text.soup(html)
-        heading = text.clean(tree.css_first("h1"))
-        total = re.search(r"([\d,]+)\s", heading + " ")
+        total = self.total_re.search(text.clean(tree.css_first(self.total_css)) + " ")
         observations = []
         cards = tree.css(self.card_css)
         for card in cards:
@@ -64,6 +67,16 @@ class Estatebud(Source):
 
     card_css: str
     link_re: re.Pattern[str]
+    total_css = "h1"
+    total_re = re.compile(r"([\d,]+)\s")
+    card_title = ".estatebud-property-title, .headline h3"
+    card_place = ".estatebud-property-location, .location"
+    # Значки вместо подписей: где искать спальни и санузлы в списке и, если они есть, в карточке.
+    card_icons: ClassVar[dict[str, str]] = {
+        "bedrooms": ".estatebud-property-attr i.fa-bed",
+        "bathrooms": ".estatebud-property-attr i.fa-bath",
+    }
+    detail_icons: ClassVar[dict[str, str]] = {}
 
     def _card(self, html: str, segment: Segment) -> Observation | None:
         card = text.soup(html)
@@ -77,10 +90,10 @@ class Estatebud(Source):
         if re.search(r"\b(sold|reserved|sale agreed)\b", _badges(card), re.I):
             return None  # продано или в резерве: исчезнет из каталога и будет проверено по карточке
         obs = Observation(source=self.meta.id, key=match.group(1), url=urljoin(self.base, match.group(0)))
-        title = text.clean(card.css_first(".estatebud-property-title, .headline h3"))
+        title = text.clean(card.css_first(self.card_title))
         obs.add("title", title)
         obs.add("kind", segment.kind)
-        place = text.clean(card.css_first(".estatebud-property-location, .location"))
+        place = text.clean(card.css_first(self.card_place))
         area = place_area(place)
         obs.add("district", text.district(place) or segment.district, place)
         obs.add("area_raw", area, place)
@@ -98,13 +111,10 @@ class Estatebud(Source):
         ):
             hit_ = re.search(pattern, body, re.I)
             obs.add(field, int(hit_.group(1)) if hit_ else None, hit_.group(0) if hit_ else None)
-        for icon, field in (("bed", "bedrooms"), ("bath", "bathrooms")):  # Option: значок вместо подписи
-            node = card.css_first(f".estatebud-property-attr i.fa-{icon}")
-            raw = text.clean(node.parent) if node is not None else None
-            obs.add(field, text.whole(raw), raw)
+        _read_icons(obs, card, self.card_icons, "list")
         if hit := text.condition(_badges(card)):
             obs.add("condition", hit.value, hit.raw)
-        covered = re.search(r"([\d,.]+)\s*m²(?:\s*(plot))?", body)
+        covered = re.search(r"([\d,.]+)\s*(?:m²|sqm\b)(?:\s*(plot))?", body)
         if covered and not covered.group(2):
             obs.add("covered_m2", text.square(covered.group(0)), covered.group(0))
         photo = card.css_first("img[src]")
@@ -126,9 +136,9 @@ class Estatebud(Source):
 
     def parse_detail(self, html: str, key: str, url: str) -> Observation | Gone:
         tree = text.soup(html)
-        if re.search(r"Property ID does not exist", html):
+        if self.missing_re.search(html):
             return Gone(reason="not_exists")
-        for node in tree.css(f"{self.card_css}, [class*=similar], [class*=related]"):
+        for node in tree.css(f"{self.card_css}, [class*=similar], [class*=related], [class*=featured-prop]"):
             node.decompose()  # «продано» у похожих объектов к этому объявлению не относится
         badges = _badges(tree)
         pin = _pin(tree, html)
@@ -158,12 +168,12 @@ class Estatebud(Source):
         # У сайтов на WordPress заголовок объекта в карточке не размечен: он уже есть из каталога.
         title = text.clean(tree.css_first(self.title_css)) if self.title_css else ""
         obs.add("title", title, origin="detail")
-        kind = {"apartment": "apartment", "house": "house"}.get(
-            (table.get("type") or table.get("property type") or "").lower()
-        )
-        obs.add("kind", kind, origin="detail")
+        sort = table.get("type") or table.get("property type") or ""
+        obs.add("kind", sort.lower() if sort.lower() in ("apartment", "house") else None, origin="detail")
+        if hit := text.subtype(sort):  # «Semi-Detached House» в поле точнее, чем «Detached» в заголовке
+            obs.add("subtype", hit.value, sort, "detail")
         amount = tree.css_first("[data-start-value]")
-        shown = next((c for c in chunks if re.match(r"€\s*\d", c)), "")
+        shown = next((c for c in chunks if self.price_re.match(c)), "")
         value = (
             text.whole(amount.attributes.get("data-start-value")) if amount is not None else text.euros(shown)
         )
@@ -177,10 +187,13 @@ class Estatebud(Source):
             obs.add(
                 field, read(raw), f"{label}: {raw}", "detail"
             )  # подпись важна: площади считают по-разному
+        _read_icons(obs, tree, self.detail_icons, "detail")
         if self.covered_with_veranda:
             self._inner_area(obs, table)
         if status and (hit := text.condition(status, status_field=True)):
             obs.add("condition", hit.value, hit.raw, "detail")
+        if not obs.get("year_built") and (due := re.search(r"\b20[0-4]\d$", table.get("move in ready", ""))):
+            obs.add("year_built", int(due[0]), f"move in ready: {table['move in ready']}", "detail")
         furnished = table.get("furnished", "").lower()
         obs.add(
             "furnished",
@@ -197,6 +210,7 @@ class Estatebud(Source):
         if pin:
             obs.add("lat", pin[0], origin="detail")
             obs.add("lng", pin[1], origin="detail")
+            obs.add("map_radius_m", _circle(html), origin="detail")
         # Заголовок страницы — у части сайтов общий, поэтому к описанию добавляем весь очищенный текст.
         describe(obs, title, " ".join(chunks))
         if not obs.get("price_eur"):
@@ -204,6 +218,8 @@ class Estatebud(Source):
         return obs
 
     title_css: str = "h1"
+    price_re = re.compile(r"€\s*\d")
+    missing_re = re.compile(r"Property ID does not exist")
     covered_with_veranda = False
 
     @staticmethod
@@ -253,13 +269,14 @@ class EstatebudSite(Estatebud):
     card_css = ".properties-overview > .item"
     category: str
     page_size = 96
+    price_params = ("price_min", "price_max")
 
     def scan(self, client: Client, segment: Segment) -> Iterator[ListPage]:
         page, seen, total = 1, 0, 1
         while seen < total:
             query = [
                 ("p", str(page)), ("category", self.category), ("type", segment.kind or ""),
-                ("price_min", str(segment.price_min)), ("price_max", str(segment.price_max)),
+                (self.price_params[0], str(segment.price_min)), (self.price_params[1], str(segment.price_max)),
                 *self._area(segment),
                 ("results_per_page", str(self.page_size)),
             ]  # fmt: skip
@@ -291,6 +308,16 @@ def _badges(tree: LexborHTMLParser) -> str:
     return " ".join(text.clean(node) for node in tree.css(css))[:400]
 
 
+def _read_icons(obs: Observation, tree: LexborHTMLParser, icons: dict[str, str], origin: Origin) -> None:
+    """Число рядом со значком: поднимаемся от значка до ближайшего узла с текстом."""
+    for field, css in icons.items():
+        node = tree.css_first(css)
+        while node is not None and not text.clean(node):
+            node = node.parent
+        raw = text.clean(node)
+        obs.add(field, text.whole(raw), raw, origin)
+
+
 def _pin(tree: LexborHTMLParser, html: str) -> tuple[float, float] | None:
     node = tree.css_first(".map[data-lat][data-lng]")
     if node is not None:
@@ -302,6 +329,12 @@ def _pin(tree: LexborHTMLParser, html: str) -> tuple[float, float] | None:
         return (float(raw[0]), float(raw[1])) if raw[0] and raw[1] else None
     except ValueError:
         return None
+
+
+def _circle(html: str) -> int | None:
+    """Радиус круга, которым сайт сам обозначает «примерно здесь». Круга нет — точка показана как точная."""
+    match = re.search(r'data-radius="(\d+)"|google\.maps\.Circle\([^;]*?\bradius:\s*(\d+)', html, re.S)
+    return int(match.group(1) or match.group(2)) if match else None
 
 
 class Kadis(EstatebudWordPress):
@@ -367,6 +400,25 @@ class Option(EstatebudWordPress):
         return obs
 
 
+class Domus(EstatebudWordPress):
+    meta = SourceMeta(
+        id="domus",
+        name="Cyprus Domus",
+        kind="agency",
+        homepage="https://cyprusdomus.com",
+        public=True,
+        policy=(
+            "robots.txt ничего не запрещает. Страница условий на сайте — пустая заготовка без текста, "
+            "запрета сбора нет."
+        ),
+        checked_on="2026-12-23",
+    )
+    hosts = frozenset({"cyprusdomus.com"})
+    base = "https://cyprusdomus.com"
+    catalog = "https://cyprusdomus.com/properties/"
+    district_ids = {"limassol": "5", "paphos": "3"}  # noqa: RUF012
+
+
 class Purple(EstatebudSite):
     meta = SourceMeta(
         id="purple",
@@ -406,3 +458,41 @@ class Fox(EstatebudSite):
     detail_budget = 60
     link_re = re.compile(r"/cyprus-[a-z-]+-for-sale/[^/\"']+/([\w-]+)(?=[\"'/?#]|$)")
     district_ids = {"limassol": "5", "paphos": "3"}  # noqa: RUF012
+
+
+class CyprusProperties(EstatebudSite):
+    meta = SourceMeta(
+        id="cyprusproperties",
+        name="Cyprus Properties",
+        kind="agency",
+        homepage="https://www.cyprusproperties.com.cy",
+        public=True,
+        policy=(
+            "robots.txt отсутствует (ограничений нет). В условиях — только общая оговорка об авторских правах, "
+            "запрета сбора и ссылок нет."
+        ),
+        checked_on="2026-12-23",
+    )
+    hosts = frozenset({"www.cyprusproperties.com.cy"})
+    base = "https://www.cyprusproperties.com.cy"
+    category = "buy"
+    # Сайт отдаёт по 12 карточек, сколько ни проси: обходим раз в сутки.
+    page_size = 12
+    core_hours = 22
+    price_params = ("pricemin", "pricemax")
+    link_re = re.compile(r"/property/(\d+)(?=[\"'/?#]|$)")
+    district_ids = {"limassol": "5", "paphos": "3"}  # noqa: RUF012
+    total_css = "body"
+    total_re = re.compile(r"([\d,]+) Results?\b")
+    card_title = ".information h3"
+    card_place = ".specifications li:last-child .value"
+    card_icons: ClassVar[dict[str, str]] = {
+        "bedrooms": '.specifications img[src*="bed-icon"]',
+        "bathrooms": '.specifications img[src*="bath-icon"]',
+    }
+    detail_icons: ClassVar[dict[str, str]] = {
+        "bedrooms": '.icon-list img[src*="bed-icon"]',
+        "bathrooms": '.icon-list img[src*="bath-icon"]',
+    }
+    price_re = re.compile(r"\d[\d,]*\s*€")
+    missing_re = re.compile(r"<h1>\s*Property Not Found\s*</h1>")

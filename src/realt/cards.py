@@ -123,8 +123,10 @@ def render(view: CardView) -> bytes:
         draw.line((x - 4, y + 42, x + length + 4, y + 42), fill=MUTED, width=4)
     y += 104
     if view.price_note:
-        draw.text((PAD, y), view.price_note, font=_font(34, 500), fill=WARM, anchor="lt")
-        y += 50
+        for line in wrap(view.price_note, _font(34, 500), WIDTH - 2 * PAD, 2):
+            draw.text((PAD, y), line, font=_font(34, 500), fill=WARM, anchor="lt")
+            y += 46
+        y += 4
     y += 6
     for line in wrap(view.facts, _font(46, 600), WIDTH - 2 * PAD, 2):
         draw.text((PAD, y), line, font=_font(46, 600), fill=INK, anchor="lt")

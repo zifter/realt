@@ -3,11 +3,17 @@ import { data, expect, test } from "./base";
 
 const first = data.objects.objects[0]!;
 const [a, b] = data.areas.areas;
+const level = data.heat.layers[0]!.areas.find((r) => r.ppm2 != null)!;
 const PAGES: [string, string, RegExp][] = [
   ["список", "/", /объект/],
   ["объект", `/o/${first.id}`, /История/],
   ["районы со сравнением", `/areas?compare=${a!.id},${b!.id}`, /Сравнение/],
   ["район", `/areas/${a!.id}`, /Что рядом/],
+  ["районы от дорогих к дешёвым", "/areas?view=prices", /отличие от медианы своего города/],
+  ["цены рядом с картой", `/?layer=prices&focus=${level.area_id}`, /Где дороже, где дешевле/],
+  ["цены на карте телефона", `/?layer=prices&view=map&focus=${level.area_id}`, /к медиане|как медиана/],
+  ["рекомендации", "/picks/limassol", /Как отбираем/],
+  ["рекомендации, дома с тремя спальнями", "/picks/paphos?kind=house&beds=3", /Как отбираем/],
   ["рынок", "/market", /Официальная статистика/],
   ["о данных", "/about", /Как считаем/],
   ["нет страницы", "/nowhere", /Такой страницы нет/],
@@ -26,6 +32,30 @@ for (const [name, path, sign] of PAGES)
       const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "best-practice"]).analyze();
       expect(violations.map((v) => `${v.id}: ${v.nodes.slice(0, 3).map((n) => `${n.target.join(" ")} ${n.any[0]?.message ?? ""}`).join(" | ")}`)).toEqual([]);
     });
+
+test("меню целиком видно сразу и не сдвигается: до данных, после них и на каждой странице", async ({ page }) => {
+  const NAMES = ["Карта", "Рекомендации", "Районы", "Рынок", "О данных"];
+  const menu = page.getByRole("navigation", { name: "Разделы" });
+  const places = () => menu.locator("a").evaluateAll((all) => all.map((a) => { const r = a.getBoundingClientRect(); return [r.left, r.top, r.width].map((n) => Math.round(n * 10) / 10); }));
+  let release = () => {};
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  await page.route("**/data/**", async (route) => { await gate; await route.continue(); });
+  await page.goto("/", { waitUntil: "commit" });
+  await expect(menu.getByRole("link")).toHaveText(NAMES);
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
+  const before = await places();
+  const width = page.viewportSize()!.width;
+  expect(before.every(([left, , w]) => left! >= 0 && left! + w! <= width), "меню не помещается").toBe(true);
+  release();
+  await expect(page.locator(".skeleton")).toHaveCount(0);
+  expect(await places()).toEqual(before);
+  for (const path of ["/?layer=prices", `/o/${first.id}`, "/picks", "/areas", "/market", "/about"]) {
+    await page.goto(path);
+    await expect(page.locator(".skeleton")).toHaveCount(0);
+    await expect(menu.getByRole("link", { name: "Рекомендации" })).toBeVisible();
+    expect(await places(), path).toEqual(before);
+  }
+});
 
 test("тестовый набор нельзя принять за настоящий", async ({ page }) => {
   await page.goto("/");

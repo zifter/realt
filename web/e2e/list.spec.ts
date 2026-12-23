@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { closeFilter, count, data, expect, isPhone, openFilter, test } from "./base";
+import { closeFilter, count, data, expect, full, inText, isPhone, openFilter, test } from "./base";
 
 const { objects, aliases } = data.objects;
 const scroller = (page: Page) => page.evaluate((phone) => (phone ? scrollY : document.querySelector(".list-pane")!.scrollTop), isPhone(page));
@@ -34,15 +34,79 @@ test("в поле цены можно печатать медленно: фок�
   await field.blur();
   await expect(field).toHaveValue(/^300\s000$/);
   await closeFilter(page);
-  await expect.poll(() => count(page)).toBe(objects.filter((o) => o.price_eur != null && o.price_eur <= 300000).length);
+  await expect.poll(() => count(page)).toBe(objects.filter((o) => full(o) != null && full(o)! <= 300000).length);
 });
 
 test("сортировка по цене, без цены — в конце", async ({ page }) => {
   await page.goto("/");
   await page.getByLabel("Порядок").selectOption({ label: "Сначала дешёвые" });
   await expect(page).toHaveURL(/sort=cheap/);
-  const cheapest = Math.min(...objects.flatMap((o) => o.price_eur ?? []));
-  await expect(page.locator(".row-price strong").first()).toHaveText(new RegExp(cheapest.toLocaleString("ru-RU").replace(/\s/g, "\\s")));
+  const cheapest = Math.min(...objects.flatMap((o) => full(o) ?? []));
+  await expect(page.locator(".row-price strong").first()).toHaveText(inText(cheapest));
+});
+
+test("переключатель цены: граница, порядок и адрес; выбор переживает перезагрузку, сброс и карточку", async ({ page }) => {
+  const limit = 450000;
+  const fits = (by: (o: (typeof objects)[number]) => number | null) => objects.filter((o) => by(o) != null && by(o)! <= limit);
+  const [byFull, byListing] = [fits(full), fits((o) => o.price_eur)];
+  expect(byListing.length).toBeGreaterThan(byFull.length);
+  // Старая ссылка: про выбор цены в ней ничего нет.
+  await page.goto(`/?price=-${limit}&sort=dear`);
+  await expect.poll(() => count(page)).toBe(byFull.length);
+  await expect(page.locator(".row-price strong").first()).toHaveText(inText(Math.max(...byFull.map((o) => full(o)!))));
+  await page.locator(".basis").getByRole("button", { name: "Из объявления" }).click();
+  await expect(page).toHaveURL(/price=-450000&sort=dear&by=listing$/);
+  await expect.poll(() => count(page)).toBe(byListing.length);
+  await expect(page.locator(".row-price strong").first()).toHaveText(inText(Math.max(...byListing.map((o) => o.price_eur!))));
+  await page.reload();
+  await expect.poll(() => count(page)).toBe(byListing.length);
+  await page.getByRole("button", { name: "Сбросить" }).click();
+  await expect(page).toHaveURL(/\?sort=dear&by=listing$/);
+  const extra = objects.find((o) => o.vat === "extra" && o.price_eur != null)!;
+  await page.goto(`/o/${extra.id}?by=listing`);
+  await expect(page.locator(".object-price strong")).toHaveText(inText(extra.price_eur!));
+  await expect(page.locator(".object-price .price-other")).toHaveText(inText(extra.full_eur!));
+});
+
+test("НДС сверху: обе цены в строке и в карточке, льгота отдельно и с условиями", async ({ page }) => {
+  const card = data.cards().find((c) => c.object.status === "active" && c.object.vat === "extra" && c.reduced?.eur != null)!;
+  const o = card.object;
+  await page.goto(`/?sort=cheap&price=${full(o)}-${full(o)}`);
+  const row = page.locator(`#o${o.id}`);
+  await expect(row.locator(".row-price strong")).toHaveText(inText(o.full_eur!));
+  await expect(row.locator(".price-other")).toHaveText(inText(o.price_eur!));
+  await row.click();
+  await expect(page.locator(".object-price strong")).toHaveText(inText(o.full_eur!));
+  const tax = page.getByRole("region", { name: "Полная цена" });
+  await expect(tax).toContainText(inText(o.full_eur! - o.price_eur!));
+  await expect(tax.getByText(/^Если вам положена льгота/)).toHaveText(inText(card.reduced!.eur!));
+  await expect(tax).toContainText("мы его не проверяем");
+  await expect(page).toHaveTitle(/с\sНДС/);
+});
+
+test("НДС не указан: ничего не прибавляем, у новостройки это видно сразу", async ({ page }) => {
+  const likely = objects.find((o) => o.vat_likely && o.price_eur != null)!;
+  await page.goto(`/o/${likely.id}`);
+  await expect(page.locator(".object-price strong")).toHaveText(inText(likely.price_eur!));
+  await expect(page.locator(".object-price .vat-likely")).toHaveText("НДС не указан, вероятен");
+  await expect(page.getByRole("region", { name: "НДС не указан" })).toContainText("Мы ничего не прибавили");
+  const quiet = objects.find((o) => o.vat == null && !o.vat_likely && o.price_eur != null)!;
+  await page.goto(`/o/${quiet.id}`);
+  await expect(page.locator(".object-price .vat")).toHaveText("НДС не указан");
+  await expect(page.locator(".object-price .vat-likely")).toHaveCount(0);
+});
+
+test("узкий телефон: обе цены помещаются без прокрутки вбок", async ({ page }) => {
+  test.skip(!isPhone(page), "только для телефона");
+  await page.setViewportSize({ width: 320, height: 640 });
+  const extra = objects.filter((o) => o.vat === "extra" && o.price_eur != null).sort((a, b) => b.full_eur! - a.full_eur!)[0]!;
+  const likely = objects.find((o) => o.vat_likely && o.price_change && o.price_eur != null)!;
+  for (const path of ["/?sort=dear", "/?sort=dear&by=listing", "/?build=new", `/o/${extra.id}`, `/o/${extra.id}?by=listing`, `/o/${likely.id}`]) {
+    await page.goto(path);
+    await expect(page.locator(".row-price:visible").first()).toBeVisible();
+    await expect(page.locator(".skeleton")).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), path).toBeLessThanOrEqual(0);
+  }
 });
 
 test("пустая выдача объясняет, какое условие мешает", async ({ page }) => {

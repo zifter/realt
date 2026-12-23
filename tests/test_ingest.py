@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from realt.ingest import Ingest
+from realt.ingest import REREAD, Ingest
 from realt.model import Gone, Observation, Origin
 
 T1, T2, T3 = "2026-01-01T07:00:00+00:00", "2026-01-02T07:00:00+00:00", "2026-01-03T07:00:00+00:00"
@@ -64,6 +64,15 @@ def test_better_origin_is_refinement_not_change(db: sqlite3.Connection, ingest: 
     ingest.observe(seen("structured", bedrooms=3), T2)
     assert [e[0] for e in events(db)] == ["new"]
     assert json.loads(db.execute("SELECT current FROM listing").fetchone()[0])["bedrooms"] == 3
+
+
+def test_better_parser_is_refinement_not_change(db: sqlite3.Connection, ingest: Ingest) -> None:
+    ingest.observe(seen("text", condition="new", price_eur=300_000), T1, detail=True)
+    db.execute("UPDATE listing SET detail_at=?", (REREAD,))
+    ingest.observe(seen("text", condition="off_plan", price_eur=290_000), T2, detail=True)
+    assert [e[0] for e in events(db)] == ["new", "price_down"]
+    ingest.observe(seen("text", condition="under_construction", price_eur=290_000), T3, detail=True)
+    assert [e[0] for e in events(db)] == ["new", "price_down", "changed"]
 
 
 def test_failed_check_is_missing_not_removed(db: sqlite3.Connection, ingest: Ingest) -> None:

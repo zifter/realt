@@ -1,13 +1,15 @@
 import { useMemo } from "preact/hooks";
 import type { Area, District, Kind, MarketRow, QualityCode } from "../contract";
-import { areasFile, marketFile, objectsFile } from "../lib/data";
+import { areasFile, heatFile, marketFile, objectsFile } from "../lib/data";
 import { euro, num, plural, share } from "../lib/format";
+import { layerOf } from "../lib/heat";
 import { DISTRICT, KINDS, ZONE } from "../lib/labels";
 import { Market, MIN_SHARE, type Mix, mixByArea, qualityScore, scaleOf, type Weights } from "../lib/market";
 import { go, query } from "../lib/route";
 import { all } from "../lib/state";
 import { Notice, Ready } from "../ui/bits";
 import { Parts, RangeBar } from "../ui/charts";
+import { DISTRICTS, PriceNotes, pricesHref, Ranking } from "../ui/Prices";
 
 const MAX_COMPARE = 4;
 const SORTS = { n: "По числу объектов", ppm2: "По цене за м²", price: "По цене", build: "По доле новостроек", quality: "По удобству", name: "По названию" } as const;
@@ -31,22 +33,59 @@ export function parseWeights(text: string | null): Weights {
   return result;
 }
 
+function Segments<T extends string>({ label, now, name, options }: { label: string; now: T | null; name: string; options: [T | null, string][] }) {
+  return <div class="segments" role="group" aria-label={label}>{options.map(([v, t]) => <button type="button" key={t} aria-pressed={now === v} onClick={() => change({ [name]: v })}>{t}</button>)}</div>;
+}
+const districtOf = (q: URLSearchParams) => DISTRICTS.find((d) => d === q.get("d")) ?? null;
+const kindOf = (q: URLSearchParams) => (["apartment", "house"] as const).find((k) => k === q.get("kind")) ?? null;
+
 export function AreasPage() {
+  const prices = query.value.get("view") === "prices";
   areasFile.load();
-  marketFile.load();
   objectsFile.load();
+  if (prices) heatFile.load();
+  else marketFile.load();
   return (
     <main class="page" id="main">
       <header class="page-head"><h1>Районы</h1><p>Сколько просят, где строят и что рядом. Цены взяты из объявлений, это не цены сделок.</p></header>
-      <Ready of={areasFile} what="районы" rows={10}>{(areas) => <Ready of={marketFile} what="цены по районам" rows={10}>{(market) => <Table areas={areas.areas} rows={market.rows} />}</Ready>}</Ready>
+      <div class="page-filters"><Segments<"prices"> label="Вид страницы" now={prices ? "prices" : null} name="view" options={[[null, "Сводка"], ["prices", "От дорогих к дешёвым"]]} /></div>
+      <Ready of={areasFile} what="районы" rows={10}>{(areas) => prices ? <Levels /> : <Ready of={marketFile} what="цены по районам" rows={10}>{(market) => <Table areas={areas.areas} rows={market.rows} />}</Ready>}</Ready>
     </main>
+  );
+}
+
+/** Карта цен списком: тот же расчёт для тех, кому карта неудобна. */
+function Levels() {
+  const district = districtOf(query.value);
+  const kind = kindOf(query.value) ?? "apartment";
+  return (
+    <>
+      <div class="page-filters">
+        <Segments<Kind> label="Тип жилья" now={kind} name="kind" options={[["apartment", KINDS.apartment], ["house", KINDS.house]]} />
+        <Segments<District> label="Округ" now={district} name="d" options={[[null, "Оба округа"], ["paphos", DISTRICT.paphos], ["limassol", DISTRICT.limassol]]} />
+        <a href={pricesHref({ kind, district })}>На карте</a>
+      </div>
+      <Ready of={heatFile} what="цены по районам" rows={10}>
+        {(file) => {
+          const layer = layerOf(file, kind);
+          return layer && (
+            <>
+              <PriceNotes file={file} layer={layer} />
+              <div class="price-cities">
+                {DISTRICTS.filter((d) => !district || d === district).map((d) => <Ranking key={d} layer={layer} district={d} wrap={(r, inside) => <a class="price-row" href={`/areas/${r.area_id}`}>{inside}</a>} />)}
+              </div>
+            </>
+          );
+        }}
+      </Ready>
+    </>
   );
 }
 
 function Table({ areas, rows }: { areas: Area[]; rows: MarketRow[] }) {
   const q = query.value;
-  const district = (["paphos", "limassol"] as const).find((d) => d === q.get("d")) ?? null;
-  const kind = (["apartment", "house"] as const).find((k) => k === q.get("kind")) ?? null;
+  const district = districtOf(q);
+  const kind = kindOf(q);
   const sort: SortKey = q.get("sort") && q.get("sort")! in SORTS ? (q.get("sort") as SortKey) : "n";
   const weights = parseWeights(q.get("w"));
   const chosen = (q.get("compare") ?? "").split(",").filter((id) => areas.some((a) => a.id === id)).slice(0, MAX_COMPARE);
@@ -64,14 +103,11 @@ function Table({ areas, rows }: { areas: Area[]; rows: MarketRow[] }) {
   const building = offered.filter((r) => r.area.construction.share_new_build != null).length * 3 >= offered.length;
   const [min, max] = scaleOf(offered.map((r) => r.row), "ppm2");
   const toggle = (id: string) => change({ compare: (chosen.includes(id) ? chosen.filter((x) => x !== id) : [...chosen, id]).join(",") });
-  const seg = <T extends string>(label: string, now: T | null, key: string, options: [T | null, string][]) => (
-    <div class="segments" role="group" aria-label={label}>{options.map(([v, t]) => <button type="button" key={t} aria-pressed={now === v} onClick={() => change({ [key]: v })}>{t}</button>)}</div>
-  );
   return (
     <>
       <div class="page-filters">
-        {seg<District>("Округ", district, "d", [[null, "Оба округа"], ["paphos", DISTRICT.paphos], ["limassol", DISTRICT.limassol]])}
-        {seg<Kind>("Тип жилья", kind, "kind", [[null, "Всё жильё"], ["apartment", KINDS.apartment], ["house", KINDS.house]])}
+        <Segments<District> label="Округ" now={district} name="d" options={[[null, "Оба округа"], ["paphos", DISTRICT.paphos], ["limassol", DISTRICT.limassol]]} />
+        <Segments<Kind> label="Тип жилья" now={kind} name="kind" options={[[null, "Всё жильё"], ["apartment", KINDS.apartment], ["house", KINDS.house]]} />
         <label class="sort"><span class="sr-only">Порядок</span><select value={sort} onChange={(e) => change({ sort: e.currentTarget.value === "n" ? null : e.currentTarget.value })}>{Object.entries(SORTS).map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select></label>
       </div>
       <WeightsForm areas={areas} weights={weights} />

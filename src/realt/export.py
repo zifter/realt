@@ -1,7 +1,7 @@
 """Выгрузка по контракту contracts/export.schema.json: каталог готовых JSON.
 
 Отдельный слой: он не знает, как данные попадут на сайт. Файлы можно выложить статикой, отправить в API
-или хранилище — меняется только publish.py. Несовместимое изменение формата — новый номер CONTRACT.
+или хранилище — меняется только publish.py. Несовместимое изменение формата — новый номер CONTRACT, новые необязательные поля — новый REVISION.
 """
 
 from __future__ import annotations
@@ -14,7 +14,8 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from realt import geo
+from realt import geo, vat
+from realt.analytics.feed import City, rules
 from realt.db import last_crawl
 from realt.jobs import StepFailed
 from realt.model import ORIGIN_RANK
@@ -24,13 +25,12 @@ from realt.sources.registry import all_meta, public_ids
 if TYPE_CHECKING:
     from realt.analytics import Analysis, Item
 
-CONTRACT = 1
+CONTRACT, REVISION = 1, 4  # revision растёт, когда появляются необязательные поля
 STALE_HOURS = 30
 KEEP_REMOVED_DAYS = 180
 ACTIVITY_DAYS = 90
 MAX_PAGES = 16_000
 UNCONFIRMED_DAYS = 21  # столько показываем объявление, которое не удаётся проверить
-SOURCE_RADIUS_M, AREA_RADIUS_M = 500, 1500
 FACT_FIELDS = (
     "price_eur", "vat", "kind", "subtype", "bedrooms", "bathrooms", "covered_m2", "plot_m2", "year_built",
     "condition", "title_deed", "furnished", "pool", "floor", "energy",
@@ -39,6 +39,7 @@ FACT_FIELDS = (
 NOT_VALUED: dict[str, Any] = {
     "verdict": "insufficient", "confidence": None, "diff_pct": None, "expected_eur": None, "range_eur": None, "n": 0,
     "level": None, "peers": [], "factors": [], "reasons": [], "warnings": [], "refusal": "removed",
+    "expected_full_eur": None, "range_full_eur": None,
 }  # fmt: skip
 _ALIVE = {"active": 2, "missing": 1, "removed": 0}
 _PROBLEMS = {
@@ -109,8 +110,9 @@ class Exporter:
             if r["new_id"] in written
         }
         dump(building / "objects.json", {"objects": objects, "aliases": aliases})
-        for name in ("areas", "market", "trends", "official", "method"):
+        for name in ("areas", "market", "heat", "trends", "official", "method"):
             dump(building / f"{name}.json", getattr(self.analysis, name))
+        dump(building / "feed.json", self.feed(self.analysis.feed(live), {o["id"]: o for o in objects}))
         dump(building / "sources.json", {"sources": self.sources(), "activity": self.activity()})
         dump(building / "manifest.json", self.manifest())
         old = folder.with_name(folder.name + ".old")
@@ -127,11 +129,22 @@ class Exporter:
             raise StepFailed("нет ни одного завершённого обхода")
         return {
             "contract": CONTRACT,
+            "revision": REVISION,
             "synthetic": False,
             "generated_at": stamp(self.moment.isoformat()),
             "data_at": stamp(finished),
             "stale_after_hours": STALE_HOURS,
             "geo_source": geo.geo_source(),
+            "vat": {
+                "standard_pct": vat.STANDARD_PCT,
+                "reduced_pct": vat.REDUCED_PCT,
+                "reduced_m2": vat.REDUCED_M2,
+                "reduced_eur": vat.REDUCED_EUR,
+                "limit_m2": vat.LIMIT_M2,
+                "limit_eur": vat.LIMIT_EUR,
+                "checked_on": vat.CHECKED_ON,
+                "source_url": vat.SOURCE_URL,
+            },
         }
 
     # -- объект -------------------------------------------------------------------
@@ -154,13 +167,20 @@ class Exporter:
             "geo": place(item),
             "price_eur": item.price_eur,
             "vat": item.vat,
-            "price_change": {"at": stamp(item.price_changed_at), "from_eur": item.price_from}
+            "full_eur": item.full_eur,
+            "vat_likely": item.vat_likely,
+            "price_change": {
+                "at": stamp(item.price_changed_at),
+                "from_eur": item.price_from,
+                "from_full_eur": item.full_from,
+            }
             if item.price_from and item.price_changed_at
             else None,
             "bedrooms": item.bedrooms,
             "covered_m2": item.covered_m2,
             "plot_m2": item.plot_m2,
             "ppm2": round(item.ppm2) if item.ppm2 else None,
+            "full_ppm2": round(item.full_ppm2) if item.full_ppm2 else None,
             "year_built": item.year_built,
             "condition": item.condition,
             "listed_at": stamp(item.listed_at),
@@ -177,8 +197,10 @@ class Exporter:
     def card(self, item: Item, brief: dict[str, Any]) -> dict[str, Any]:
         rows = sorted(self.listings[item.id], key=lambda r: (-_ALIVE[r["status"]], r["id"]))
         by_time = [(r["source"], r["id"]) for r in rows]
+        eased = vat.reduced(item.price_eur, item.vat, item.covered_m2) if item.price_eur else None
         return {
             "object": brief,
+            "reduced": {"eur": eased.eur, "why_not": eased.why_not} if eased else None,
             "listings": [self.listing(r) for r in rows],
             "prices": sorted(
                 (
@@ -227,8 +249,11 @@ class Exporter:
             if not options:
                 continue
             chosen = options[0]
-            if name == "price_eur":  # цена берётся по свежести, а не по месту на странице
-                chosen = next((o for o in options if o[3] == item.price_eur), chosen)
+            # Цена берётся по свежести, а не по месту на странице, и НДС — тот, что относится к этой цене.
+            if name in ("price_eur", "vat"):
+                chosen = next((o for o in options if o[3] == getattr(item, name)), chosen)
+            if name == "bedrooms" and item.bedrooms is not None and item.bedrooms != chosen[3]:
+                chosen = (chosen[0], chosen[1], "text", item.bedrooms)  # в заголовке «1+1», а в поле 2
             others = {(o[1], o[3]) for o in options if o[3] != chosen[3]}
             result.append(fact(name, chosen[3], chosen[1], chosen[2], sorted(others, key=str)))
         if item.area_id:
@@ -236,6 +261,55 @@ class Exporter:
             others = {(r["source"], a) for r in rows if (a := _area(r)) and a != item.area_id}
             result.append(fact("area_id", item.area_id, source, "list", sorted(others)))
         return result
+
+    # -- рекомендации -------------------------------------------------------------
+
+    def feed(self, cities: list[City], objects: dict[int, dict[str, Any]]) -> dict[str, Any]:
+        """Отбор делает analytics/feed.py; здесь к нему добавляются сами объекты и ссылки на источник.
+
+        Один объект бывает в нескольких срезах, поэтому сами карточки лежат отдельно, а в срезах — их номера.
+        """
+        cards = {
+            c.item.id: {"object": objects[c.item.id], "ask": list(c.ask), **self.offer(c.item)}
+            for city in cities
+            for part in city.slices
+            for _, choices in part.groups
+            for c in choices
+        }
+        return {
+            "rules": rules(),
+            "cards": [cards[ident] for ident in sorted(cards)],
+            "cities": [
+                {
+                    "district": city.district,
+                    "slices": [
+                        {
+                            "kind": part.kind,
+                            "beds": part.beds,
+                            "checked": part.checked,
+                            "held": part.held,
+                            "groups": [
+                                {"code": code, "items": [{"id": c.item.id, "why": c.why} for c in choices]}
+                                for code, choices in part.groups
+                            ],
+                        }
+                        for part in city.slices
+                    ],
+                }
+                for city in cities
+            ],
+        }
+
+    def offer(self, item: Item) -> dict[str, str]:
+        """Объявление, из которого взята цена: на него и ведёт ссылка."""
+
+        def order(row: sqlite3.Row) -> tuple[bool, bool, str, int]:
+            prices = self.prices[row["id"]]
+            same = bool(prices) and prices[-1]["price_eur"] == item.price_eur
+            return row["status"] == "active", same, row["last_seen"], -row["id"]
+
+        best = max(self.listings[item.id], key=order)
+        return {"source": best["source"], "url": best["url"]}
 
     # -- источники ----------------------------------------------------------------
 
@@ -338,14 +412,19 @@ def _area(row: sqlite3.Row) -> str | None:
 
 
 def place(item: Item) -> dict[str, Any] | None:
-    if item.lat is not None and item.lng is not None:
-        return {
-            "lat": round(item.lat, 4), "lng": round(item.lng, 4), "precision": "approx", "radius_m": SOURCE_RADIUS_M,
-        }  # fmt: skip
-    area = geo.areas().get(item.area_id or "")
-    if area is None or area.center is None:
+    spot = item.place
+    if spot is None:
         return None
-    return {"lat": area.center[0], "lng": area.center[1], "precision": "area", "radius_m": AREA_RADIUS_M}
+    return {
+        "lat": round(spot.lat, 4),
+        "lng": round(spot.lng, 4),
+        "precision": "area" if spot.level == "area" else "approx",
+        "radius_m": spot.radius_m,
+        "level": spot.level,
+        "method": spot.method,
+        "confidence": spot.confidence,
+        "blurred": spot.blurred,
+    }
 
 
 def coverage(rows: list[dict[str, Any]]) -> dict[str, float]:

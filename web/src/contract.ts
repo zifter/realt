@@ -4,21 +4,22 @@
  * Момент времени в UTC, ISO 8601: 2026-12-22T07:00:00Z или +00:00.
  */
 export type Time = string;
+export type Day = string;
+export type Url = string;
 export type Kind = "apartment" | "house";
 export type District = "paphos" | "limassol";
 export type Slug = string;
+export type Confidence = "high" | "medium" | "low" | null;
+export type Euro = number;
+export type NumberOrNull = number | null;
+export type Condition = "new" | "under_construction" | "off_plan" | "resale" | null;
+export type Verdict = "below" | "near" | "above" | "insufficient";
+export type Count = number;
 export type EuroOrNull = number | null;
 /**
  * extra — цена без НДС; included — с НДС; none — НДС нет; null — неизвестно.
  */
 export type Vat = "extra" | "included" | "none" | null;
-export type Euro = number;
-export type NumberOrNull = number | null;
-export type Condition = "new" | "under_construction" | "off_plan" | "resale" | null;
-export type Verdict = "below" | "near" | "above" | "insufficient";
-export type Confidence = "high" | "medium" | "low" | null;
-export type Count = number;
-export type Url = string;
 export type FactField =
   | "price_eur"
   | "vat"
@@ -65,10 +66,9 @@ export type SampleStatus = "ok" | "insufficient";
  * Доля 0..1.
  */
 export type Share = number;
-export type Day = string;
 
 /**
- * Выгрузка Realt, версия 1. Каждое свойство корня — отдельный файл каталога выгрузки: manifest → manifest.json, objects → objects.json и так далее; object → objects/<id>.json.
+ * Выгрузка Realt, версия 1, дополнение 3. Каждое свойство корня — отдельный файл каталога выгрузки: manifest → manifest.json, objects → objects.json и так далее; object → objects/<id>.json.
  */
 export interface Export {
   manifest: Manifest;
@@ -76,6 +76,8 @@ export interface Export {
   object: ObjectFile;
   areas: AreasFile;
   market: MarketFile;
+  heat?: HeatFile;
+  feed?: FeedFile;
   trends: TrendsFile;
   official: OfficialFile;
   method: MethodFile;
@@ -83,6 +85,10 @@ export interface Export {
 }
 export interface Manifest {
   contract: 1;
+  /**
+   * Дополнение внутри версии: растёт, когда появляются необязательные поля. 1 — полная цена с НДС, 2 — карта цен, 3 — рекомендации, 4 — обычная цена и большая площадь в оценке. Нет поля — выгрузка без дополнений.
+   */
+  revision?: number;
   /**
    * true только у тестового набора. Сборка сайта для публикации такой набор отвергает.
    */
@@ -96,10 +102,42 @@ export interface Manifest {
    * Через сколько часов после data_at сайт предупреждает, что данные устарели.
    */
   stale_after_hours: number;
+  vat?: VatRules;
   /**
    * Подпись геоданных, например «OpenStreetMap contributors, ODbL 1.0, 2026-12-21».
    */
   geo_source: string;
+}
+/**
+ * Ставки и пределы, по которым посчитаны полная цена и льгота. Сайт берёт числа отсюда, а не хранит свои.
+ */
+export interface VatRules {
+  /**
+   * Обычная ставка, %.
+   */
+  standard_pct: number;
+  /**
+   * Льготная ставка, %.
+   */
+  reduced_pct: number;
+  /**
+   * Льгота действует на столько первых м².
+   */
+  reduced_m2: number;
+  /**
+   * Льгота действует на столько первых евро цены без НДС.
+   */
+  reduced_eur: number;
+  /**
+   * Больше этой площади льготы нет совсем.
+   */
+  limit_m2: number;
+  /**
+   * Дороже этой цены льготы нет совсем.
+   */
+  limit_eur: number;
+  checked_on: Day;
+  source_url: Url;
 }
 /**
  * Все объекты со статусом active и missing.
@@ -130,14 +168,32 @@ export interface RealtObject {
   district: District;
   area_id: Slug | null;
   geo: Geo | null;
-  price_eur: EuroOrNull;
-  vat: Vat;
+  /**
+   * Цена из объявления.
+   */
+  price_eur: number | null;
+  /**
+   * Относится к price_eur: если источники спорят об одной и той же сумме, стоит extra.
+   */
+  vat: "extra" | "included" | "none" | null;
+  /**
+   * Полная цена. vat = extra — прибавлена обычная ставка, иначе равна price_eur. vat = null — налог мог не войти, ничего не прибавлено.
+   */
+  full_eur?: number | null;
+  /**
+   * НДС не указан, а жильё новое: налог, скорее всего, добавится к цене.
+   */
+  vat_likely?: boolean;
   /**
    * Последнее изменение цены: была from_eur, стала price_eur.
    */
   price_change: {
     at: Time;
     from_eur: Euro;
+    /**
+     * Прежняя полная цена: from_eur с тем же налогом, что у full_eur.
+     */
+    from_full_eur?: number | null;
   } | null;
   bedrooms: number | null;
   covered_m2: NumberOrNull;
@@ -146,6 +202,10 @@ export interface RealtObject {
    * Цена за м² крытой площади, €.
    */
   ppm2: number | null;
+  /**
+   * То же по полной цене.
+   */
+  full_ppm2?: number | null;
   year_built: number | null;
   condition: Condition;
   /**
@@ -176,6 +236,19 @@ export interface Geo {
    * Насколько точка может отстоять от настоящего места.
    */
   radius_m: number;
+  /**
+   * Что известно: здание или комплекс, улица, квартал, район.
+   */
+  level?: "complex" | "street" | "quarter" | "area";
+  /**
+   * name — комплекс назван в объявлении и есть на открытой карте; agree — точки двух агентств сошлись; street — улица из адреса; source — точка агентства; project — точка другого агентства для того же проекта; area — центр района.
+   */
+  method?: "name" | "agree" | "street" | "source" | "project" | "area";
+  confidence?: Confidence;
+  /**
+   * Точка огрублена нарочно: точный адрес жилья от собственника не раскрываем.
+   */
+  blurred?: boolean;
 }
 export interface ValuationBrief {
   verdict: Verdict;
@@ -192,6 +265,10 @@ export interface ValuationBrief {
 export interface ObjectFile {
   object: RealtObject;
   /**
+   * Есть, только когда НДС сверху.
+   */
+  reduced?: Reduced | null;
+  /**
    * @minItems 1
    */
   listings: [Listing, ...Listing[]];
@@ -206,6 +283,16 @@ export interface ObjectFile {
   facts: Fact[];
   valuation: Valuation;
   places: Place[];
+}
+/**
+ * Цена, если покупателю положена льгота. Имеет ли он на неё право, выгрузка не знает. eur = null — посчитать нельзя или льготы нет, причина в why_not.
+ */
+export interface Reduced {
+  eur: EuroOrNull;
+  /**
+   * no_area — площадь не указана; over_area и over_price — больше предела.
+   */
+  why_not: "no_area" | "over_area" | "over_price" | null;
 }
 export interface Listing {
   source: Slug;
@@ -252,9 +339,20 @@ export interface Valuation {
   verdict: Verdict;
   confidence: Confidence;
   diff_pct: NumberOrNull;
-  expected_eur: EuroOrNull;
   /**
-   * [низ, верх] обычной цены похожих.
+   * Ожидаемая цена в тех же условиях, что price_eur: если там НДС сверху, то и здесь без него.
+   */
+  expected_eur: number | null;
+  /**
+   * Ожидаемая полная цена. Сравнение идёт по полным ценам.
+   */
+  expected_full_eur?: number | null;
+  /**
+   * [низ, верх] обычной полной цены похожих.
+   */
+  range_full_eur?: [Euro, Euro] | null;
+  /**
+   * [низ, верх] обычной цены похожих в тех же условиях, что price_eur.
    */
   range_eur: [Euro, Euro] | null;
   n: Count;
@@ -276,7 +374,24 @@ export interface Valuation {
    * @maxItems 8
    */
   reasons: Text[];
-  warnings: ("vat_unknown" | "vat_extra" | "area_ambiguous" | "approx_location" | "size_missing" | "outlier")[];
+  warnings: (
+    | "vat_unknown"
+    | "vat_extra"
+    | "area_ambiguous"
+    | "size_ambiguous"
+    | "size_large"
+    | "usual_price"
+    | "approx_location"
+    | "size_missing"
+    | "outlier"
+  )[];
+  /**
+   * Такое же или более просторное жильё того же района, без поправок: сколько всего (all) и сколько стоит почти столько же или меньше (same). Считается, когда цена выглядит низкой.
+   */
+  twins?: {
+    same: Count;
+    all: Count;
+  } | null;
   /**
    * Почему оценки нет. Заполнено только при verdict = insufficient.
    */
@@ -290,6 +405,9 @@ export interface Peer {
   covered_m2: NumberOrNull;
   year_built: number | null;
   area_id: Slug | null;
+  vat?: Vat;
+  full_eur?: EuroOrNull;
+  full_ppm2?: EuroOrNull;
 }
 export interface Place {
   code: QualityCode;
@@ -393,6 +511,188 @@ export interface Quantiles {
   median: NumberOrNull;
   p75: NumberOrNull;
   p90: NumberOrNull;
+}
+/**
+ * Карта цен: сколько просят за м² одинакового жилья. Учтены все собранные цены price_eur, а не только показанные на сайте.
+ */
+export interface HeatFile {
+  /**
+   * Начало шестиугольной сетки и радиус ячейки.
+   */
+  grid: {
+    lat: number;
+    lng: number;
+    radius_m: number;
+  };
+  /**
+   * @minItems 2
+   * @maxItems 2
+   */
+  price_eur: [Euro, Euro];
+  layers: HeatLayer[];
+}
+export interface HeatLayer {
+  kind: Kind;
+  /**
+   * Образец, к которому приведены цены: новое жильё, цена с НДС.
+   */
+  home: {
+    covered_m2: number;
+    bedrooms: Count;
+    plot_m2: NumberOrNull;
+    vat_pct: number;
+  };
+  /**
+   * [от, до]: жильё другой площади не учитываем.
+   *
+   * @minItems 2
+   * @maxItems 2
+   */
+  size_m2: [Count, Count];
+  /**
+   * У какой доли новостроек НДС не указан или пометка сомнительна, поэтому он предположен.
+   */
+  vat_assumed: number | null;
+  /**
+   * Границы ступеней шкалы, €/м², по возрастанию. Ступеней на одну больше.
+   *
+   * @maxItems 8
+   */
+  breaks: Euro[];
+  districts: {
+    district: District;
+    n: Count;
+    ppm2: EuroOrNull;
+  }[];
+  /**
+   * От дорогих к дешёвым, затем районы без уровня.
+   */
+  areas: HeatArea[];
+}
+/**
+ * Район на карте цен. Уровень есть только при status = ok.
+ */
+export interface HeatArea {
+  area_id: Slug;
+  /**
+   * Сколько разных объявлений учтено: одинаковые квартиры одного проекта считаются за одну.
+   */
+  n: number;
+  status: SampleStatus;
+  /**
+   * few — объявлений мало; spread — цены слишком разные, середина ничего не говорит.
+   */
+  reason: "few" | "spread" | null;
+  /**
+   * Медиана цены м², приведённой к образцу layer.home, €.
+   */
+  ppm2: number | null;
+  /**
+   * [низ, верх]: между ними половина приведённых цен района.
+   */
+  half: [Euro, Euro] | null;
+  /**
+   * Отличие от медианы своего округа, %.
+   */
+  diff_pct: number | null;
+  /**
+   * Число примерное: объявлений меньше 20 или больше половины в одной точке.
+   */
+  rough: boolean;
+  /**
+   * Больше половины объявлений в одной точке: возможно, это один проект.
+   */
+  one_spot: boolean;
+  /**
+   * Многие объявления стоят у верхней границы сбора: настоящий уровень выше.
+   */
+  capped: boolean;
+  /**
+   * Ячейки сетки grid, где стоят объявления района: осевые координаты [q, r] шестиугольников вершиной вверх. Пусто, если своей точки нет ни у одного.
+   */
+  cells: [number, number][];
+}
+/**
+ * Лента «Рекомендации»: отбор по общим правилам, без личных условий. В одном срезе объект стоит один раз.
+ */
+export interface FeedFile {
+  /**
+   * Правила отбора словами, числа взяты из кода.
+   *
+   * @minItems 1
+   */
+  rules: [string, ...string[]];
+  cards: FeedCard[];
+  cities: FeedCity[];
+}
+/**
+ * Рекомендованный объект и что спросить у продавца.
+ */
+export interface FeedCard {
+  object: RealtObject;
+  /**
+   * @maxItems 12
+   */
+  ask: string[];
+  /**
+   * Источник объявления, из которого взята цена.
+   */
+  source: string;
+  url: Url;
+}
+/**
+ * Срезы города: каждый вид жилья с каждым числом спален, включая «любые».
+ */
+export interface FeedCity {
+  district: District;
+  /**
+   * @minItems 1
+   */
+  slices: [FeedSlice, ...FeedSlice[]];
+}
+/**
+ * Лента для одного выбора. Отбор идёт внутри среза, поэтому это не часть общей ленты.
+ */
+export interface FeedSlice {
+  /**
+   * null — и квартиры, и дома.
+   */
+  kind: "apartment" | "house" | null;
+  /**
+   * 1 — студия или одна спальня, 4 — четыре и больше, null — любое число.
+   */
+  beds: 1 | 2 | 3 | 4 | null;
+  /**
+   * Из скольких вариантов выбирали.
+   */
+  checked: number;
+  /**
+   * Выглядят дешевле похожих, но выгодными не названы: stale — давно не проверяли, cheap — слишком дёшево, unsure — сравнение неточное, usual — рядом такие же по той же цене.
+   */
+  held: {
+    stale: Count;
+    cheap: Count;
+    unsure: Count;
+    usual: Count;
+  };
+  groups: FeedGroup[];
+}
+/**
+ * below — дешевле похожих при надёжном сравнении; new — появились за неделю; dropped — подешевели за месяц. Пустых групп нет, порядок — от лучших.
+ */
+export interface FeedGroup {
+  code: "below" | "new" | "dropped";
+  /**
+   * @minItems 1
+   */
+  items: [FeedItem, ...FeedItem[]];
+}
+/**
+ * Место в ленте: номер объекта из cards и почему он здесь.
+ */
+export interface FeedItem {
+  id: number;
+  why: string;
 }
 export interface TrendsFile {
   series: TrendSeries[];

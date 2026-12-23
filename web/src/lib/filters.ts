@@ -1,6 +1,7 @@
 import type { District, Kind, RealtObject, Verdict } from "../contract";
 import { DAY_MS } from "./format";
 import { isNewBuild } from "./labels";
+import { type Basis, meterOf, priceOf } from "./price";
 
 export type Range = readonly [number | null, number | null];
 export type Box = readonly [south: number, west: number, north: number, east: number];
@@ -23,6 +24,8 @@ export interface Filters {
   dropped: boolean;
   fresh: number | null; // дней
   sort: Sort;
+  /** По какой цене работают граница, порядок и медианы. По умолчанию — по полной, с НДС. */
+  by: Basis;
   box: Box | null;
   /** Одна точка на всех (центр района) или «none» — объекты без места. */
   at: readonly [number, number] | "none" | null;
@@ -30,7 +33,7 @@ export interface Filters {
 
 const ANY: Range = [null, null];
 export const EMPTY: Filters = {
-  district: null, areas: [], kind: null, price: ANY, beds: [], size: ANY, ppm2: ANY, year: ANY, build: null, deal: [], dropped: false, fresh: null, sort: "deal", box: null, at: null,
+  district: null, areas: [], kind: null, price: ANY, beds: [], size: ANY, ppm2: ANY, year: ANY, build: null, deal: [], dropped: false, fresh: null, sort: "deal", by: "full", box: null, at: null,
 };
 export const MAX_BEDS = 4;
 export const DROP_DAYS = 60;
@@ -69,6 +72,7 @@ export function parse(search: string): Filters {
     dropped: q.get("drop") === "1",
     fresh: Number.isInteger(fresh) && fresh > 0 && fresh <= 90 ? fresh : null,
     sort: oneOf(q.get("sort"), Object.keys(SORTS) as Sort[]) ?? "deal",
+    by: q.get("by") === "listing" ? "listing" : "full",
     box: box && box[0]! < box[2]! && box[1]! < box[3]! ? (box as unknown as Box) : null,
     at: q.get("at") === "none" ? "none" : (at as [number, number] | null),
   };
@@ -81,7 +85,7 @@ export function format(f: Filters, extra: Record<string, string | null> = {}): s
   const pairs: [string, string | null][] = [
     ["d", f.district], ["area", f.areas.join(",") || null], ["kind", f.kind], ["price", span(f.price)], ["beds", f.beds.join(",") || null], ["m2", span(f.size)],
     ["ppm2", span(f.ppm2)], ["year", span(f.year)], ["build", f.build], ["deal", f.deal.join(",") || null], ["drop", f.dropped ? "1" : null], ["fresh", f.fresh ? String(f.fresh) : null],
-    ["sort", f.sort === "deal" ? null : f.sort], ["box", f.box ? f.box.map((v) => v.toFixed(4)).join(",") : null], ["at", f.at === "none" ? "none" : f.at ? f.at.join(",") : null], ...Object.entries(extra),
+    ["sort", f.sort === "deal" ? null : f.sort], ["by", f.by === "full" ? null : f.by], ["box", f.box ? f.box.map((v) => v.toFixed(4)).join(",") : null], ["at", f.at === "none" ? "none" : f.at ? f.at.join(",") : null], ...Object.entries(extra),
   ];
   const text = pairs.filter((p): p is [string, string] => p[1] != null && p[1] !== "").map(([k, v]) => `${k}=${encodeURIComponent(v).replaceAll("%2C", ",")}`).join("&");
   return text && `?${text}`;
@@ -95,7 +99,7 @@ export function matches(o: RealtObject, f: Filters, now: number): boolean {
   if (f.district && o.district !== f.district) return false;
   if (f.areas.length && !(o.area_id && f.areas.includes(o.area_id))) return false;
   if (f.kind && o.kind !== f.kind) return false;
-  if (!inside(o.price_eur, f.price) || !inside(o.covered_m2, f.size) || !inside(o.ppm2, f.ppm2) || !inside(o.year_built, f.year)) return false;
+  if (!inside(priceOf(o, f.by), f.price) || !inside(o.covered_m2, f.size) || !inside(meterOf(o, f.by), f.ppm2) || !inside(o.year_built, f.year)) return false;
   if (f.beds.length && !(o.bedrooms != null && f.beds.includes(Math.min(o.bedrooms, MAX_BEDS)))) return false;
   if (f.build && (o.condition == null || isNewBuild(o.condition) !== (f.build === "new"))) return false;
   if (f.deal.length && !f.deal.includes(o.valuation.verdict)) return false;
@@ -114,22 +118,28 @@ export function inBox(o: RealtObject, box: Box | null, at: Filters["at"]): boole
 const CONFIDENCE_WEIGHT = { high: 1, medium: 0.75, low: 0.4 } as const;
 /** Дешевле похожих больше чем на столько — чаще ошибка в объявлении или особые условия, а не находка. */
 export const TOO_GOOD = 30;
+/** Отличие, которое ещё не выгода: MIN_GAP в расчёте оценки. */
+const USUAL_GAP = 7;
 export const tooGood = (o: RealtObject) => o.valuation.verdict === "below" && (o.valuation.diff_pct ?? 0) < -TOO_GOOD;
 /**
  * Выгода с двумя поправками. На уверенность: −20 % с низкой не обгоняют −12 % с высокой.
  * На правдоподобие: за порогом TOO_GOOD выгода убывает, и −50 % стоят в списке там же, где −10 %.
+ * «Как у похожих» — не выгода, даже если до середины похожих далеко: рядом такие же стоят столько же.
  */
-const deal = ({ valuation: { diff_pct: diff, confidence } }: RealtObject) =>
-  diff == null || !confidence ? null : Math.min(0, Math.max(diff, -2 * TOO_GOOD - diff)) * CONFIDENCE_WEIGHT[confidence] + Math.max(0, diff);
+const deal = ({ valuation: { verdict, diff_pct, confidence } }: RealtObject) => {
+  if (diff_pct == null || !confidence) return null;
+  const diff = verdict === "near" ? Math.max(diff_pct, -USUAL_GAP) : diff_pct;
+  return Math.min(0, Math.max(diff, -2 * TOO_GOOD - diff)) * CONFIDENCE_WEIGHT[confidence] + Math.max(0, diff);
+};
 
 /** Неизвестные значения всегда в конце, при равенстве порядок стабилен по id. */
-export function sorted(items: readonly RealtObject[], sort: Sort): RealtObject[] {
+export function sorted(items: readonly RealtObject[], sort: Sort, by: Basis = "full"): RealtObject[] {
   const key: (o: RealtObject) => number | null = {
     fresh: (o: RealtObject) => (o.listed_at ? -Date.parse(o.listed_at) : null),
     deal,
-    cheap: (o: RealtObject) => o.price_eur,
-    dear: (o: RealtObject) => (o.price_eur == null ? null : -o.price_eur),
-    ppm2: (o: RealtObject) => o.ppm2,
+    cheap: (o: RealtObject) => priceOf(o, by),
+    dear: (o: RealtObject) => { const price = priceOf(o, by); return price == null ? null : -price; },
+    ppm2: (o: RealtObject) => meterOf(o, by),
     size: (o: RealtObject) => (o.covered_m2 == null ? null : -o.covered_m2),
     drop: (o: RealtObject) => { const at = droppedAt(o); return at == null ? null : -at; },
   }[sort];
@@ -139,7 +149,10 @@ export function sorted(items: readonly RealtObject[], sort: Sort): RealtObject[]
     .map(([, o]) => o);
 }
 
-/** Сколько фильтров включено: для кнопки на телефоне. Карта и сортировка не считаются. */
+/** Сброс убирает условия, но не то, как человек смотрит на список. */
+export const cleared = (f: Filters): Filters => ({ ...EMPTY, sort: f.sort, by: f.by });
+
+/** Сколько фильтров включено: для кнопки на телефоне. Карта, порядок и выбор цены не считаются. */
 export function activeCount(f: Filters): number {
   const ranges = [f.price, f.size, f.ppm2, f.year].filter((r) => r !== ANY && (r[0] != null || r[1] != null)).length;
   return ranges + [f.district, f.areas.length, f.kind, f.beds.length, f.build, f.deal.length, f.dropped, f.fresh].filter(Boolean).length;
