@@ -250,9 +250,23 @@ def test_twin_link_survives_a_small_price_change_only(db: sqlite3.Connection, tm
     assert cheap["id"] == db.execute("SELECT object_id FROM listing WHERE id=?", (twin,)).fetchone()[0]
 
 
-def test_other_veranda_is_not_a_twin(db: sqlite3.Connection) -> None:
-    put(db, "kadis", "1", veranda_m2=19)
-    put(db, "sunshine", "7", veranda_m2=14)
+@pytest.mark.parametrize(("name", "here", "there"), [("veranda_m2", 19, 14), ("floor", 1, 2)])
+def test_other_veranda_or_floor_is_not_a_twin(
+    db: sqlite3.Connection, name: str, here: int, there: int
+) -> None:
+    fields: dict[str, Any] = {
+        "title": "Квартира",
+        "lat": 34.837,
+        "lng": 32.43,
+        "year_built": 2027,
+        "bathrooms": 2,
+    }
+    for n in range(4):  # точка, где много объявлений, ничего не доказывает
+        put(db, "purple", str(n), bedrooms=1, lat=34.837, lng=32.43)
+    put(db, "kadis", "1", **fields)
+    put(db, "sunshine", "7", **fields | {name: there})
+    assert dedupe.run(db)["twins"] == 1
+    put(db, "kadis", "1", T2, **fields | {name: here})  # карточку прочитали: связь снимается, объект виден
     assert (result := dedupe.run(db))["twins"] == 0 and result["merged"] == 0
 
 

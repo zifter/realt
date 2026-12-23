@@ -398,7 +398,7 @@ def _twins(
         one = row["twin_id"]
         if two in members and one in members and late(two) and live[one] & PUBLIC:
             near = [v for i in members[two] for j in members[one] if (v := compare(by_id[i], by_id[j]))]
-            if near:
+            if near and not any(map(_apart, near)):
                 verdict = max(near, key=lambda v: v.score)
                 options.append((False, late(one), -verdict.score, two, one, verdict))
     for (a, b), verdict in found.items():
@@ -439,8 +439,13 @@ def _probable(a: Card, b: Card, verdict: Verdict) -> bool:
         and "removed" not in (a.status, b.status)
         and a.get("price_eur") == b.get("price_eur")
         and "площадь совпадает" in verdict.reasons
-        and "веранда расходится" not in verdict.reasons
+        and not _apart(verdict)
     )
+
+
+def _apart(verdict: Verdict) -> bool:
+    """Веранда или этаж известны у обоих и разные: это соседние квартиры, а не двойники."""
+    return bool({"веранда расходится", "этаж: расходится"} & set(verdict.reasons))
 
 
 def _recheck(
