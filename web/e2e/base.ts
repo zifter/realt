@@ -1,12 +1,13 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { test as base, expect, type Page } from "@playwright/test";
-import type { AreasFile, HeatFile, ObjectFile, ObjectsFile } from "../src/contract";
+import type { AreasFile, FeedFile, HeatFile, ObjectFile, ObjectsFile } from "../src/contract";
 
 const load = <T,>(name: string): T => JSON.parse(readFileSync(new URL(`../.synthetic/${name}`, import.meta.url), "utf8")) as T;
 export const data = {
   get objects() { return load<ObjectsFile>("objects.json"); },
   get areas() { return load<AreasFile>("areas.json"); },
   get heat() { return load<HeatFile>("heat.json"); },
+  get feed() { return load<FeedFile>("feed.json"); },
   cards: () => readdirSync(new URL("../.synthetic/objects/", import.meta.url)).map((f) => load<ObjectFile>(`objects/${f}`)),
 };
 

@@ -78,6 +78,7 @@ class Item:
     returned_at: str | None
     area_conflict: bool
     public: bool
+    seller: str | None = None  # кто разместил: нужно для разнообразия подборки, в выгрузку не идёт
     tracks: tuple[Track, ...] = field(repr=False, default=())
 
     @property
@@ -245,6 +246,7 @@ def merge(
         returned_at=max((returned[r["id"]] for r in rows if r["id"] in returned), default=None),
         area_conflict=bool(sizes) and max(sizes) > min(sizes) * (1 + AREA_CONFLICT),
         public=rows[0]["source"] in public,
+        seller=get("seller"),
         tracks=tuple(
             Track(r["id"], r["source"], r["status"], r["first_seen"], r["last_seen"], tuple(prices[r["id"]]))
             for r in sorted(rows, key=lambda r: r["id"])

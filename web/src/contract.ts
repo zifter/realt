@@ -68,7 +68,7 @@ export type SampleStatus = "ok" | "insufficient";
 export type Share = number;
 
 /**
- * Выгрузка Realt, версия 1, дополнение 2. Каждое свойство корня — отдельный файл каталога выгрузки: manifest → manifest.json, objects → objects.json и так далее; object → objects/<id>.json.
+ * Выгрузка Realt, версия 1, дополнение 3. Каждое свойство корня — отдельный файл каталога выгрузки: manifest → manifest.json, objects → objects.json и так далее; object → objects/<id>.json.
  */
 export interface Export {
   manifest: Manifest;
@@ -77,6 +77,7 @@ export interface Export {
   areas: AreasFile;
   market: MarketFile;
   heat?: HeatFile;
+  feed?: FeedFile;
   trends: TrendsFile;
   official: OfficialFile;
   method: MethodFile;
@@ -85,7 +86,7 @@ export interface Export {
 export interface Manifest {
   contract: 1;
   /**
-   * Дополнение внутри версии: растёт, когда появляются необязательные поля. 1 — полная цена с НДС, 2 — карта цен. Нет поля — выгрузка без дополнений.
+   * Дополнение внутри версии: растёт, когда появляются необязательные поля. 1 — полная цена с НДС, 2 — карта цен, 3 — рекомендации. Нет поля — выгрузка без дополнений.
    */
   revision?: number;
   /**
@@ -580,6 +581,60 @@ export interface HeatArea {
    * Ячейки сетки grid, где стоят объявления района: осевые координаты [q, r] шестиугольников вершиной вверх. Пусто, если своей точки нет ни у одного.
    */
   cells: [number, number][];
+}
+/**
+ * Лента «Рекомендации»: отбор по общим правилам, без личных условий. Объект стоит в ленте один раз.
+ */
+export interface FeedFile {
+  /**
+   * Правила отбора словами, числа взяты из кода.
+   *
+   * @minItems 1
+   */
+  rules: [string, ...string[]];
+  cities: FeedCity[];
+}
+export interface FeedCity {
+  district: District;
+  /**
+   * Из скольких вариантов выбирали.
+   */
+  checked: number;
+  /**
+   * Выглядят дешевле похожих, но в ленту не взяты: stale — давно не проверяли, cheap — слишком дёшево, unsure — сравнение неточное.
+   */
+  held: {
+    stale: Count;
+    cheap: Count;
+    unsure: Count;
+  };
+  groups: FeedGroup[];
+}
+/**
+ * below — дешевле похожих при надёжном сравнении; new — появились за неделю; dropped — подешевели за месяц. Пустых групп нет, порядок — от лучших.
+ */
+export interface FeedGroup {
+  code: "below" | "new" | "dropped";
+  /**
+   * @minItems 1
+   */
+  items: [FeedItem, ...FeedItem[]];
+}
+/**
+ * Рекомендация: сам объект, почему он здесь и что спросить у продавца.
+ */
+export interface FeedItem {
+  object: RealtObject;
+  why: string;
+  /**
+   * @maxItems 10
+   */
+  ask: string[];
+  /**
+   * Источник объявления, из которого взята цена.
+   */
+  source: string;
+  url: Url;
 }
 export interface TrendsFile {
   series: TrendSeries[];

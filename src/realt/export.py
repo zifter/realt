@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from realt import geo, vat
+from realt.analytics.feed import City, rules
 from realt.db import last_crawl
 from realt.jobs import StepFailed
 from realt.model import ORIGIN_RANK
@@ -24,7 +25,7 @@ from realt.sources.registry import all_meta, public_ids
 if TYPE_CHECKING:
     from realt.analytics import Analysis, Item
 
-CONTRACT, REVISION = 1, 2  # revision растёт, когда появляются необязательные поля
+CONTRACT, REVISION = 1, 3  # revision растёт, когда появляются необязательные поля
 STALE_HOURS = 30
 KEEP_REMOVED_DAYS = 180
 ACTIVITY_DAYS = 90
@@ -112,6 +113,7 @@ class Exporter:
         dump(building / "objects.json", {"objects": objects, "aliases": aliases})
         for name in ("areas", "market", "heat", "trends", "official", "method"):
             dump(building / f"{name}.json", getattr(self.analysis, name))
+        dump(building / "feed.json", self.feed(self.analysis.feed(live), {o["id"]: o for o in objects}))
         dump(building / "sources.json", {"sources": self.sources(), "activity": self.activity()})
         dump(building / "manifest.json", self.manifest())
         old = folder.with_name(folder.name + ".old")
@@ -258,6 +260,48 @@ class Exporter:
             others = {(r["source"], a) for r in rows if (a := _area(r)) and a != item.area_id}
             result.append(fact("area_id", item.area_id, source, "list", sorted(others)))
         return result
+
+    # -- рекомендации -------------------------------------------------------------
+
+    def feed(self, cities: list[City], objects: dict[int, dict[str, Any]]) -> dict[str, Any]:
+        """Отбор делает analytics/feed.py; здесь к нему добавляются сами объекты и ссылки на источник."""
+        return {
+            "rules": rules(),
+            "cities": [
+                {
+                    "district": city.district,
+                    "checked": city.checked,
+                    "held": city.held,
+                    "groups": [
+                        {
+                            "code": code,
+                            "items": [
+                                {
+                                    "object": objects[c.item.id],
+                                    "why": c.why,
+                                    "ask": list(c.ask),
+                                    **self.offer(c.item),
+                                }
+                                for c in choices
+                            ],
+                        }
+                        for code, choices in city.groups
+                    ],
+                }
+                for city in cities
+            ],
+        }
+
+    def offer(self, item: Item) -> dict[str, str]:
+        """Объявление, из которого взята цена: на него и ведёт ссылка."""
+
+        def order(row: sqlite3.Row) -> tuple[bool, bool, str, int]:
+            prices = self.prices[row["id"]]
+            same = bool(prices) and prices[-1]["price_eur"] == item.price_eur
+            return row["status"] == "active", same, row["last_seen"], -row["id"]
+
+        best = max(self.listings[item.id], key=order)
+        return {"source": best["source"], "url": best["url"]}
 
     # -- источники ----------------------------------------------------------------
 

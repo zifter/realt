@@ -1,4 +1,5 @@
 import { computed, signal } from "@preact/signals";
+import type { District } from "../contract";
 import { type Filters, format, parse } from "./filters";
 
 export type Page =
@@ -7,6 +8,7 @@ export type Page =
   | { name: "areas" }
   | { name: "area"; id: string }
   | { name: "market" }
+  | { name: "picks"; district: District }
   | { name: "about" }
   | { name: "missing" };
 
@@ -21,6 +23,8 @@ export function pageOf(path: string): Page {
   const area = /^\/areas\/([a-z0-9_-]+)$/.exec(clean);
   if (area) return { name: "area", id: area[1]! };
   if (clean === "/areas") return { name: "areas" };
+  const picks = /^\/picks(?:\/(paphos|limassol))?$/.exec(clean);
+  if (picks) return { name: "picks", district: (picks[1] as District | undefined) ?? "paphos" };
   if (clean === "/market") return { name: "market" };
   if (clean === "/about") return { name: "about" };
   return { name: "missing" };
@@ -47,8 +51,9 @@ let listY = 0;
 export function go(href: string, { replace = false } = {}): void {
   if (replace) history.replaceState(history.state, "", href);
   else {
-    const fromList = page.value.name === "map";
-    if (fromList) listY = window.scrollY;
+    const map = page.value.name === "map";
+    const fromList = map || page.value.name === "picks";
+    if (map) listY = window.scrollY;
     history.replaceState({ ...entry(), y: window.scrollY }, "");
     history.pushState({ fromList } satisfies Entry, "", href);
     restoreY.value = window.location.pathname === "/" ? listY : 0;

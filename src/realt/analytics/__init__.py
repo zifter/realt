@@ -5,6 +5,7 @@
     a.market, a.areas, a.heat, a.trends, a.official, a.method   # содержимое одноимённых файлов
     a.valuations[id], a.brief(id), a.places(id)         # части карточки объекта
     pick_top(a, shown, criteria, since)                 # до трёх карточек дня
+    a.feed(items)                                       # лента «Рекомендации» из показанных объектов
 
 Одинаковые база и now дают одинаковый результат.
 """
@@ -14,7 +15,7 @@ from __future__ import annotations
 import json
 import sqlite3
 from collections import defaultdict
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from functools import cached_property
@@ -22,7 +23,7 @@ from importlib import resources
 from typing import Any
 
 from realt import geo
-from realt.analytics import heat, market, method, picks, quality, trends, value
+from realt.analytics import feed, heat, market, method, picks, quality, trends, value
 from realt.analytics.items import Item, load
 from realt.analytics.picks import Criteria, Pick, Shown, load_criteria
 
@@ -91,6 +92,13 @@ class Analysis:
         return heat.build(self.on_sale, self.now.year)
 
     @cached_property
+    def comfort(self) -> dict[str, float | None]:
+        return {a["id"]: a["quality"]["score"] for a in self.areas["areas"]}
+
+    def feed(self, items: Iterable[Item]) -> list[feed.City]:
+        return feed.build(items, self.on_sale, self.valuations, self.comfort, self.now)
+
+    @cached_property
     def trends(self) -> dict[str, Any]:
         return {"series": trends.series(list(self.items.values()), self.now)}
 
@@ -119,11 +127,10 @@ def pick_top(
     analysis: Analysis, shown: Mapping[int, Shown], criteria: Criteria, since: datetime, limit: int = 3
 ) -> list[Pick]:
     """До limit карточек из новых, подешевевших и вернувшихся после since."""
-    comfort = {a["id"]: a["quality"]["score"] for a in analysis.areas["areas"]}
     return picks.select(
         analysis.on_sale,
         analysis.valuations,
-        comfort,
+        analysis.comfort,
         shown,
         criteria,
         since,

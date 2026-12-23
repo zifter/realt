@@ -3,8 +3,8 @@ import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import Ajv from "ajv/dist/2020.js";
 
-const FILES = ["manifest", "objects", "areas", "market", "heat", "trends", "official", "method", "sources"];
-const SINCE = { heat: 2 }; // файл появился в этом дополнении контракта, в прежней выгрузке его может не быть
+const FILES = ["manifest", "objects", "areas", "market", "heat", "feed", "trends", "official", "method", "sources"];
+const SINCE = { heat: 2, feed: 3 }; // файл появился в этом дополнении контракта, в прежней выгрузке его может не быть
 const EMAIL = /[\w.+-]+@[\w-]+\.[a-z]{2,}/i;
 // Кипрские и международные номера. Адреса страниц проверяем отдельно: в них встречаются длинные номера объявлений.
 const PHONE = /(?:\+|\b00)\d[\d\s().-]{7,}\d|\b(?:357[\s-]?)?(?:9[4-9]|2[2-6])[\s-]?\d{3}[\s-]?\d{3}\b/;
@@ -101,6 +101,15 @@ export function validateExport(dir, { allowSynthetic = false } = {}) {
   for (const [old, id] of Object.entries(data.objects.aliases)) if (!present.has(id)) errors.push(`objects.json: замена ${old} → ${id} ведёт в никуда`);
   for (const row of data.market.rows) if (row.area_id && !areas.has(row.area_id)) errors.push(`market.json: района ${row.area_id} нет в areas.json`);
   for (const { kind, areas: rows } of data.heat?.layers ?? []) for (const row of rows) if (!areas.has(row.area_id)) errors.push(`heat.json, ${kind}: района ${row.area_id} нет в areas.json`);
+  const recommended = (data.feed?.cities ?? []).flatMap((c) => c.groups.flatMap((g) => g.items.map((i) => ({ ...i, city: c.district }))));
+  const twice = new Set();
+  for (const { object, source, city } of recommended) {
+    if (!ids.has(object.id)) errors.push(`feed.json: объекта ${object.id} нет в objects.json`);
+    if (object.status !== "active" || object.district !== city) errors.push(`feed.json: объекту ${object.id} не место в ленте ${city}`);
+    if (!sources.has(source)) errors.push(`feed.json: источника ${source} нет в sources.json`);
+    if (twice.has(object.id)) errors.push(`feed.json: объект ${object.id} повторяется`);
+    twice.add(object.id);
+  }
   data.cards = cards;
   return { errors, data };
 }

@@ -167,7 +167,7 @@ def _pick(
     old = item.price_from if reason == "price_down" else None
     fall = (1 - item.price_eur / old) * 100 if old else 0.0
     parts = {
-        "price": _price(valuation),
+        "price": price_points(valuation),
         "area": _area(item, comfort, c),
         "fit": _fit(item, c),
         "fresh": {"new": 100.0, "returned": 50.0, "price_down": min(60 + 4 * fall, 100.0)}[reason],
@@ -185,11 +185,11 @@ def _pick(
         full_eur=item.full_eur or item.price_eur,
         old_price_eur=old,
         why=_why(item, reason, fall, valuation, c),
-        clarify=tuple(_clarify(item, valuation)),
+        clarify=tuple(questions(item, valuation)),
     )
 
 
-def _price(valuation: Mapping[str, Any]) -> float:
+def price_points(valuation: Mapping[str, Any]) -> float:
     """50 — как у похожих, 100 — на 20 % дешевле. Чем ниже уверенность, тем ближе к 50; без оценки — 35.
 
     Дешевле больше чем на 30 % — скорее скрытая причина или ошибка в площади, поэтому балл снова падает.
@@ -248,9 +248,9 @@ def _why(item: Item, reason: Reason, fall: float, valuation: Mapping[str, Any], 
     return text[0].upper() + text[1:]
 
 
-def _clarify(item: Item, valuation: Mapping[str, Any]) -> list[str]:
+def questions(item: Item, valuation: Mapping[str, Any]) -> list[str]:
     asks = []
-    if item.vat is None:
+    if item.vat is None and item.new_build is not False:  # со вторичного жилья НДС не берут
         asks.append("входит ли НДС в цену")
     elif item.vat_doubtful:
         asks.append("точно ли НДС уже в цене")
