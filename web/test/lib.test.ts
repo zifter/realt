@@ -61,6 +61,9 @@ describe("подписи", () => {
     expect(verdictText("insufficient", null)).toBe("Мало данных для оценки");
     expect(plain(verdictText("below", -14.2))).toBe("На 14 % дешевле похожих");
   });
+  it("процент в заголовке округлён так же, как в пояснениях выгрузки: целые, половина — к чётному", () => {
+    expect([-30.5, -31.5, -8.6, -8.4, 0.5, 30.51].map((n) => plain(verdictText(n < 0 ? "below" : "above", n)).match(/\d+/)![0])).toEqual(["30", "32", "9", "8", "0", "31"]);
+  });
 });
 
 describe("рынок", () => {

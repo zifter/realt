@@ -83,8 +83,9 @@ export function LineChart({ series, show, axis, label, step = false, height = 22
     <figure class="chart">
       {series.length > 1 ? <figcaption class="chart-legend">{series.map((s) => <span key={s.id}><i class={`key tone-${s.tone}`} />{s.name}</span>)}</figcaption> : null}
       <div class="chart-holder" ref={holder}>
-        <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} role="img" aria-label={label} tabIndex={0}
-          onPointerMove={(e) => nearest(e.clientX, e.currentTarget.getBoundingClientRect())} onPointerLeave={() => setAt(null)}
+        <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} role="img" aria-label={label} tabindex={0}
+          onPointerDown={(e) => nearest(e.clientX, e.currentTarget.getBoundingClientRect())} onPointerMove={(e) => nearest(e.clientX, e.currentTarget.getBoundingClientRect())}
+          onPointerLeave={(e) => e.pointerType === "mouse" && setAt(null)} onPointerCancel={() => setAt(null)}
           onFocus={(e) => e.currentTarget.matches(":focus-visible") && setAt(xs.length - 1)} onBlur={() => setAt(null)}
           onKeyDown={(e) => {
             const move = { ArrowLeft: -1, ArrowRight: 1 }[e.key];

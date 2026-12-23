@@ -121,12 +121,12 @@ function Table({ areas, rows }: { areas: Area[]; rows: MarketRow[] }) {
             <tbody>
               {offered.map(({ area, row, mix, score }) => (
                 <tr key={area.id} data-chosen={chosen.includes(area.id) ? "" : undefined}>
-                  <td><input type="checkbox" aria-label={`Сравнить: ${area.name}`} checked={chosen.includes(area.id)} disabled={!chosen.includes(area.id) && chosen.length >= MAX_COMPARE} onChange={() => toggle(area.id)} /></td>
+                  <td class="pick-cell"><label><input type="checkbox" aria-label={`Сравнить: ${area.name}`} checked={chosen.includes(area.id)} disabled={!chosen.includes(area.id) && chosen.length >= MAX_COMPARE} onChange={() => toggle(area.id)} /></label></td>
                   <th scope="row"><a href={`/areas/${area.id}`}>{area.name}</a><span class="muted">{DISTRICT[area.district]}, {ZONE[area.zone]}</span></th>
                   <td class="num">{num(row!.n)}</td>
                   <td class="with-bar">{row!.ppm2.median == null ? null : <b>{num(row!.ppm2.median)}</b>}<RangeBar q={row!.ppm2} min={min} max={max} show={num} /></td>
                   <td class="num">{row!.price.median == null ? "—" : euro(row!.price.median)}</td>
-                  <td class="mix-cell">{mix && mix.known >= MIN_SHARE ? <WorthParts mix={mix} name={area.name} /> : <span class="muted">мало данных</span>}</td>
+                  <td class="mix-cell"><WorthCell mix={mix} name={area.name} /></td>
                   {building ? <td class="num">{area.construction.share_new_build == null ? "—" : share(area.construction.share_new_build)}</td> : null}
                   <td class="num">{score ?? "—"}</td>
                 </tr>
@@ -142,6 +142,18 @@ function Table({ areas, rows }: { areas: Area[]; rows: MarketRow[] }) {
     </>
   );
 }
+
+/** Доли в ячейке. Объекты приходят последними: пока их нет, «мало данных» было бы неправдой. */
+function WorthCell({ mix, name, legend }: { mix: Mix | undefined; name: string; legend?: boolean }) {
+  const { state } = objectsFile.signal.value;
+  if (state === "loading") return <WorthWait legend={legend} />;
+  if (state !== "ready") return <span class="muted">не загрузилось</span>;
+  return mix && mix.known >= MIN_SHARE ? <WorthParts mix={mix} name={name} legend={legend} /> : <span class="muted">мало данных</span>;
+}
+
+const ANY_MIX: Mix = { below: 1, near: 1, above: 1, insufficient: 0, known: 3 };
+/** Место под доли, пока грузятся объекты: та же высота, что у готовых. */
+export const WorthWait = ({ legend }: { legend?: boolean }) => <div class="wait" aria-hidden="true"><WorthParts mix={ANY_MIX} name="" legend={legend} /></div>;
 
 export function WorthParts({ mix, name, legend = false }: { mix: Mix; name: string; legend?: boolean }) {
   return <Parts legend={legend} label={`${name}, цена относительно похожих`} parts={[{ key: "b", name: "дешевле", value: mix.below, tone: "mix-below" }, { key: "n", name: "как у похожих", value: mix.near, tone: "mix-near" }, { key: "a", name: "дороже", value: mix.above, tone: "mix-above" }]} />;
@@ -180,7 +192,7 @@ function Compare({ items }: { items: Row[] }) {
     ["Цена", (r) => cell(r, (m) => <span class="with-bar"><b>{m.price.median == null ? "" : euro(m.price.median)}</b><RangeBar q={m.price} min={pMin} max={pMax} show={euro} /></span>)],
     ["Цена за м²", (r) => cell(r, (m) => <span class="with-bar"><b>{m.ppm2.median == null ? "" : `${num(m.ppm2.median)} €`}</b><RangeBar q={m.ppm2} min={min} max={max} show={num} /></span>)],
     ["Площадь, медиана", (r) => cell(r, (m) => (m.covered_m2.median == null ? "—" : `${num(m.covered_m2.median)} м²`))],
-    ["К похожим", (r) => (r.mix && r.mix.known >= MIN_SHARE ? <WorthParts mix={r.mix} name={r.area.name} legend /> : <span class="muted">мало данных</span>)],
+    ["К похожим", (r) => <WorthCell mix={r.mix} name={r.area.name} legend />],
     ["Снижали цену за 30 дней", (r) => cell(r, (m) => (m.drops.share == null ? <span class="muted">данных пока недостаточно</span> : `${share(m.drops.share)} из ${num(m.drops.tracked)}`))],
     ["Новостройки", (r) => (r.area.construction.share_new_build == null ? <span class="muted">мало данных</span> : `${share(r.area.construction.share_new_build)} из ${num(r.area.construction.known)}`)],
     ["Удобство", (r) => (r.score == null ? <span class="muted">нет данных</span> : `${r.score} из 100`)],

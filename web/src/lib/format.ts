@@ -20,6 +20,16 @@ export function percent(value: number): string {
   return `${(abs < 10 ? tenth : whole).format(abs)}${NBSP}%`;
 }
 
+/**
+ * Отличие от похожих: только целые, ровно половина — к чётному. Так же округляет выгрузка в своих пояснениях,
+ * иначе заголовок говорит «31 %», а текст под ним «30 %».
+ */
+export function wholePercent(value: number): string {
+  const abs = Math.abs(value);
+  const low = Math.floor(abs);
+  return `${whole.format(abs - low === 0.5 ? low + (low % 2) : abs)}${NBSP}%`;
+}
+
 export function signed(value: number): string {
   return `${value < 0 ? "−" : value > 0 ? "+" : ""}${percent(value)}`;
 }

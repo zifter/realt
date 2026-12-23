@@ -13,10 +13,13 @@ import { ObjectRow } from "./ObjectRow";
 const PAGE = 30;
 
 export function ObjectList() {
-  return <Ready of={objectsFile} what="объекты" rows={8}>{() => <Listed />}</Ready>;
+  const { state } = objectsFile.signal.value;
+  // Пока данные в пути, порядок и вид цены уже на своих местах: список встаёт на место заготовки и ничего не сдвигает.
+  if (state === "loading" || state === "ready") return <Listed waiting={state === "loading"} />;
+  return <Ready of={objectsFile} what="объекты">{() => null}</Ready>;
 }
 
-function Listed() {
+function Listed({ waiting }: { waiting: boolean }) {
   const items = listed.value;
   const f = filters.value;
   const [limit, setLimit] = useState(PAGE);
@@ -37,7 +40,8 @@ function Listed() {
     <>
       <div class="list-head">
         <p class="list-count" role="status">
-          <strong>{objectsWord(items.length)}</strong>
+          {waiting ? <span class="wait"><strong>0 000 объектов</strong></span> : <strong>{objectsWord(items.length)}</strong>}
+          {waiting ? <span class="wait">медиана</span> : null}
           {price == null ? null : <span>медиана {euro(price)}{meter == null ? null : <span class="list-ppm2">, {ppm2(meter)}</span>}</span>}
         </p>
         <label class="sort">
@@ -48,8 +52,10 @@ function Listed() {
         </label>
       </div>
       <div class="basis"><span aria-hidden="true">Цены</span><BasisChoice /></div>
-      <PlaceNote />
-      {items.length ? (
+      {waiting ? null : <PlaceNote />}
+      {waiting ? (
+        <div class="skeleton skeleton-rows" role="status" aria-label="Загружаем: объекты">{Array.from({ length: 8 }, (_, i) => <span key={i} />)}</div>
+      ) : items.length ? (
         <ol class="rows">{items.slice(0, limit).map((o) => <ObjectRow key={o.id} o={o} />)}</ol>
       ) : (
         <Nothing />

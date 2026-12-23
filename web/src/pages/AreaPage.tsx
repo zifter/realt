@@ -1,19 +1,22 @@
 import { useMemo } from "preact/hooks";
 import type { Area, MarketRow } from "../contract";
-import { areasFile, marketFile, objectsFile } from "../lib/data";
+import { areasFile, heatFile, marketFile, objectsFile } from "../lib/data";
 import { count, euro, meters, num, objects as objectsWord, ppm2, signed } from "../lib/format";
 import { beds, DISTRICT, KINDS, ZONE } from "../lib/labels";
 import { dropsAnswer, EXPOSURE_NOTE, exposureAnswer, Market, MIN_SHARE, mixByArea, neighbours, qualityScore, scaleOf } from "../lib/market";
 import { all } from "../lib/state";
-import { Notice, Ready, Stat } from "../ui/bits";
+import { Notice, Ready, Skeleton, Stat } from "../ui/bits";
 import { Parts, RangeBar } from "../ui/charts";
 import { AreaLevels } from "../ui/Prices";
-import { WorthParts } from "./AreasPage";
+import { WorthParts, WorthWait } from "./AreasPage";
 
 export function AreaPage({ id }: { id: string }) {
   areasFile.load();
   marketFile.load();
   objectsFile.load();
+  // Раздел «Цена одинакового жилья» стоит посередине страницы. Файл маленький и приходит раньше рынка, поэтому ждём и его.
+  heatFile.load();
+  const levels = heatFile.signal.value.state !== "loading";
   return (
     <main class="page" id="main">
       <p class="crumbs"><a href="/areas">Районы</a></p>
@@ -21,7 +24,7 @@ export function AreaPage({ id }: { id: string }) {
         {({ areas }) => {
           const area = areas.find((a) => a.id === id);
           if (!area) return <Notice title="Такого района нет" actions={<a class="button" href="/areas">Все районы</a>} />;
-          return <Ready of={marketFile} what="цены района" rows={6}>{({ rows }) => <Details area={area} areas={areas} rows={rows} />}</Ready>;
+          return <Ready of={marketFile} what="цены района" rows={6}>{({ rows }) => levels ? <Details area={area} areas={areas} rows={rows} /> : <Skeleton rows={6} label="Загружаем: цены района" />}</Ready>;
         }}
       </Ready>
     </main>
@@ -34,6 +37,7 @@ function Details({ area, areas, rows }: { area: Area; areas: Area[]; rows: Marke
   const total = market.get({ district: area.district, area_id: area.id });
   const whole = market.get({ district: area.district });
   const shown = all.value.filter((o) => o.area_id === area.id).length;
+  const objects = objectsFile.signal.value.state;
   const cuts = (["apartment", "house"] as const).flatMap((kind) => [
     { name: KINDS[kind], row: market.get({ district: area.district, area_id: area.id, kind }), strong: true },
     ...Array.from({ length: 7 }, (_, n) => ({ name: beds(n), row: market.get({ district: area.district, area_id: area.id, kind, bedrooms: n }), strong: false })),
@@ -48,7 +52,7 @@ function Details({ area, areas, rows }: { area: Area; areas: Area[]; rows: Marke
       <header class="page-head">
         <h1>{area.name}</h1>
         <p>{DISTRICT[area.district]}, {ZONE[area.zone]}</p>
-        {shown ? <a class="button button-main" href={`/?area=${area.id}`}>Показать {objectsWord(shown)}</a> : null}
+        {shown || (total && objects !== "ready") ? <a class="button button-main" href={`/?area=${area.id}`}>Показать {shown ? objectsWord(shown) : "объекты"}</a> : null}
       </header>
       {total ? (
         <dl class="stats">
@@ -74,7 +78,7 @@ function Details({ area, areas, rows }: { area: Area; areas: Area[]; rows: Marke
       <div class="columns-2">
         <section class="block" aria-labelledby="h-mix">
           <h2 id="h-mix">Цены относительно похожих</h2>
-          {mix && mix.known >= MIN_SHARE ? <><WorthParts mix={mix} name={area.name} legend /><p class="hint">Оценка есть у {num(mix.known)} из {num(mix.known + mix.insufficient)} объектов.</p></> : <p>Оценённых объектов меньше {MIN_SHARE}, доли показывать рано.</p>}
+          {objects === "loading" ? <><WorthWait legend /><p class="hint wait" aria-hidden="true">Оценка</p></> : objects !== "ready" ? <p>Объекты не загрузились, доли показать не из чего.</p> : mix && mix.known >= MIN_SHARE ? <><WorthParts mix={mix} name={area.name} legend /><p class="hint">Оценка есть у {num(mix.known)} из {num(mix.known + mix.insufficient)} объектов.</p></> : <p>Оценённых объектов меньше {MIN_SHARE}, доли показывать рано.</p>}
         </section>
         <section class="block" aria-labelledby="h-build">
           <h2 id="h-build">Стройка</h2>

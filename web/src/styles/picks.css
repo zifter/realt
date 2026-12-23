@@ -7,7 +7,7 @@
 .picks-none { max-width: 64ch; margin-top: 18px; color: var(--ink-2); }
 .picks-lead { max-width: 64ch; }
 .picks-rules { margin: 10px 0 0; font-size: 14px; }
-.picks-rules summary { width: fit-content; min-height: 28px; color: var(--ink-2); text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 0.2em; }
+.picks-rules summary { width: fit-content; color: var(--ink-2); text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 0.2em; }
 .picks-rules ul { display: grid; gap: 6px; max-width: 76ch; margin: 8px 0; padding-left: 18px; list-style: disc; }
 .picks-rules p { max-width: 76ch; }
 .picks-group { margin-top: 34px; }

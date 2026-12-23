@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef } from "preact/hooks";
 import type { FactField, ObjectFile, RealtObject, Reduced, Valuation, VatRules } from "../contract";
-import { card, objectsFile, sourcesFile } from "../lib/data";
+import { card, manifest, objectsFile, sourcesFile } from "../lib/data";
 import { ago, date, dateShort, dateTime, euro, m2, num, ppm2, signed, tidy } from "../lib/format";
 import { away, explain } from "../lib/place";
 import { beds, FACT, FACTOR, factValue, ORIGIN, PLACE, REFUSAL, title, VAT, verdictText, WARNING } from "../lib/labels";
@@ -21,8 +21,8 @@ export function ObjectPage({ id }: { id: number }) {
   // Карточка маленькая, список ждать незачем. Но «такого объекта нет» говорим, только когда список подтвердил, что замены номеру нет.
   useEffect(() => file.load(), [id]);
   const loaded = file.signal.value;
-  // Названия источников приходят почти одновременно с карточкой: ждём их, чтобы кнопки не меняли ширину.
-  const waiting = (loaded.state === "missing" && (files.state === "loading" || target)) || (loaded.state === "ready" && sourcesFile.signal.value.state === "loading");
+  // Названия источников и ставки НДС приходят почти одновременно с карточкой: ждём их, чтобы кнопки не меняли ширину, а раздел о налоге не раздвигал страницу.
+  const waiting = (loaded.state === "missing" && (files.state === "loading" || target)) || (loaded.state === "ready" && [sourcesFile, manifest].some((f) => f.signal.value.state === "loading"));
   const state = waiting ? { state: "loading" as const } : loaded;
   const heading = useRef<HTMLDivElement>(null);
   useEffect(() => { heading.current?.focus({ preventScroll: true }); }, [id]);
@@ -155,6 +155,9 @@ function WorthScale({ v, o }: { v: Valuation; o: RealtObject }) {
   // Шкала раздвигается под диапазон: подписи под ней называют суммы, поэтому сравнивать длину с соседями не нужно.
   const reach = Math.max(0.12, ...[price, ...(range ?? [])].map((eur) => Math.abs(eur / mid - 1))) * 1.35;
   const at = (eur: number) => 50 + ((eur / mid - 1) / reach) * 50;
+  // Узкий диапазон на телефоне: две суммы налезли бы друг на друга, поэтому они расходятся в стороны от его середины.
+  const tight = range != null && at(range[1]) - at(range[0]) < 24;
+  const middle = range && (at(range[0]) + at(range[1])) / 2;
   return (
     <div class="worth" role="img" aria-label={`Цена ${euro(price)}, похожие в среднем ${euro(mid)}${range ? `, обычно от ${euro(range[0])} до ${euro(range[1])}` : ""}`}>
       <span class="worth-price" style={{ left: `${at(price)}%` }}><b>{euro(price)}</b></span>
@@ -164,7 +167,10 @@ function WorthScale({ v, o }: { v: Valuation; o: RealtObject }) {
         <i class={`worth-dot mark-${v.verdict}`} style={{ left: `${at(price)}%` }} />
       </span>
       {range ? (
-        <span class="worth-labels"><span style={{ left: `${at(range[0])}%` }}>{euro(range[0])}</span><span style={{ left: `${at(range[1])}%` }}>{euro(range[1])}</span></span>
+        <span class="worth-labels" data-tight={tight && range[0] !== range[1] ? "" : undefined}>
+          <span style={{ left: `${tight ? middle : at(range[0])}%` }}>{euro(range[0])}</span>
+          {range[0] === range[1] ? null : <span style={{ left: `${tight ? middle : at(range[1])}%` }}>{euro(range[1])}</span>}
+        </span>
       ) : null}
     </div>
   );

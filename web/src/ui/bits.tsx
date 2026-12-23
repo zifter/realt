@@ -1,7 +1,7 @@
 import type { ComponentChildren } from "preact";
 import type { Confidence, RealtObject, Verdict } from "../contract";
 import type { Loaded, Resource } from "../lib/data";
-import { percent } from "../lib/format";
+import { wholePercent } from "../lib/format";
 import { CONFIDENCE } from "../lib/labels";
 
 const PATHS = {
@@ -42,7 +42,7 @@ export function VerdictText({ o }: { o: RealtObject }) {
   if (verdict === "insufficient" || diff_pct == null) return <span class="verdict verdict-insufficient">мало данных</span>;
   if (verdict === "near") return <span class="verdict">как у похожих</span>;
   const rough = confidence === "low";
-  return <span class={`verdict verdict-${verdict}`} title={rough ? "Оценка грубая: похожих мало, они сильно различаются или неясно, входит ли НДС" : undefined}>{rough ? "≈" : "на"} {percent(diff_pct)} {verdict === "below" ? "дешевле" : "дороже"}</span>;
+  return <span class={`verdict verdict-${verdict}`} title={rough ? "Оценка грубая: похожих мало, они сильно различаются или неясно, входит ли НДС" : undefined}>{rough ? "≈" : "на"} {wholePercent(diff_pct)} {verdict === "below" ? "дешевле" : "дороже"}</span>;
 }
 
 export function ConfidenceMeter({ value }: { value: Confidence }) {

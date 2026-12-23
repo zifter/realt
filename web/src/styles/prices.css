@@ -16,7 +16,7 @@
 .swatch { width: 14px; height: 14px; flex: none; border-radius: 4px; forced-color-adjust: none; }
 .swatch-none { border: 2px solid var(--ink-3); border-radius: 50%; background: none; }
 
-.price-legend { position: absolute; left: 12px; bottom: 12px; display: grid; gap: 6px; width: 320px; max-width: calc(100% - 90px); padding: 9px 12px; border-radius: 10px; background: color-mix(in srgb, var(--surface) 94%, transparent); color: var(--ink-2); font-size: 12px; line-height: 1.35; }
+.price-legend { position: absolute; left: 12px; bottom: 12px; display: grid; gap: 6px; width: 320px; max-width: calc(100% - 90px); padding: 9px 12px; border-radius: 10px; background: var(--surface); box-shadow: 0 1px 4px rgb(0 0 0 / 0.12); color: var(--ink-2); font-size: 12px; line-height: 1.35; }
 .ramp { position: relative; display: flex; gap: 2px; padding-bottom: 17px; font-variant-numeric: tabular-nums; }
 .ramp i { flex: 1; height: 10px; forced-color-adjust: none; }
 .ramp i:first-child { border-radius: 4px 0 0 4px; }
@@ -56,12 +56,18 @@
 .price-cities { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 0 48px; }
 @media (hover: hover) and (pointer: fine) { .price-row:hover:not([aria-pressed="true"]) { background: var(--bg); } }
 
-@media (max-width: 1179px) { .price-legend { bottom: 44px; } }
+@media (max-width: 1179px) {
+  .price-legend { bottom: 44px; }
+  /* Карта здесь узкая: справа от карточки должна оставаться видна кнопка «Показать всё». */
+  .price-card { max-width: calc(100% - 160px); }
+}
 @media (max-width: 719px) {
   .home:not([data-view="map"]) .only-list { display: inline-flex; }
   .price-bar { flex-wrap: wrap; }
   .price-bar .segments button { padding-inline: 8px; font-size: 14px; }
-  .price-list { padding: 16px 12px 90px; }
+  .price-list { padding: 16px 12px calc(90px + env(safe-area-inset-bottom, 0px)); }
+  /* Выбранная строка встаёт заметно выше плавающей кнопки, иначе следующая целиком под ней. */
+  .price-row { scroll-margin-bottom: calc(90px + env(safe-area-inset-bottom, 0px)); }
   .layer-switch.on-map { top: 10px; left: 10px; }
   .home[data-view="map"] .map-canvas .maplibregl-ctrl-bottom-right { top: 48px; }
   .price-legend { left: 10px; bottom: calc(74px + env(safe-area-inset-bottom, 0px)); width: 260px; font-size: 11px; }

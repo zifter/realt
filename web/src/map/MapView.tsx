@@ -2,7 +2,7 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import { computed, effect, signal, untracked } from "@preact/signals";
 import { addProtocol, AttributionControl, LngLat, Map as MapLibre, Marker, setWorkerUrl, type GeoJSONSource, type LngLatBoundsLike, type TransformConstrainFunction } from "maplibre-gl";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
-import { useEffect, useRef } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import type { RealtObject } from "../contract";
 import type { Box } from "../lib/filters";
 import { euro, num, objects as objectsWord, shortEuro } from "../lib/format";
@@ -16,6 +16,7 @@ import { area, areaName, basis, byId, hot, matched, setHot, vatRules } from "../
 import { theme } from "../lib/theme";
 import { peers } from "../lib/peers";
 import { LEVEL } from "../lib/place";
+import { Icon } from "../ui/bits";
 import { PriceLegend } from "../ui/Prices";
 import { circle, Clusters, DEEPEST, type Pin, spread } from "./clusters";
 import { PriceLayer } from "./prices";
@@ -221,15 +222,27 @@ export default function MapView({ onReady }: { onReady: () => void }) {
     map.on("resize", () => { resized = true; });
     map.once("load", () => { ready.value = true; onReady(); });
 
-    /** Кнопки и источники карты сверху, шкала снизу не должны закрывать район, на который смотрим. */
+    /** Кнопки и источники карты сверху, легенда снизу не должны закрывать место, на которое смотрим. */
     const margins = () => {
-      const legend = node.parentElement?.querySelector<HTMLElement>(".price-legend")?.offsetHeight ?? 0;
+      const legend = node.parentElement?.querySelector<HTMLElement>(".legend, .price-legend")?.offsetHeight ?? 0;
+      // Метки объектов собраны в группы и терпят соседство с кнопками, а лишние поля отодвинули бы карту и слили группы.
+      if (mapLayer.peek() !== "prices") return node.clientHeight < 360 ? 20 : narrow.matches ? { top: 60, bottom: 72, left: 40, right: 40 } : { top: 48, bottom: legend + 28, left: 48, right: 48 };
       const side = narrow.matches ? 40 : 100;
       return node.clientHeight < legend + 330 || node.clientWidth < side * 3 ? 20 : { top: narrow.matches ? 104 : 70, bottom: legend + (narrow.matches ? 90 : 30), left: side, right: side };
     };
     const move = (target: Box, animate = !calm()) => {
       silent = true;
-      map.fitBounds(toBounds(target), { padding: mapLayer.peek() === "prices" ? margins() : 48, maxZoom: 15, animate, duration: 500 });
+      map.fitBounds(toBounds(target), { padding: margins(), maxZoom: 15, animate, duration: 500 });
+    };
+
+    /** Подводит карту к точке, если её не видно: она за краем, а на телефоне ещё под кнопками сверху или под карточкой снизу. */
+    const approach = ([lat, lng]: readonly [number, number], least: number, zoom: number, card: number, quiet: boolean) => {
+      const height = node.clientHeight;
+      const [top, bottom] = narrow.matches && height > card + 280 ? [104, height - card - 100] : [0, height];
+      const { x, y } = map.project([lng, lat]);
+      if (map.getZoom() >= least && x > 0 && x < node.clientWidth && y > top && y < bottom) return;
+      if (quiet) silent = true;
+      map.easeTo({ center: [lng, lat], zoom: Math.max(map.getZoom(), zoom), offset: [0, (top + bottom - height) / 2], animate: !calm(), duration: 500 });
     };
 
     const spot = (o: RealtObject | null) => {
@@ -282,8 +295,7 @@ export default function MapView({ onReady }: { onReady: () => void }) {
         const center = chosen && chosen !== shownFocus ? area(chosen)?.center : null;
         shownFocus = chosen;
         // Область попадает в адрес: переключив слой на объекты, человек увидит те, что рядом с этим районом.
-        if (center && (map.getZoom() < 11 || !map.getBounds().contains([center[1], center[0]])))
-          map.easeTo({ center: [center[1], center[0]], zoom: Math.max(map.getZoom(), 12), animate: !calm(), duration: 500 });
+        if (center) approach([center[0]!, center[1]!], 11, 12, 200, false);
       }),
       effect(() => {
         const target = settled || !ready.value ? null : everything();
@@ -314,10 +326,7 @@ export default function MapView({ onReady }: { onReady: () => void }) {
         if (!o?.geo || shownObject === o.id) { if (!o) shownObject = null; return; }
         shownObject = o.id;
         // Карту не трогаем, если объект и так виден: человек уже выбрал удобный вид.
-        if (map.getZoom() < 12 || !map.getBounds().contains([o.geo.lng, o.geo.lat])) {
-          silent = true;
-          map.easeTo({ center: [o.geo.lng, o.geo.lat], zoom: Math.max(map.getZoom(), 13), animate: !calm(), duration: 500 });
-        }
+        approach([o.geo.lat, o.geo.lng], 12, 13, 150, true);
       }),
       effect(() => {
         if (theme.value === shownTheme) return;
@@ -352,9 +361,14 @@ export default function MapView({ onReady }: { onReady: () => void }) {
   );
 }
 
+/** На телефоне легенда свёрнута в одну строку: целиком она закрывала бы метки в углу карты. */
 function Legend() {
+  const [open, setOpen] = useState(false);
   return (
-    <div class="legend">
+    <div class="legend" data-open={open ? "" : undefined}>
+      <button type="button" class="legend-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
+        {open ? "Свернуть" : <><i class="mix-below" />дешевле<i class="mix-above" />дороже<span class="sr-only">, все обозначения</span></>}<Icon name="down" />
+      </button>
       <p>{basis.value === "full" ? `Цены ${withVat(vatRules.value)}` : "Цены из объявлений"}</p>
       <ul aria-label="Цвет — цена относительно похожих, форма — точность места">
         <li><i class="mix-below" />дешевле похожих</li>
