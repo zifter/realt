@@ -10,6 +10,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from conftest import crawled
 
 from realt import cli, digest, health, publish
 from realt.db import connect, migrate, now
@@ -58,6 +59,7 @@ class Fakes:
 def fakes(db: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Fakes:
     for name in ("collect", "publish"):
         step(db, name, lambda: "ok")
+    crawled(db, now(), now())
     return Fakes(db, monkeypatch, tmp_path)
 
 
@@ -89,6 +91,17 @@ def test_digest_keeps_silent_at_wrong_time(fakes: Fakes, hour: int) -> None:
 
 def test_digest_waits_for_fresh_data_and_gives_up(fakes: Fakes) -> None:
     fakes.db.execute("UPDATE job SET finished_at='2020-01-01T00:00:00+00:00' WHERE name='publish'")
+    with pytest.raises(StepFailed, match="пропущен"):
+        fakes.run(MORNING.replace(hour=10, minute=58))
+    assert not fakes.sent
+
+
+def test_run_without_a_crawl_is_not_fresh_data(fakes: Fakes) -> None:
+    fakes.db.execute("UPDATE run SET finished_at='2020-01-01T00:00:00+00:00'")
+    fakes.db.execute(
+        "INSERT INTO run(kind, started_at, finished_at, status) VALUES ('collect', ?, ?, 'ok')",
+        (now(), now()),
+    )
     with pytest.raises(StepFailed, match="пропущен"):
         fakes.run(MORNING.replace(hour=10, minute=58))
     assert not fakes.sent

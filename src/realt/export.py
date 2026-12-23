@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from realt import geo
+from realt.db import last_crawl
 from realt.jobs import StepFailed
 from realt.model import ORIGIN_RANK
 from realt.sources.base import CORE
@@ -121,9 +122,7 @@ class Exporter:
         return {"objects": len(objects), "files": len(pages)}
 
     def manifest(self) -> dict[str, Any]:
-        finished = self.db.execute(
-            "SELECT MAX(finished_at) FROM run WHERE kind='collect' AND status IN ('ok','partial')"
-        ).fetchone()[0]
+        finished = last_crawl(self.db)
         if not finished:
             raise StepFailed("нет ни одного завершённого обхода")
         return {

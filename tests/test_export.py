@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from conftest import crawled
 
 from realt import dedupe
 from realt.ingest import Ingest
@@ -36,8 +37,11 @@ def put(db: sqlite3.Connection, source: str, key: str, at: str = T1, **fields: A
 
 def export(db: sqlite3.Connection, folder: Path) -> dict[str, Any]:
     if not db.execute("SELECT 1 FROM run WHERE kind='collect'").fetchone():
+        crawled(db, T1, T2)
+        # Прогон без обхода каталогов свежести не добавляет.
         db.execute(
-            "INSERT INTO run(kind, started_at, finished_at, status) VALUES ('collect', ?, ?, 'ok')", (T1, T2)
+            "INSERT INTO run(kind, started_at, finished_at, status) VALUES ('collect', ?, '2099', 'ok')",
+            (T2,),
         )
     dedupe.run(db)
     Exporter(db, analytics.analyse(db, NOW), NOW).write(folder)
@@ -57,6 +61,7 @@ def test_history_and_sources_reach_the_card(db: sqlite3.Connection, tmp_path: Pa
     card = data["files"][brief["id"]]
     assert [p["price_eur"] for p in card["prices"]] == [300_000, 300_000, 290_000]
     assert [e["kind"] for e in card["events"]] == ["new", "new", "price_down"]
+    assert data["manifest"]["data_at"] == T2
     assert brief["geo"]["precision"] == "area"
     price = next(f for f in card["facts"] if f["field"] == "price_eur")
     assert (price["value"], price["others"]) == (290_000, [{"source": "offer", "value": 300_000}])

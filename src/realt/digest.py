@@ -19,7 +19,7 @@ from zoneinfo import ZoneInfo
 import httpx
 
 from realt import cards, geo
-from realt.db import tx
+from realt.db import last_crawl, tx
 from realt.http import Client, FetchError
 from realt.jobs import Skipped, StepFailed
 from realt.publish import SITE, live_object
@@ -288,9 +288,9 @@ def run(
 
 
 def fresh(db: sqlite3.Connection) -> bool:
-    """Сегодняшний обход закончен и уже опубликован."""
+    """Каталоги обойдены сегодня утром, и результат уже опубликован."""
     since = (datetime.now(UTC) - timedelta(hours=FRESH_HOURS)).isoformat(timespec="seconds")
-    return all(
+    return (last_crawl(db) or "") >= since and all(
         db.execute(
             "SELECT 1 FROM job WHERE name=? AND status='ok' AND finished_at>=?", (name, since)
         ).fetchone()

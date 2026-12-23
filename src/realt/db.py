@@ -71,6 +71,15 @@ def _statements(sql: str) -> Iterator[str]:
         yield buffer
 
 
+def last_crawl(db: sqlite3.Connection) -> str | None:
+    """Конец последнего прогона, который обошёл хоть один кусок каталога. Прогон вхолостую свежести не добавляет."""
+    row = db.execute(
+        """SELECT MAX(finished_at) FROM run WHERE kind='collect' AND status IN ('ok','partial')
+           AND EXISTS (SELECT 1 FROM segment_scan s WHERE s.run_id=run.id AND s.complete=1)"""
+    ).fetchone()
+    return str(row[0]) if row[0] else None
+
+
 @contextmanager
 def tx(db: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
     """Явная транзакция. Вложенный вызов присоединяется к внешней."""

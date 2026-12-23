@@ -30,7 +30,8 @@ class Source(ABC):
     detail_budget: int = 200
 
     districts: tuple[District | None, ...] = DISTRICTS
-    core_hours = 10
+    # Меньше промежутка между запусками: опоздавший вечерний обход не должен отменять утренний.
+    core_hours = 6
     with_context = True
 
     def segments(self) -> list[Segment]:
