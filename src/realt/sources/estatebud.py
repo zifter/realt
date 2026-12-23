@@ -67,6 +67,7 @@ class Estatebud(Source):
 
     card_css: str
     link_re: re.Pattern[str]
+    link_end = ""
     total_css = "h1"
     total_re = re.compile(r"([\d,]+)\s")
     card_title = ".estatebud-property-title, .headline h3"
@@ -89,7 +90,10 @@ class Estatebud(Source):
         body = text.clean(card.body)
         if re.search(r"\b(sold|reserved|sale agreed)\b", _badges(card), re.I):
             return None  # продано или в резерве: исчезнет из каталога и будет проверено по карточке
-        obs = Observation(source=self.meta.id, key=match.group(1), url=urljoin(self.base, match.group(0)))
+        url = urljoin(self.base, match.group(0))
+        if not url.endswith(self.link_end):
+            url += self.link_end
+        obs = Observation(source=self.meta.id, key=match.group(1), url=url)
         title = text.clean(card.css_first(self.card_title))
         obs.add("title", title)
         obs.add("kind", segment.kind)
@@ -235,6 +239,7 @@ class Estatebud(Source):
 class EstatebudWordPress(Estatebud):
     card_css = ".estatebud-listing .estatebud-column"
     link_re = re.compile(r"https://[^/]+/property-(\d+)/[^\"'?#]*")
+    link_end = "/"  # без неё сайт отвечает переадресацией, и на карточку уходит два запроса
     title_css = ""
     catalog: str
 

@@ -120,7 +120,7 @@ def _card(html: str, segment: Segment) -> Observation | None:
     shown = text.clean(card.css_first(".property-listing-price"))
     if kind is None or data.get("is-poa") == "1" or re.search(r"\b(sold|reserved)\b", shown, re.I):
         return None
-    obs = Observation(source=Sunshine.meta.id, key=link.group(1), url=link.group(0))
+    obs = Observation(source=Sunshine.meta.id, key=link.group(1), url=f"{link.group(0)}/")
     obs.add("kind", kind, data["type"])
     obs.add("price_eur", text.euros(shown), shown)
     if hit := text.vat(shown):
