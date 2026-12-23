@@ -218,6 +218,9 @@ def year_built(text: str) -> Hit | None:
     return Hit(int(match.group(1)), match.group(0)[:80]) if match else None
 
 
+# Пишут и «Semi- Detached», и «semi - detached», и с опечаткой: «semi-derached».
+_SEMI = r"\b(?:semi|link(?:ed)?)[\s-]*de[rt]ac\w+"
+
 SUBTYPES: tuple[tuple[str, str, str], ...] = (
     # (подтип, вид, правило). Порядок важен: более узкие раньше.
     ("penthouse", "apartment", r"\bpent[\s-]?house\b|пентхаус"),
@@ -226,7 +229,7 @@ SUBTYPES: tuple[tuple[str, str, str], ...] = (
     ("maisonette", "house", r"\bmaisonn?ette\b|мезонет"),
     ("bungalow", "house", r"\bbungalow\b|бунгало"),
     ("townhouse", "house", r"\btown[\s-]?house\b|таунхаус"),
-    ("semi_detached", "house", r"\b(?:semi|link)[\s-]?detached\b"),
+    ("semi_detached", "house", _SEMI),
     ("villa", "house", r"\bvilla\b|вилл[аыу]"),
     ("detached", "house", r"\bdetached\b"),
 )
@@ -238,6 +241,12 @@ def subtype(text: str, kind: str | None = None) -> Hit | None:
         if match and (kind is None or kind == of_kind):
             return Hit(name, match.group(0))
     return None
+
+
+def shares_wall(title: str) -> bool:
+    """Дом с общей стеной: половина, таунхаус, мезонет. «Semi-detached villa» — тоже, хотя вид у неё «вилла»."""
+    pattern = rf"{_SEMI}|\bmaisonn?ette|\btown[\s-]?house|\bterraced\b|мезонет|таунхаус"
+    return re.search(pattern, title, re.I) is not None
 
 
 _BED_WORDS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6}

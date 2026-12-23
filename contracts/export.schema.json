@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://realt.zifter.dev/contracts/export.schema.json",
   "title": "Export",
-  "description": "Выгрузка Realt, версия 1, дополнение 2. Каждое свойство корня — отдельный файл каталога выгрузки: manifest → manifest.json, objects → objects.json и так далее; object → objects/<id>.json.",
+  "description": "Выгрузка Realt, версия 1, дополнение 3. Каждое свойство корня — отдельный файл каталога выгрузки: manifest → manifest.json, objects → objects.json и так далее; object → objects/<id>.json.",
   "type": "object",
   "additionalProperties": false,
   "required": ["manifest", "objects", "object", "areas", "market", "trends", "official", "method", "sources"],
@@ -13,6 +13,7 @@
     "areas": { "$ref": "#/$defs/AreasFile" },
     "market": { "$ref": "#/$defs/MarketFile" },
     "heat": { "$ref": "#/$defs/HeatFile" },
+    "feed": { "$ref": "#/$defs/FeedFile" },
     "trends": { "$ref": "#/$defs/TrendsFile" },
     "official": { "$ref": "#/$defs/OfficialFile" },
     "method": { "$ref": "#/$defs/MethodFile" },
@@ -54,7 +55,7 @@
       "required": ["contract", "synthetic", "generated_at", "data_at", "stale_after_hours", "geo_source"],
       "properties": {
         "contract": { "const": 1 },
-        "revision": { "description": "Дополнение внутри версии: растёт, когда появляются необязательные поля. 1 — полная цена с НДС, 2 — карта цен. Нет поля — выгрузка без дополнений.", "type": "integer", "minimum": 0 },
+        "revision": { "description": "Дополнение внутри версии: растёт, когда появляются необязательные поля. 1 — полная цена с НДС, 2 — карта цен, 3 — рекомендации. Нет поля — выгрузка без дополнений.", "type": "integer", "minimum": 0 },
         "synthetic": { "description": "true только у тестового набора. Сборка сайта для публикации такой набор отвергает.", "type": "boolean" },
         "generated_at": { "$ref": "#/$defs/Time" },
         "data_at": { "description": "Конец последнего успешного обхода: от него считается свежесть.", "$ref": "#/$defs/Time" },
@@ -300,7 +301,7 @@
         "reasons": { "description": "Готовые предложения по-русски, без разметки.", "type": "array", "maxItems": 8, "items": { "$ref": "#/$defs/Text" } },
         "warnings": {
           "type": "array",
-          "items": { "enum": ["vat_unknown", "vat_extra", "area_ambiguous", "approx_location", "size_missing", "outlier"] }
+          "items": { "enum": ["vat_unknown", "vat_extra", "area_ambiguous", "size_ambiguous", "approx_location", "size_missing", "outlier"] }
         },
         "refusal": {
           "description": "Почему оценки нет. Заполнено только при verdict = insufficient.",
@@ -558,6 +559,79 @@
         },
         "price_eur": { "type": "array", "items": { "$ref": "#/$defs/Euro" }, "minItems": 2, "maxItems": 2 },
         "layers": { "type": "array", "items": { "$ref": "#/$defs/HeatLayer" } }
+      }
+    },
+
+    "FeedCard": {
+      "description": "Рекомендованный объект и что спросить у продавца.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["object", "ask", "source", "url"],
+      "properties": {
+        "object": { "$ref": "#/$defs/RealtObject" },
+        "ask": { "type": "array", "maxItems": 12, "items": { "type": "string", "maxLength": 160 } },
+        "source": { "description": "Источник объявления, из которого взята цена.", "$ref": "#/$defs/Slug" },
+        "url": { "$ref": "#/$defs/Url" }
+      }
+    },
+    "FeedItem": {
+      "description": "Место в ленте: номер объекта из cards и почему он здесь.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "why"],
+      "properties": {
+        "id": { "type": "integer" },
+        "why": { "type": "string", "minLength": 1, "maxLength": 200 }
+      }
+    },
+    "FeedGroup": {
+      "description": "below — дешевле похожих при надёжном сравнении; new — появились за неделю; dropped — подешевели за месяц. Пустых групп нет, порядок — от лучших.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code", "items"],
+      "properties": {
+        "code": { "enum": ["below", "new", "dropped"] },
+        "items": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/FeedItem" } }
+      }
+    },
+    "FeedSlice": {
+      "description": "Лента для одного выбора. Отбор идёт внутри среза, поэтому это не часть общей ленты.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "beds", "checked", "held", "groups"],
+      "properties": {
+        "kind": { "description": "null — и квартиры, и дома.", "enum": ["apartment", "house", null] },
+        "beds": { "description": "1 — студия или одна спальня, 4 — четыре и больше, null — любое число.", "enum": [1, 2, 3, 4, null] },
+        "checked": { "description": "Из скольких вариантов выбирали.", "$ref": "#/$defs/Count" },
+        "held": {
+          "description": "Выглядят дешевле похожих, но выгодными не названы: stale — давно не проверяли, cheap — слишком дёшево, unsure — сравнение неточное, usual — рядом такие же по той же цене.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["stale", "cheap", "unsure", "usual"],
+          "properties": { "stale": { "$ref": "#/$defs/Count" }, "cheap": { "$ref": "#/$defs/Count" }, "unsure": { "$ref": "#/$defs/Count" }, "usual": { "$ref": "#/$defs/Count" } }
+        },
+        "groups": { "type": "array", "items": { "$ref": "#/$defs/FeedGroup" } }
+      }
+    },
+    "FeedCity": {
+      "description": "Срезы города: каждый вид жилья с каждым числом спален, включая «любые».",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["district", "slices"],
+      "properties": {
+        "district": { "$ref": "#/$defs/District" },
+        "slices": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/FeedSlice" } }
+      }
+    },
+    "FeedFile": {
+      "description": "Лента «Рекомендации»: отбор по общим правилам, без личных условий. В одном срезе объект стоит один раз.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["rules", "cards", "cities"],
+      "properties": {
+        "rules": { "description": "Правила отбора словами, числа взяты из кода.", "type": "array", "minItems": 1, "items": { "type": "string" } },
+        "cards": { "type": "array", "items": { "$ref": "#/$defs/FeedCard" } },
+        "cities": { "type": "array", "items": { "$ref": "#/$defs/FeedCity" } }
       }
     },
 

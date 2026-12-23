@@ -150,3 +150,34 @@ def test_studio_in_description(body: str, beds: int | None) -> None:
 def test_floor_and_veranda(body: str, floor: int | None, veranda: float | None) -> None:
     storey, size = text.floor(body), text.veranda(body)
     assert (storey.value if storey else None, size[0] if size else None) == (floor, veranda)
+
+
+@pytest.mark.parametrize(
+    ("title", "kind", "shared"),
+    [
+        ("3 Bed Semi- Detached House", "semi_detached", True),
+        ("Three bedroom semi - detached villa", "semi_detached", True),
+        ("Link-detached house", "semi_detached", True),
+        ("Modern Townhouse", "townhouse", True),
+        ("3 Bed Detached Villa with pool", "villa", False),
+        ("Detached house", "detached", False),
+    ],
+)
+def test_house_with_a_shared_wall(title: str, kind: str, shared: bool) -> None:
+    found = text.subtype(title, "house")
+    assert found is not None and found.value == kind
+    assert text.shares_wall(title) is shared
+
+
+@pytest.mark.parametrize(
+    ("title", "area"),
+    [
+        ("House in Koloni, Geroskipou", "koloni"),
+        ("Apartment near Coral Bay", None),  # ориентир, а не место
+        ("Two bedroom apartment for sale", None),
+        (None, None),
+    ],
+)
+def test_area_named_in_a_title(title: str | None, area: str | None) -> None:
+    found = geo.titled(title, "paphos")
+    assert (found and found.id) == area

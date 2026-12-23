@@ -68,7 +68,7 @@ export type SampleStatus = "ok" | "insufficient";
 export type Share = number;
 
 /**
- * Выгрузка Realt, версия 1, дополнение 2. Каждое свойство корня — отдельный файл каталога выгрузки: manifest → manifest.json, objects → objects.json и так далее; object → objects/<id>.json.
+ * Выгрузка Realt, версия 1, дополнение 3. Каждое свойство корня — отдельный файл каталога выгрузки: manifest → manifest.json, objects → objects.json и так далее; object → objects/<id>.json.
  */
 export interface Export {
   manifest: Manifest;
@@ -77,6 +77,7 @@ export interface Export {
   areas: AreasFile;
   market: MarketFile;
   heat?: HeatFile;
+  feed?: FeedFile;
   trends: TrendsFile;
   official: OfficialFile;
   method: MethodFile;
@@ -85,7 +86,7 @@ export interface Export {
 export interface Manifest {
   contract: 1;
   /**
-   * Дополнение внутри версии: растёт, когда появляются необязательные поля. 1 — полная цена с НДС, 2 — карта цен. Нет поля — выгрузка без дополнений.
+   * Дополнение внутри версии: растёт, когда появляются необязательные поля. 1 — полная цена с НДС, 2 — карта цен, 3 — рекомендации. Нет поля — выгрузка без дополнений.
    */
   revision?: number;
   /**
@@ -373,7 +374,9 @@ export interface Valuation {
    * @maxItems 8
    */
   reasons: Text[];
-  warnings: ("vat_unknown" | "vat_extra" | "area_ambiguous" | "approx_location" | "size_missing" | "outlier")[];
+  warnings: (
+    "vat_unknown" | "vat_extra" | "area_ambiguous" | "size_ambiguous" | "approx_location" | "size_missing" | "outlier"
+  )[];
   /**
    * Почему оценки нет. Заполнено только при verdict = insufficient.
    */
@@ -593,6 +596,88 @@ export interface HeatArea {
    * Ячейки сетки grid, где стоят объявления района: осевые координаты [q, r] шестиугольников вершиной вверх. Пусто, если своей точки нет ни у одного.
    */
   cells: [number, number][];
+}
+/**
+ * Лента «Рекомендации»: отбор по общим правилам, без личных условий. В одном срезе объект стоит один раз.
+ */
+export interface FeedFile {
+  /**
+   * Правила отбора словами, числа взяты из кода.
+   *
+   * @minItems 1
+   */
+  rules: [string, ...string[]];
+  cards: FeedCard[];
+  cities: FeedCity[];
+}
+/**
+ * Рекомендованный объект и что спросить у продавца.
+ */
+export interface FeedCard {
+  object: RealtObject;
+  /**
+   * @maxItems 12
+   */
+  ask: string[];
+  /**
+   * Источник объявления, из которого взята цена.
+   */
+  source: string;
+  url: Url;
+}
+/**
+ * Срезы города: каждый вид жилья с каждым числом спален, включая «любые».
+ */
+export interface FeedCity {
+  district: District;
+  /**
+   * @minItems 1
+   */
+  slices: [FeedSlice, ...FeedSlice[]];
+}
+/**
+ * Лента для одного выбора. Отбор идёт внутри среза, поэтому это не часть общей ленты.
+ */
+export interface FeedSlice {
+  /**
+   * null — и квартиры, и дома.
+   */
+  kind: "apartment" | "house" | null;
+  /**
+   * 1 — студия или одна спальня, 4 — четыре и больше, null — любое число.
+   */
+  beds: 1 | 2 | 3 | 4 | null;
+  /**
+   * Из скольких вариантов выбирали.
+   */
+  checked: number;
+  /**
+   * Выглядят дешевле похожих, но выгодными не названы: stale — давно не проверяли, cheap — слишком дёшево, unsure — сравнение неточное, usual — рядом такие же по той же цене.
+   */
+  held: {
+    stale: Count;
+    cheap: Count;
+    unsure: Count;
+    usual: Count;
+  };
+  groups: FeedGroup[];
+}
+/**
+ * below — дешевле похожих при надёжном сравнении; new — появились за неделю; dropped — подешевели за месяц. Пустых групп нет, порядок — от лучших.
+ */
+export interface FeedGroup {
+  code: "below" | "new" | "dropped";
+  /**
+   * @minItems 1
+   */
+  items: [FeedItem, ...FeedItem[]];
+}
+/**
+ * Место в ленте: номер объекта из cards и почему он здесь.
+ */
+export interface FeedItem {
+  id: number;
+  why: string;
 }
 export interface TrendsFile {
   series: TrendSeries[];

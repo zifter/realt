@@ -310,6 +310,42 @@ export function synthetic({ count = 420, now = new Date(), stale = false } = {})
     };
   });
 
+  // Лента: отбор проще настоящего, но с теми же срезами, группами и пределами — в срезе объект стоит один раз, не больше двух из района.
+  const names = { below: "дешевле похожих", new: "новое", dropped: "подешевело" };
+  const below = (o) => o.valuation.verdict === "below" && o.valuation.confidence !== "low";
+  const tests = {
+    below, new: (o) => o.listed_at && now - Date.parse(o.listed_at) < 7 * DAY,
+    dropped: (o) => o.price_change && o.price_change.from_eur > o.price_eur && now - Date.parse(o.price_change.at) < 30 * DAY,
+  };
+  const ready = live.filter(({ object: o }) => o.status === "active" && now - Date.parse(o.checked_at) < 3 * DAY && ["below", "near"].includes(o.valuation.verdict) && o.valuation.diff_pct >= -30)
+    .sort((a, b) => a.object.valuation.diff_pct - b.object.valuation.diff_pct);
+  const chosen = new Map();
+  const slice = (district, kind, beds) => {
+    const fits = ({ object: o }) => o.district === district && (!kind || o.kind === kind) && (!beds || (o.bedrooms != null && Math.min(Math.max(o.bedrooms, 1), 4) === beds));
+    const seen = new Set();
+    const spots = {};
+    const groups = Object.entries(tests).map(([code, test]) => ({
+      code, items: ready.filter((c) => fits(c) && test(c.object))
+        .filter(({ object: o }) => !seen.has(o.id) && (spots[o.area_id] ?? 0) < 2 && (seen.add(o.id), (spots[o.area_id] = (spots[o.area_id] ?? 0) + 1))).slice(0, code === "below" ? 12 : 8)
+        .map((card) => {
+          const o = card.object;
+          chosen.set(o.id, card);
+          const price = below(o) ? `на ${Math.abs(Math.round(o.valuation.diff_pct))} % дешевле ${o.valuation.n} похожих` : o.valuation.confidence === "low" ? "сравнение цены неточное" : `цена как у ${o.valuation.n} похожих`;
+          return { id: o.id, why: [code === "below" ? null : names[code], price].filter(Boolean).join(", ").replace(/^./, (x) => x.toUpperCase()) };
+        }),
+    })).filter((g) => g.items.length);
+    return { kind, beds, checked: live.filter(fits).length, held: { stale: beds ? 0 : 1, cheap: 4, unsure: 7, usual: 2 }, groups };
+  };
+  const cities = ["paphos", "limassol"].map((district) => ({ district, slices: [null, "apartment", "house"].flatMap((kind) => [null, 1, 2, 3, 4].map((beds) => slice(district, kind, beds))) }));
+  const feed = {
+    rules: ["Берём варианты, которые источник подтвердил за последние 3 дня.", "Дешевле похожих больше чем на 30 % — чаще ошибка в объявлении, такие в ленту не берём.", "Каждый вариант стоит в ленте один раз."],
+    cards: [...chosen.values()].map(({ object, listings }) => ({
+      object, source: listings[0].source, url: listings[0].url,
+      ask: [object.vat === "extra" ? "сколько НДС добавится к цене" : null, "есть ли титул", object.year_built ? null : "год постройки", object.valuation.diff_pct <= -20 ? "почему так дёшево" : null].filter(Boolean),
+    })),
+    cities,
+  };
+
   const areas = AREAS.map((a) => {
     const items = live.map((c) => c.object).filter((o) => o.area_id === a.id);
     const by = (c) => items.filter((o) => o.condition === c).length;
@@ -361,10 +397,10 @@ export function synthetic({ count = 420, now = new Date(), stale = false } = {})
     }),
   };
   return {
-    manifest: { contract: 1, revision: 2, vat: VAT, synthetic: true, generated_at: iso(now.getTime()), data_at: iso(dataAt.getTime()), stale_after_hours: 36, geo_source: "OpenStreetMap contributors, ODbL 1.0" },
+    manifest: { contract: 1, revision: 3, vat: VAT, synthetic: true, generated_at: iso(now.getTime()), data_at: iso(dataAt.getTime()), stale_after_hours: 36, geo_source: "OpenStreetMap contributors, ODbL 1.0" },
     objects: { objects: live.map((c) => c.object), aliases: { 900001: live[0].object.id } },
     areas: { areas, quality_weights: Object.fromEntries(QUALITY.map(([code, , , w]) => [code, w])) },
-    market: { rows }, heat: { grid, price_eur: [120_000, 700_000], layers }, trends: { series }, official, method, sources,
+    market: { rows }, heat: { grid, price_eur: [120_000, 700_000], layers }, feed, trends: { series }, official, method, sources,
     cards: cards.map(({ object, listings, prices, events, facts, valuation, places }) => ({ object, reduced: eased(object), listings, prices, events, facts, valuation, places })),
   };
 }

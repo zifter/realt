@@ -129,6 +129,27 @@ def test_empty_result_does_not_replace_previous(db: sqlite3.Connection, tmp_path
     assert json.loads((tmp_path / "out/objects.json").read_text())["objects"]
 
 
+def test_feed_links_to_the_offer_with_the_shown_price(db: sqlite3.Connection, tmp_path: Path) -> None:
+    for n in range(60):
+        year = 2012 + n % 5
+        put(db, "vivo", str(n), T2, price_eur=300_000 + 1_500 * n, covered_m2=85 + n % 7, year_built=year)
+    good = {"covered_m2": 95, "year_built": 2016, "price_eur": 262_000, "lat": 34.841, "lng": 32.441}
+    put(db, "vivo", "good", T2, **good)
+    put(db, "offer", "good", T1, **good | {"price_eur": 270_000})
+    data = export(db, tmp_path / "out")
+    paphos, limassol = data["feed"]["cities"]
+    assert all(s["groups"] == [] for s in limassol["slices"])
+    common = paphos["slices"][0]
+    assert (common["kind"], common["beds"]) == (None, None)
+    assert common["checked"] == len(data["objects"]["objects"])
+    choice = next(c for c in data["feed"]["cards"] if c["object"]["price_eur"] == 262_000)
+    shown = {i["id"] for s in paphos["slices"] for group in s["groups"] for i in group["items"]}
+    assert shown == {c["object"]["id"] for c in data["feed"]["cards"]}
+    assert (choice["source"], choice["url"]) == ("vivo", "https://example.org/vivo/good")
+    assert choice["object"] in data["objects"]["objects"]
+    assert "Агентство" not in json.dumps(data["feed"], ensure_ascii=False)
+
+
 @pytest.mark.skipif(not SCHEMA.exists(), reason="контракт лежит в ветке сайта")
 def test_files_match_contract(db: sqlite3.Connection, tmp_path: Path) -> None:
     from jsonschema import Draft202012Validator
@@ -175,7 +196,7 @@ def test_site_gets_the_rules_and_the_revision(db: sqlite3.Connection, tmp_path: 
     put(db, "offer", "1", vat="extra")
     put(db, "offer", "1", T2, vat="extra", price_eur=290_000)
     data = export(db, tmp_path / "out")
-    assert (data["manifest"]["contract"], data["manifest"]["revision"]) == (1, 2)
+    assert (data["manifest"]["contract"], data["manifest"]["revision"]) == (1, 3)
     assert data["manifest"]["vat"]["standard_pct"] == 19
     [brief] = data["objects"]["objects"]
     assert brief["price_change"]["from_full_eur"] == 357_000 and brief["full_eur"] == 345_100

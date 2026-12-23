@@ -3,6 +3,7 @@ import "./styles/base.css";
 import "./styles/home.css";
 import "./styles/pages.css";
 import "./styles/prices.css";
+import "./styles/picks.css";
 import { render } from "preact";
 import { App } from "./app";
 import { sourcesFile } from "./lib/data";

@@ -143,7 +143,7 @@ h2 { scroll-margin-top: calc(var(--top) + 14px); }
 .skeleton span { height: 84px; border-radius: 8px; background: var(--sunk); animation: wait 1.4s ease-in-out infinite alternate; }
 @keyframes wait { to { opacity: 0.5; } }
 .notice { display: grid; gap: 10px; justify-items: start; max-width: 460px; padding: 32px 20px; }
-.notice-actions { margin-top: 6px; }
+.notice-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
 .hints { display: grid; gap: 8px; }
 
 /* Линейка в строке списка: деления через 10 %, середина — обычная цена похожих. */

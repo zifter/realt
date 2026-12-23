@@ -16,6 +16,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
 from typing import Any, NamedTuple
 
+from realt import geo
 from realt.analytics.items import Item
 from realt.analytics.stats import MIN_N, median, quantile, solve, weighted_quantile
 from realt.vat import STANDARD_PCT
@@ -47,7 +48,6 @@ FACTORS = {
     "plot": ("plot", "plot_unknown"),
     "kind": ("attached", "penthouse"),
 }
-ATTACHED = frozenset({"maisonette", "townhouse", "semi_detached"})
 NAMES = tuple(name for names in FACTORS.values() for name in names)
 SHIFTS = (*FACTORS, "vat", "area")
 
@@ -94,7 +94,7 @@ def features(item: Item, year: int) -> dict[str, float]:
         "build_unknown": float(item.new_build is None),
         "plot": math.log(item.plot_m2 / 300) if item.kind == "house" and item.plot_m2 else 0.0,
         "plot_unknown": float(item.kind == "house" and not item.plot_m2),
-        "attached": float(item.subtype in ATTACHED),
+        "attached": float(item.attached is True),
         "penthouse": float(item.subtype == "penthouse"),
         "vat_silent": float(item.vat_likely or item.vat_doubtful),
     }
@@ -296,6 +296,11 @@ def same_offer(a: Item, b: Item) -> bool:
     )
 
 
+def other_walls(a: Item, b: Item) -> bool:
+    """Половина дома и отдельный дом — разный товар. Где вид дома не назван, не судим."""
+    return None not in (a.attached, b.attached) and a.attached != b.attached
+
+
 def _peer(mine: Ready, other: Ready) -> Peer | None:
     """Похожий ли это объект и насколько. Вес падает с каждым отличием."""
     a, b = mine.item, other.item
@@ -304,11 +309,11 @@ def _peer(mine: Ready, other: Ready) -> Peer | None:
         return None
     if a.bedrooms is not None and b.bedrooms is not None and abs(a.bedrooms - b.bedrooms) > BED_REACH:
         return None
-    if same_offer(a, b):
+    if other_walls(a, b) or same_offer(a, b):
         return None
     far = 1.2 * gap / SIZE_REACH + 0.6 * abs(mine.age - other.age)
     far += 0.4 * (a.bedrooms != b.bedrooms) + 0.3 * (mine.age_unknown != other.age_unknown)
-    far += 0.5 * ((a.subtype in ATTACHED) != (b.subtype in ATTACHED))
+    far += 0.5 * (bool(a.attached) != bool(b.attached))
     far += 1.0 * (a.new_build != b.new_build) + 0.2 * (a.vat != b.vat) + 1.0 * (a.area_id != b.area_id)
     shifts = tuple(x - y for x, y in zip(mine.shifts, other.shifts, strict=True))
     return Peer(b, math.exp(-far), (b.full_ppm2 or 0) * math.exp(sum(shifts)), shifts)
@@ -343,6 +348,8 @@ def warnings_for(item: Item) -> list[str]:
     if item.covered_m2 is None:
         found.append("size_missing")
     elif item.area_conflict:
+        found.append("size_ambiguous")
+    if item.named_areas:
         found.append("area_ambiguous")
     if item.lat is None or item.lng is None:
         found.append("approx_location")
@@ -376,8 +383,8 @@ def value(item: Item, pool: Pool, noise: Noise | None = None) -> dict[str, Any]:
     if model is None:
         return refuse("few_peers", "Объявлений с известной площадью пока слишком мало.", warnings)
     extra = pool.extra(item)
-    if extra and "area_ambiguous" not in warnings:
-        warnings.append("area_ambiguous")
+    if extra and "size_ambiguous" not in warnings:
+        warnings.append("size_ambiguous")
     item = pool.trim(item)
     level, peers = pool.similar(item, model)
     if len(peers) < MIN_PEERS:
@@ -410,6 +417,9 @@ def value(item: Item, pool: Pool, noise: Noise | None = None) -> dict[str, Any]:
     sure = confidence(item, level, peers, width, noise)
     if sure == "high" and abs(diff) > BIG_GAP:
         sure = "medium"
+    doubt = other_area(item, verdict, pool, noise)
+    if doubt:
+        sure = "low"
     size = item.covered_m2 or 0.0
     # Сравнивали полные цены. expected_eur и range_eur по контракту — в тех же условиях, что price_eur.
     tax = math.exp(Ready.of(item, model).shifts[SHIFTS.index("vat")])
@@ -437,8 +447,18 @@ def value(item: Item, pool: Pool, noise: Noise | None = None) -> dict[str, Any]:
         "warnings": warnings,
         "refusal": None,
     }  # fmt: skip
-    result["reasons"] = explain(item, result, peers, noise, extra, model.oddity(item.size_source))
+    result["reasons"] = explain(item, result, peers, noise, extra, model.oddity(item.size_source), doubt)
     return result
+
+
+def other_area(item: Item, verdict: str, pool: Pool, noise: Noise | None) -> str | None:
+    """Район из заголовка, по сравнению с которым вывод другой. «Колони, Героскипу» — это Колони, и там дешевле."""
+    for ident in item.named_areas:
+        area = geo.areas()[ident]
+        there = replace(item, area_id=ident, zone=area.zone, named_areas=())
+        if value(there, pool, noise)["verdict"] != verdict:
+            return area.name
+    return None
 
 
 def gates(noise: Noise | None) -> tuple[float, float]:
@@ -492,10 +512,9 @@ def explain(
     noise: Noise | None,
     extra: float,
     offset: float,
+    doubt: str | None = None,
 ) -> list[str]:
-    from realt.geo import areas
-
-    names = areas()
+    names = geo.areas()
     where = {
         "area": f"в районе «{names[item.area_id].name}»" if item.area_id in names else "в том же районе",
         "zone": "в похожих районах округа",
@@ -520,6 +539,10 @@ def explain(
         lines.append(f"Это на {abs(round(diff))} % {side} середины похожих.")
         if abs(diff) > BIG_GAP * 100:
             lines.append("Отличие большое: проверьте площадь, состояние и условия, причина может быть в них.")
+    if doubt:
+        lines.append(
+            f"В заголовке назван другой район, «{doubt}»: с ним вывод другой, поэтому сравнение неточное."
+        )
     if about := vat_line(item, sum(p.item.vat == "extra" for p in peers), len(peers)):
         lines.append(about)
     if item.year_built is None and not item.new_build:
