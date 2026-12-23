@@ -11,6 +11,7 @@ from realt.analytics import market
 from realt.analytics.items import Item, load
 from realt.ingest import Ingest
 from realt.model import Gone, Observation, Origin, Segment
+from realt.sources.registry import all_meta
 
 SEGMENT = Segment(
     id="limassol/apartment/200000-450000", district="limassol", price_min=200_000, price_max=450_000
@@ -179,9 +180,25 @@ def test_vat_belongs_to_the_shown_price(db: sqlite3.Connection) -> None:
     assert found.full_ppm2 == pytest.approx(357_000 / 80)
 
 
-def test_mark_is_borrowed_from_the_same_price(db: sqlite3.Connection) -> None:
-    join(db, see(db, "offer", "a", D3), see(db, "kadis", "b", D1, vat="extra"))
-    assert only(db).vat == "extra"
+@pytest.mark.parametrize("marked", ["offer", "kadis"])
+@pytest.mark.parametrize("later", ["offer", "kadis"])
+def test_plain_plus_vat_beats_silence(db: sqlite3.Connection, marked: str, later: str) -> None:
+    """Одно объявление пишет «+ НДС», другое молчит: порядок и свежесть объявлений ничего не меняют."""
+    ids = [
+        see(db, source, "a", D3 if source == later else D1, vat="extra" if source == marked else None)
+        for source in ("offer", "kadis")
+    ]
+    join(db, *ids)
+    found = only(db)
+    assert (found.vat, found.full_eur) == ("extra", 357_000)
+
+
+def test_mark_of_a_hidden_source_stays_off_the_site(db: sqlite3.Connection) -> None:
+    """Условия FOX не разрешают публикацию: сайт его отметку не показывает, закрытая группа видит."""
+    join(db, see(db, "offer", "a", D3), see(db, "fox", "b", D3, vat="extra"))
+    everything = [m.id for m in all_meta()]
+    assert [i.vat for i in load(db)] == [None]
+    assert [i.vat for i in load(db, everything)] == ["extra"]
 
 
 @pytest.mark.parametrize(

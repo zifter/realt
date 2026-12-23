@@ -11,7 +11,7 @@ import json
 import math
 import re
 import sqlite3
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
@@ -21,8 +21,12 @@ from realt.db import now, tx
 from realt.projects import seller
 from realt.sources.registry import all_meta
 
+# Номер правила. Вырос — прежние склейки один раз проверяются заново по новому правилу.
+RULES = 2
 SAME, MAYBE = 8.0, 6.5
 PRICE_WINDOW = 0.03
+ROUND = 5000  # цены квартир, кратные этой сумме, часто совпадают у чужих объявлений
+CROWD = 3  # точка, где стоит больше объявлений, — скорее центр района, чем дом
 # На досках один объект могут разместить несколько агентств; на сайте самого агентства повторов не ждём.
 BOARDS = frozenset(m.id for m in all_meta() if m.kind in ("portal", "telegram"))
 # Агентство пишет на доске номер объявления со своего сайта. У Vivo на сайте перед ним стоят ещё цифры.
@@ -42,6 +46,7 @@ class Card:
     object_id: int | None
     fields: dict[str, Any]
     area: str | None
+    crowd: int = 1  # сколько объявлений стоит на той же точке карты
 
     def get(self, name: str) -> Any:
         return self.fields.get(name)
@@ -96,6 +101,30 @@ def _title(card: Card) -> str:
     """Заголовок без знаков препинания. Короткие и шаблонные ничего не доказывают."""
     words = re.findall(r"\w+", str(card.get("title") or "").lower())
     return " ".join(words) if len(words) >= 5 else ""
+
+
+def _proof(a: Card, b: Card) -> str | None:
+    """Чем одинаковые цена, спальни и площадь отличаются от случайного совпадения.
+
+    На рынке стандартных новостроек их мало: у квартир с круглой ценой случайна каждая шестая такая пара, и близкий
+    год этого не меняет. Признаки ниже оставляют 1–5 % (docs/accuracy.md). Дома совпадают случайно в 1 % случаев.
+    """
+    plots = a.get("plot_m2"), b.get("plot_m2")
+    if "house" in (a.get("kind"), b.get("kind")):
+        return None if all(plots) and abs(plots[0] - plots[1]) > 2 else "дом с такой ценой и площадью"
+    size, floor, year = ((a.get(n), b.get(n)) for n in ("covered_m2", "floor", "year_built"))
+    if a.get("price_eur") % ROUND:
+        return "цена некруглая"
+    if size[0] and size[0] == size[1] and size[0] % 1:
+        return "площадь до десятых"
+    if a.get("subtype") == b.get("subtype") == "penthouse":
+        return "оба пентхаусы"
+    if None not in floor + year and floor[0] == floor[1] and year[0] == year[1]:
+        return "этаж и год те же"
+    gap = _gap(a, b)
+    if gap is not None and gap <= 150 and max(a.crowd, b.crowd) <= CROWD:
+        return "на этой точке больше никого"
+    return None
 
 
 def compare(a: Card, b: Card) -> Verdict | None:
@@ -167,15 +196,27 @@ def compare(a: Card, b: Card) -> Verdict | None:
     for one, two in ((a, b), (b, a)):
         if two.source not in BOARDS and _placed_by(one, two.source):
             add(2, "на доске разместило то же агентство")
-    if off and not any(w.startswith(("заголовок", "веранда совп", "участок")) for w in why):
-        score = min(score, SAME - 0.5)  # соседние квартиры отличаются как раз ценой: одной площади мало
+    proven = any(w.startswith(("заголовок", "веранда совп", "участок")) for w in why)
+    if (
+        not proven and not off
+    ):  # близкой цены эти признаки не заменят: соседние квартиры отличаются как раз ценой
+        proven = "на доске разместило то же агентство" in why
+        if proof := _proof(a, b):
+            proven = True
+            add(0, proof)
+    if not proven:
+        score = min(score, SAME - 0.5)
     return Verdict(round(score, 1), tuple(why))
 
 
 def load(db: sqlite3.Connection) -> list[Card]:
     cards = []
-    for row in db.execute("SELECT id, source, key, status, object_id, current FROM listing ORDER BY id"):
-        fields = json.loads(row["current"])
+    rows = [
+        (row, json.loads(row["current"]))
+        for row in db.execute("SELECT id, source, key, status, object_id, current FROM listing ORDER BY id")
+    ]
+    crowd = Counter(_point(fields) for _, fields in rows)
+    for row, fields in rows:
         area = geo.locate(fields)
         cards.append(
             Card(
@@ -186,9 +227,15 @@ def load(db: sqlite3.Connection) -> list[Card]:
                 row["object_id"],
                 fields,
                 area.id if area else None,
+                crowd[_point(fields)],
             )
         )
     return cards
+
+
+def _point(fields: dict[str, Any]) -> tuple[float, float] | None:
+    lat, lng = fields.get("lat"), fields.get("lng")
+    return (round(lat, 4), round(lng, 4)) if lat and lng else None
 
 
 def pairs(cards: list[Card]) -> dict[tuple[int, int], Verdict]:
@@ -268,6 +315,9 @@ def run(db: sqlite3.Connection) -> dict[str, int]:
 
         found = pairs(cards)
         same = decide(cards, found)
+        if db.execute("SELECT version FROM dedupe_rules").fetchone()[0] < RULES:
+            split += _recheck(db, members, home, same, at)
+            db.execute("UPDATE dedupe_rules SET version=?", (RULES,))
         merged = 0
         for a, b in sorted(same, key=lambda p: (-found[p].score, p)):
             x, y = sorted((home[a], home[b]))
@@ -304,6 +354,41 @@ def run(db: sqlite3.Connection) -> dict[str, int]:
         "split": split,
         "maybe": sum(home[a] != home[b] for a, b in found),
     }
+
+
+def _recheck(
+    db: sqlite3.Connection,
+    members: dict[int, set[int]],
+    home: dict[int, int],
+    same: set[tuple[int, int]],
+    at: str,
+) -> int:
+    """Правило изменилось: объявления, которые по нему уже не склеились бы, получают свои объекты."""
+    near: dict[int, set[int]] = defaultdict(set)
+    for a, b in same:
+        near[a].add(b)
+        near[b].add(a)
+    split = 0
+    for ident, group in list(members.items()):
+        left, first = set(group), True
+        while left:
+            part, queue = set(), [min(left)]
+            while queue:
+                one = queue.pop()
+                part.add(one)
+                queue += (near[one] & left) - part
+            left -= part
+            if not first:
+                own = _own_object(db, min(part), at)
+                for one in part:
+                    db.execute("UPDATE listing SET object_id=? WHERE id=?", (own, one))
+                    home[one] = own
+                group -= part
+                members[own] = part
+                split += 1
+            first = False
+        assert members[ident]
+    return split
 
 
 def _clash(a: Card, b: Card, same: set[tuple[int, int]]) -> bool:
