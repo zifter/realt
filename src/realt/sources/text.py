@@ -263,6 +263,43 @@ def studio(body: str) -> Hit | None:
     return Hit(0, match.group(0)) if match and not bedrooms(body[:600].replace(match.group(0), "")) else None
 
 
+_ORDINALS = {"ground": 0, "first": 1, "second": 2, "third": 3, "fourth": 4, "fifth": 5, "sixth": 6}
+_FLOOR = re.compile(
+    r"\b(?:on|occupying)\s+(?:the\s+)?(?P<a>first|second|third|fourth|fifth|sixth|\d{1,2}(?:st|nd|rd|th))[\s-]+floor\b(?!\s+of\s+the\s+maisonette)"
+    r"|\b(?P<b>ground|first|second|third|fourth|fifth|sixth|\d{1,2}(?:st|nd|rd|th))[\s-]+floor\s+(?:[\w-]+\s+){0,3}?"
+    r"(?:apartment|flat|unit|residence|penthouse|studio)\b",
+    re.I,
+)
+_VERANDA = re.compile(
+    r"(?<!un)(?<!un-)\bcovered\s+verandas?(?:\s+area)?\s*[:\-–]?\s*(?:of\s+)?(?P<a>\d{1,3}(?:[.,]\d{1,2})?)\s*(?:m2|m²|sq\.?\s?m)"
+    r"|(?P<b>\d{1,3}(?:[.,]\d{1,2})?)\s*(?:m2|m²|sq\.?\s?m\.?|sqm)\s+covered\s+veranda(?!s?(?:\s+area)?\s*[:\-–]?\s*(?:of\s+)?\d)",
+    re.I,
+)
+
+
+def floor(body: str) -> Hit | None:
+    """Этаж квартиры, если в описании назван ровно один. «Three-floor building» этажом не считается."""
+    found = {}
+    for match in _FLOOR.finditer(body):
+        word = (match["a"] or match["b"]).lower()
+        found[_ORDINALS[word] if word in _ORDINALS else int(re.sub(r"\D", "", word))] = match[0][:80]
+    if not found:  # строка списка «3rd floor»: годится, если другой этаж не упомянут вовсе
+        for match in re.finditer(
+            r"\b(ground|first|second|third|fourth|fifth|sixth|\d{1,2}(?=st|nd|rd|th))(?:st|nd|rd|th)?[\s-]+floors?\b",
+            body,
+            re.I,
+        ):
+            word = match[1].lower()
+            found[_ORDINALS[word] if word in _ORDINALS else int(word)] = match[0]
+        found = {} if 0 in found else found  # на первом уровне чаще парковка, чем квартира
+    return Hit(*next(iter(found.items()))) if len(found) == 1 else None
+
+
+def veranda(body: str) -> tuple[float, str] | None:
+    found = {float((m["a"] or m["b"]).replace(",", ".")): m[0][:80] for m in _VERANDA.finditer(body)}
+    return next(iter(found.items())) if len(found) == 1 else None
+
+
 def label_values(chunks: list[str], labels: Iterable[str]) -> dict[str, str]:
     """«Bedrooms» / «3», «Bedrooms:» / «3» и «Bedrooms: 3» -> словарь. Берётся первое вхождение."""
     wanted = {label.lower() for label in labels}

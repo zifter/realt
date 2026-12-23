@@ -160,11 +160,14 @@ def parse_detail(html: str, key: str, url: str) -> Observation:
             "Bathrooms",
             "Floor",
             "Condition",
+            "Listing ID",
         ),
     )
     obs.add("pool", _POOL.get(table.get("pool", "").lower()), table.get("pool"), "detail")
     obs.add("furnished", _YES_NO.get(table.get("furnished", "").lower()), table.get("furnished"), "detail")
     obs.add("plot_m2", text.square(table.get("plot area (sqm)")), table.get("plot area (sqm)"), "detail")
+    if number := table.get("listing id"):  # номер, под которым продавец ведёт объект у себя
+        obs.add("refs", [number[:20]], number, "detail")
     if re.fullmatch(r"[A-G]\+?", energy := table.get("energy efficiency", "")):
         obs.add("energy", energy, origin="detail")
     if hit := text.vat(text.clean(tree.css_first(".ad_price"))):  # пометка прямо у цены

@@ -96,3 +96,23 @@ def test_contradiction_splits_group_back(db: sqlite3.Connection) -> None:
     put(db, "offer", "9", T2, bedrooms=3)
     assert dedupe.run(db)["split"] == 1
     assert objects(db)[a] != objects(db)[b]
+
+
+def test_agency_number_on_board_beats_everything(db: sqlite3.Connection) -> None:
+    board = put(db, "offer", "9", seller="Vivo Realty Cyprus", refs=["86537"], price_eur=320_000, bedrooms=3)
+    mine = put(db, "vivo", "77186537")
+    twin = put(db, "vivo", "77186538", price_eur=320_000, bedrooms=3)
+    assert dedupe.run(db)["merged"] == 1
+    found = objects(db)
+    assert found[board] == found[mine] != found[twin]
+
+
+def test_agency_number_splits_a_wrong_pair(db: sqlite3.Connection) -> None:
+    board, twin = put(db, "offer", "9", seller="FOX Smart Estate"), put(db, "fox", "35557")
+    assert dedupe.run(db)["merged"] == 1
+    put(db, "offer", "9", T2, seller="FOX Smart Estate", refs=["35556"])
+    mine = put(db, "fox", "35556", T2)
+    result = dedupe.run(db)
+    found = objects(db)
+    assert (result["split"], result["merged"]) == (1, 1)
+    assert found[board] == found[mine] != found[twin]

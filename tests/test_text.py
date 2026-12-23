@@ -131,3 +131,19 @@ def test_completion_and_condition(phrase: str, year: int | None, state: str | No
 def test_studio_in_description(body: str, beds: int | None) -> None:
     hit = text.studio(body)
     assert (hit.value if hit else None) == beds
+
+
+@pytest.mark.parametrize(
+    ("body", "floor", "veranda"),
+    [
+        ("Located on the 3rd floor. Covered veranda 17,40 sq.m. Uncovered veranda 4,32 sq.m.", 3, 17.4),
+        ("This first-floor apartment offers 57 m² and a 15.61 m² covered veranda", 1, 15.61),
+        ("A three-floor building with flats on the first floor and on the second floor", None, None),
+        ("Internal covered area 84,5 sq.m. Covered veranda 21,6 sq.m. 2nd floor 2 bathrooms", 2, 21.6),
+        ("Covered verandas from 15 sq.m. to 30 sq.m.", None, None),
+        ("Parking on the ground floor, 20 sqm uncovered veranda", None, None),
+    ],
+)
+def test_floor_and_veranda(body: str, floor: int | None, veranda: float | None) -> None:
+    storey, size = text.floor(body), text.veranda(body)
+    assert (storey.value if storey else None, size[0] if size else None) == (floor, veranda)

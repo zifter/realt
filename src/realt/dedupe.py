@@ -12,6 +12,7 @@ import math
 import re
 import sqlite3
 from collections import defaultdict
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -24,12 +25,18 @@ PRICE_WINDOW = 0.03
 # На досках один объект могут разместить несколько агентств; на сайте самого агентства повторов не ждём.
 BOARDS = frozenset(m.id for m in all_meta() if m.kind in ("portal", "telegram"))
 _AGENCY = {m.id: m.name.split()[0].lower() for m in all_meta() if m.kind == "agency"}
+# Агентство пишет на доске номер объявления со своего сайта. У Vivo на сайте перед ним стоят ещё цифры.
+_NUMBER: dict[str, Callable[[str, str], bool]] = {
+    "fox": lambda key, ref: key.split("-")[-1] == ref.split("-")[-1],
+    "vivo": lambda key, ref: len(ref) == 5 and key.endswith(f"1{ref}"),
+}
 
 
 @dataclass(frozen=True)
 class Card:
     id: int
     source: str
+    key: str
     status: str
     object_id: int | None
     fields: dict[str, Any]
@@ -45,8 +52,24 @@ class Verdict:
     reasons: tuple[str, ...]
 
 
+def same_number(a: Card, b: Card) -> bool | None:
+    """Совпал ли номер, под которым агентство ведёт объект. None — номера или агентства не знаем."""
+    for one, two in ((a, b), (b, a)):
+        rule, refs = _NUMBER.get(two.source), one.get("refs")
+        if (
+            rule
+            and refs
+            and one.source in BOARDS
+            and _AGENCY[two.source] in str(one.get("seller") or "").lower()
+        ):
+            return any(rule(two.key, str(ref)) for ref in refs)
+    return None
+
+
 def conflict(a: Card, b: Card) -> str | None:
     """Признак, при котором это точно разные объекты."""
+    if (number := same_number(a, b)) is not None:
+        return None if number else "agency number"
     for name in ("district", "kind", "bedrooms"):
         x, y = a.get(name), b.get(name)
         if x is not None and y is not None and x != y:
@@ -78,7 +101,11 @@ def compare(a: Card, b: Card) -> Verdict | None:
     twins = a.source == b.source and "removed" not in (a.status, b.status)
     if twins and (a.source not in BOARDS or a.get("seller") == b.get("seller")):
         return None  # один продавец дважды: в новостройке это разные квартиры с одной ценой
-    if conflict(a, b) or a.get("bedrooms") is None or b.get("bedrooms") is None:
+    if conflict(a, b):
+        return None
+    if same_number(a, b):
+        return Verdict(20, ("номер объявления агентства совпадает",))
+    if a.get("bedrooms") is None or b.get("bedrooms") is None:
         return None
     pa, pb = a.get("price_eur"), b.get("price_eur")
     if not pa or not pb:
@@ -119,8 +146,8 @@ def compare(a: Card, b: Card) -> Verdict | None:
             add(2, "точка на карте та же")
         elif gap <= 600:
             add(1, "точки рядом")
-        elif gap > 1500:
-            add(-1.5, "точки далеко")
+        elif gap > 1500:  # точки агентств приблизительны: в одном районе это ничего не опровергает
+            add(0, "точки далеко")
     if not (a.area and a.area == b.area) and (gap is None or gap > 600):
         return None  # цена и площадь без общего места ничего не доказывают
     for name, plus, minus, label in (
@@ -132,20 +159,33 @@ def compare(a: Card, b: Card) -> Verdict | None:
         if x is not None and y is not None:
             close = abs(x - y) <= (1 if name == "year_built" else 0)
             add(plus if close else minus, f"{label}: {'совпадает' if close else 'расходится'}")
+    va, vb = a.get("veranda_m2"), b.get("veranda_m2")
+    if va and vb:
+        add(*((1.5, "веранда совпадает") if abs(va - vb) <= 0.6 else (-2, "веранда расходится")))
     for one, two in ((a, b), (b, a)):
         agency = _AGENCY.get(two.source)
         if agency and agency in str(one.get("seller") or "").lower():
             add(2, "на доске разместило то же агентство")
+    if off and not any(w.startswith(("заголовок", "веранда совп", "участок")) for w in why):
+        score = min(score, SAME - 0.5)  # соседние квартиры отличаются как раз ценой: одной площади мало
     return Verdict(round(score, 1), tuple(why))
 
 
 def load(db: sqlite3.Connection) -> list[Card]:
     cards = []
-    for row in db.execute("SELECT id, source, status, object_id, current FROM listing ORDER BY id"):
+    for row in db.execute("SELECT id, source, key, status, object_id, current FROM listing ORDER BY id"):
         fields = json.loads(row["current"])
         area = geo.locate(fields)
         cards.append(
-            Card(row["id"], row["source"], row["status"], row["object_id"], fields, area.id if area else None)
+            Card(
+                row["id"],
+                row["source"],
+                row["key"],
+                row["status"],
+                row["object_id"],
+                fields,
+                area.id if area else None,
+            )
         )
     return cards
 
@@ -166,6 +206,17 @@ def pairs(cards: list[Card]) -> dict[tuple[int, int], Verdict]:
                     break
                 verdict = compare(a, b)
                 if verdict and verdict.score >= MAYBE:
+                    found[min(a.id, b.id), max(a.id, b.id)] = verdict
+    # Цена на доске и на сайте агентства расходится, когда одну из них ещё не обновили: номер важнее.
+    numbered = [c for c in cards if c.source in BOARDS and c.get("refs") and c.get("seller")]
+    owned = defaultdict(list)
+    for card in cards:
+        if card.source in _NUMBER:
+            owned[card.source, card.key[-5:]].append(card)
+    for a in numbered:
+        for source in _NUMBER:
+            for b in owned[source, str(a.get("refs")[0])[-5:]]:
+                if same_number(a, b) and (verdict := compare(a, b)):
                     found[min(a.id, b.id), max(a.id, b.id)] = verdict
     return found
 
@@ -208,7 +259,7 @@ def run(db: sqlite3.Connection) -> dict[str, int]:
         for group in list(members.values()):
             keep = min(group)
             for other in sorted(group - {keep}):
-                if conflict(by_id[keep], by_id[other]):
+                if any(conflict(by_id[one], by_id[other]) for one in sorted(group) if one < other):
                     group.discard(other)
                     home[other] = _own_object(db, other, at)
                     members[home[other]] = {other}

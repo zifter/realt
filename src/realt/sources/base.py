@@ -102,6 +102,10 @@ def describe(obs: Observation, title: str, body: str, origin: Origin = "text") -
     ):
         if hit:
             obs.add(name, hit.value, hit.raw, origin)
+    if kind == "apartment" and (storey := text.floor(body)):
+        obs.add("floor", storey.value, storey.raw, origin)
+    if size := text.veranda(body):
+        obs.add("veranda_m2", *size, origin)
 
 
 def first_int(pattern: str, value: str) -> int | None:
