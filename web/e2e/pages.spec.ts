@@ -33,6 +33,30 @@ for (const [name, path, sign] of PAGES)
       expect(violations.map((v) => `${v.id}: ${v.nodes.slice(0, 3).map((n) => `${n.target.join(" ")} ${n.any[0]?.message ?? ""}`).join(" | ")}`)).toEqual([]);
     });
 
+test("меню целиком видно сразу и не сдвигается: до данных, после них и на каждой странице", async ({ page }) => {
+  const NAMES = ["Карта", "Рекомендации", "Районы", "Рынок", "О данных"];
+  const menu = page.getByRole("navigation", { name: "Разделы" });
+  const places = () => menu.locator("a").evaluateAll((all) => all.map((a) => { const r = a.getBoundingClientRect(); return [r.left, r.top, r.width].map((n) => Math.round(n * 10) / 10); }));
+  let release = () => {};
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  await page.route("**/data/**", async (route) => { await gate; await route.continue(); });
+  await page.goto("/", { waitUntil: "commit" });
+  await expect(menu.getByRole("link")).toHaveText(NAMES);
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
+  const before = await places();
+  const width = page.viewportSize()!.width;
+  expect(before.every(([left, , w]) => left! >= 0 && left! + w! <= width), "меню не помещается").toBe(true);
+  release();
+  await expect(page.locator(".skeleton")).toHaveCount(0);
+  expect(await places()).toEqual(before);
+  for (const path of ["/?layer=prices", `/o/${first.id}`, "/picks", "/areas", "/market", "/about"]) {
+    await page.goto(path);
+    await expect(page.locator(".skeleton")).toHaveCount(0);
+    await expect(menu.getByRole("link", { name: "Рекомендации" })).toBeVisible();
+    expect(await places(), path).toEqual(before);
+  }
+});
+
 test("тестовый набор нельзя принять за настоящий", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByText("Тестовые данные: объекты и цены придуманы")).toBeVisible();

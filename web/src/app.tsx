@@ -26,7 +26,7 @@ function Header() {
     <header class="top">
       <a class="skip" href="#main">К содержанию</a>
       <a class="logo" href="/" aria-label="Realt, на главную"><span class="logo-mark" aria-hidden="true" />Realt</a>
-      <nav aria-label="Разделы">{LINKS.map(([href, name]) => <a key={href} href={href} aria-current={at === href ? "page" : undefined}>{name}</a>)}</nav>
+      <nav aria-label="Разделы">{LINKS.map(([href, name]) => <a key={href} href={href} data-name={name} aria-current={at === href ? "page" : undefined}>{name}</a>)}</nav>
       {fresh ? <a class="fresh" href="/about" data-stale={fresh.stale ? "" : undefined} title={`Обход закончился ${dateTime(fresh.at)}`}>обновлено {ago(fresh.at, now.value)}</a> : <span class="fresh" />}
       <button type="button" class="icon-button" aria-label={theme.value === "dark" ? "Светлая тема" : "Тёмная тема"} onClick={toggleTheme}><Icon name={theme.value === "dark" ? "sun" : "moon"} /></button>
     </header>
