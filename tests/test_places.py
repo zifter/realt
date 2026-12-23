@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import sqlite3
 from dataclasses import replace
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -180,6 +181,20 @@ def test_one_common_flat_must_be_rare_and_equal() -> None:
 def test_agency_on_a_board_is_the_same_seller() -> None:
     assert projects.seller("offer", "Vivo Realty Limassol office") == projects.seller("vivo", None)
     assert projects.seller("offer", "Другое агентство") != projects.seller("vivo", None)
+
+
+def test_agencies_with_a_common_first_word_stay_apart(monkeypatch: pytest.MonkeyPatch) -> None:
+    named = [
+        ("domus", "Cyprus Domus"),
+        ("cyprusproperties", "Cyprus Properties"),
+        ("buycyprus", "Buy Cyprus"),
+    ]
+    agencies = [SimpleNamespace(id=i, name=n, kind="agency") for i, n in named]
+    monkeypatch.setattr(projects, "all_meta", lambda: agencies)
+    sellers = ["CYPRUS DOMUS LTD", "Cyprus Properties", "Buy Cyprus", "Unique Cyprus Homes", "Cyprus Homes"]
+    assert [projects.seller("offer", name) for name in sellers] == [
+        "domus", "cyprusproperties", "buycyprus", "unique cyprus homes", "cyprus homes",
+    ]  # fmt: skip
 
 
 # -- выбор точки ----------------------------------------------------------------------

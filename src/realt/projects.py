@@ -16,6 +16,7 @@ import re
 from collections import defaultdict
 from collections.abc import Collection, Iterable
 from dataclasses import dataclass
+from functools import cache
 from itertools import combinations
 
 from realt.sources.registry import all_meta
@@ -26,7 +27,9 @@ SAME_M2 = 0.6  # площадь округляют до целого
 RARE = 3  # квартира не больше чем у стольких подач района — примета и с круглой ценой
 CROWD = 6  # у большего числа подач это типовая цена, а не примета
 LARGE = 45  # больше объявлений в проекте не бывает: дальше цепочка совпадений склеивает разные стройки
-_AGENCIES = {m.name.split()[0].lower(): m.id for m in all_meta() if m.kind == "agency"}
+COMMON = frozenset(
+    {"buy", "cyprus", "the"}
+)  # по этим словам агентство не узнать: Cyprus Domus и Cyprus Homes — разные
 
 
 Flat = tuple[str, int, int]  # вид, спальни, цена
@@ -54,7 +57,19 @@ def seller(source: str, name: str | None) -> str:
     if not name:
         return source
     words = re.findall(r"\w+", name.lower())
-    return next((_AGENCIES[w] for w in words if w in _AGENCIES), " ".join(words))
+    known = _agencies(tuple((m.id, m.name) for m in all_meta() if m.kind == "agency"))
+    return next((ident for start, ident in known if tuple(words[: len(start)]) == start), " ".join(words))
+
+
+@cache
+def _agencies(names: tuple[tuple[str, str], ...]) -> list[tuple[tuple[str, ...], str]]:
+    """Начало названия до первого отличительного слова: («cyprus», «domus»), («vivo»,)."""
+    found = []
+    for ident, name in names:
+        words = re.findall(r"\w+", name.lower())
+        own = next((i for i, word in enumerate(words) if word not in COMMON), len(words) - 1)
+        found.append((tuple(words[: own + 1]), ident))
+    return sorted(found, key=lambda x: (-len(x[0]), x))
 
 
 def batches(units: Iterable[Unit]) -> list[list[Unit]]:
