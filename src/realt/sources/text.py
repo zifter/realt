@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable
+from datetime import date
 from typing import NamedTuple
 
 from selectolax.lexbor import LexborHTMLParser, LexborNode
@@ -108,25 +109,84 @@ def vat(text: str) -> Hit | None:
     )
 
 
-_CONDITIONS: tuple[tuple[str, str], ...] = (
-    ("off_plan", r"\boff[\s-]?plan\b"),
-    ("under_construction", r"\bunder[\s-]construction\b|\bстроящ\w+|\bв стадии строительства"),
-    ("resale", r"\bre-?sale\b|\bвторичк\w+"),
-    ("new", r"\bkey[\s-]?ready\b|\bready key\b|\bbrand[\s-]new\b|\bnewly built\b|\bпод ключ\b"),
+class Completion(NamedTuple):
+    """Срок сдачи: год, если он назван, и главное — впереди этот срок или уже прошёл."""
+
+    year: int | None
+    future: bool | None  # None — этот год, но месяц не назван
+    raw: str
+
+
+_MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
+_DONE = r"\b(?:complet(?:ion|ed)|compeltion|deliver(?:y|ed)|hand(?:ed)?[\s-]?over|move[\s-]in ready|ready (?:by|in|from))\b"
+_DUE = re.compile(
+    _DONE
+    + r"(?P<when>[^.!?€%]{0,45}?(?:\d{1,2}[./-]){0,2})\b(?P<year>20[0-4]\d)\b(?!\s*(?:sq|m²|m2|€|euro))",
+    re.I,
+)
+_TERM = re.compile(
+    r"\b(?:complet(?:ion|ed)|compeltion|deliver(?:y|ed))\b[^.!?€%]{0,30}?\b\d{1,2}(?:\s*[–-]\s*\d{1,2})?\s*months?\b(?!\s+ago)",
+    re.I,
+)
+# Сдают не дом, а что-то рядом или ремонт.
+_OTHER = re.compile(
+    r"renovat|refurb|\bmall\b|casino|marina|golf|universit|highway|hospital|school|payment", re.I
 )
 
 
-def condition(text: str, *, status_field: bool = False) -> Hit | None:
+def completion(text: str, today: date) -> Completion | None:
+    """«Completion date: Q1 2028», «scheduled for completion in October 2027», «Delivery: 18 months»."""
+    for match in _DUE.finditer(text):
+        around = text[max(match.start() - 60, 0) : match.end()]
+        if _OTHER.search(re.split(r"[.!?]\s", around)[-1]):
+            continue
+        when, year = match["when"].lower(), int(match["year"])
+        month = next((n for n, name in enumerate(_MONTHS, 1) if re.search(rf"\b{name}", when)), None)
+        if quarter := re.search(r"\bq([1-4])\b", when):
+            month = int(quarter[1]) * 3
+        elif digits := re.search(r"\b(\d{1,2})[./-]$", when):
+            month = int(digits[1]) if int(digits[1]) <= 12 else None
+        elif re.search(r"\bend of\b", when):
+            month = month or 12
+        if year != today.year:
+            future: bool | None = year > today.year
+        else:
+            future = month > today.month if month else None
+        return Completion(year, future, " ".join(match[0].split())[:80])
+    if (term := _TERM.search(text)) and not _OTHER.search(term[0]):
+        return Completion(None, True, " ".join(term[0].split())[:80])
+    return None
+
+
+_CONDITIONS: tuple[tuple[str, str], ...] = (
+    ("off_plan", r"\boff[\s-]?plan\b|\bpre[\s-]?sales?\b|\bstatus:? starting soon\b"),
+    ("under_construction", r"\bunder[\s-]construction\b|\bстроящ\w+|\bв стадии строительства"),
+    # «strong rental and resale potential» — это про выгоду, а не про вторичное жильё.
+    (
+        "resale",
+        r"(?<!and )(?<!or )\bre-?sale\b(?!\s+(?:potential|value|prospect|opportunit|market|and\b|or\b))|\bвторичк\w+",
+    ),
+    ("new", r"\bkey[\s-]?ready\b|\bready key\b|\bпод ключ\b"),
+)
+# «Brand-new» пишут и про дом, которого ещё нет: слово решает, только если о стройке не сказано.
+_BRAND_NEW = r"\bbrand[\s-]new\b|\bnewly built\b"
+
+
+def condition(text: str, *, status_field: bool = False, due: Completion | None = None) -> Hit | None:
     """Состояние. Для явного поля «Status» достаточно одного слова, для описания нужна однозначность."""
     if status_field and re.fullmatch(r"\s*(new|completed|ready)\s*", text, re.I):
         return Hit("new", text.strip())
-    found = [(value, m.group(0)) for value, pattern in _CONDITIONS if (m := re.search(pattern, text, re.I))]
-    values = {value for value, _ in found}
-    if len(values) == 1:
-        return Hit(*found[0])
-    if values == {"off_plan", "under_construction"}:
-        return Hit("under_construction", found[1][1])
-    return None
+    found = {value: m.group(0) for value, pattern in _CONDITIONS if (m := re.search(pattern, text, re.I))}
+    building = found.keys() & {"off_plan", "under_construction"}
+    if due and due.future and "resale" not in found:
+        found.pop("new", None)  # «под ключ» со сдачей через год — обещание, а не состояние
+        if not building:
+            return Hit("under_construction", due.raw)
+    elif not building and (brand := re.search(_BRAND_NEW, text, re.I)):
+        found.setdefault("new", brand.group(0))
+    if building == found.keys() and "under_construction" in found:
+        return Hit("under_construction", found["under_construction"])
+    return Hit(*next(iter(found.items()))) if len(found) == 1 else None
 
 
 def title_deed(text: str) -> Hit | None:
@@ -195,6 +255,12 @@ def bedrooms(text: str) -> Hit | None:
         return Hit(_BED_WORDS.get(token) or int(token), match.group(0))
     match = re.search(r"\bstudio\b", text, re.I)
     return Hit(0, match.group(0)) if match else None
+
+
+def studio(body: str) -> Hit | None:
+    """Заголовок не назвал спальни: «contemporary third-floor studio apartment» в начале описания — студия."""
+    match = re.search(r"\bstudio (?:apartment|flat)\b(?!s)", body[:600], re.I)
+    return Hit(0, match.group(0)) if match and not bedrooms(body[:600].replace(match.group(0), "")) else None
 
 
 def label_values(chunks: list[str], labels: Iterable[str]) -> dict[str, str]:

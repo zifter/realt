@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from datetime import date
+
 import pytest
 
 from realt import geo
@@ -86,3 +88,46 @@ def test_distance_to_sea_is_plausible() -> None:
 def test_bedrooms(raw: str, value: int | None) -> None:
     hit = text.bedrooms(raw)
     assert (hit.value if hit else None) == value
+
+
+TODAY = date(2026, 5, 10)
+
+
+@pytest.mark.parametrize(
+    ("phrase", "year", "state"),
+    [
+        ("Status: Off plan Completion date: Q1 2028", 2028, "off_plan"),
+        ("Completion date: March 2028", 2028, "under_construction"),
+        ("Brand-new home, currently under construction, completion in 2027", 2027, "under_construction"),
+        ("Brand new penthouse. Completion is approximately July 2028", 2028, "under_construction"),
+        ("Key ready in style, delivery December 2026", 2026, "under_construction"),
+        ("Completion date: September 2024. Brand new", 2024, "new"),
+        ("Completion date: 02.2026, key ready", 2026, "new"),
+        ("Completion in 2026", 2026, None),  # месяц не назван: может быть и готово
+        ("Delivery: 18 months from signing", None, "under_construction"),
+        ("Status: Starting soon. End of 2028", None, "off_plan"),
+        ("Available under pre-sale terms, a brand-new home", None, "off_plan"),
+        ("Completed and renovated in 2025, key ready", None, "new"),
+        ("Near the new mall, completion in 2028", None, None),
+        ("Strong rental and resale potential, brand-new", None, "new"),
+        ("Delivered 6 months ago", None, None),
+        ("The complex has 2028 sq.m of gardens", None, None),
+    ],
+)
+def test_completion_and_condition(phrase: str, year: int | None, state: str | None) -> None:
+    due = text.completion(phrase, TODAY)
+    hit = text.condition(phrase, due=due)
+    assert (due.year if due else None, hit.value if hit else None) == (year, state)
+
+
+@pytest.mark.parametrize(
+    ("body", "beds"),
+    [
+        ("This contemporary third-floor studio apartment combines design and comfort", 0),
+        ("The project offers studio apartments and penthouses", None),
+        ("A studio apartment and a 2 bedroom flat in one title", None),
+    ],
+)
+def test_studio_in_description(body: str, beds: int | None) -> None:
+    hit = text.studio(body)
+    assert (hit.value if hit else None) == beds

@@ -6,6 +6,7 @@ import json
 import re
 from abc import ABC, abstractmethod
 from collections.abc import Iterator
+from datetime import UTC, datetime
 from typing import Any
 
 from realt.http import Client, FetchError
@@ -89,13 +90,15 @@ def describe(obs: Observation, title: str, body: str, origin: Origin = "text") -
     """Поля, которые источник не вынес отдельно, — из заголовка и описания, с фрагментом-доказательством."""
     kind = obs.get("kind")
     scope = f"{title}\n{body}"
+    due = text.completion(scope, datetime.now(UTC).date())
+    built = text.year_built(scope) or (text.Hit(due.year, due.raw) if due and due.year else None)
     for name, hit in (
         ("subtype", text.subtype(title, kind)),
-        ("bedrooms", text.bedrooms(title)),
+        ("bedrooms", text.bedrooms(title) or (text.studio(body) if obs.get("bedrooms") is None else None)),
         ("vat", text.vat(scope)),
-        ("condition", text.condition(scope)),
+        ("condition", text.condition(scope, due=due)),
         ("title_deed", text.title_deed(scope)),
-        ("year_built", text.year_built(scope)),
+        ("year_built", built),
     ):
         if hit:
             obs.add(name, hit.value, hit.raw, origin)
