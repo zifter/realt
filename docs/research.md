@@ -78,8 +78,8 @@
 
 | Кандидат | robots.txt и условия | В диапазоне | Поля | Уже есть | Ожидаем новых |
 |---|---|---|---|---|---|
-| [Sunshine Luxury Villas](https://www.sunshineluxuryvillas.com) | запретов нет, карта сайта указана; условий использования нет | Пафос 665, Лимассол 918 | точка и площадь 12, НДС 11, состояние 10, этаж 9, год 2 | 37 из 68 | 500–700 |
-| [Cyprus Domus](https://cyprusdomus.com) | запретов нет; [условия](https://cyprusdomus.com/terms-and-conditions/) — «Lorem ipsum» | Лимассол 1692, Пафос 1 | точка, площадь, НДС и состояние 12, этаж 5, года нет | 92 из 108 | 150–350 |
+| [Sunshine Luxury Villas](https://www.sunshineluxuryvillas.com), пока только сбор | запретов нет, карта сайта указана; условий использования нет | Пафос 665, Лимассол 918 | точка и площадь 12, НДС 11, состояние 10, этаж 9, год 2 | 37 из 68 | 500–700 |
+| [Cyprus Domus](https://cyprusdomus.com), пока только сбор | запретов нет; [условия](https://cyprusdomus.com/terms-and-conditions/) — «Lorem ipsum» | Лимассол 1692, Пафос 1 | точка, площадь, НДС и состояние 12, этаж 5, года нет | 92 из 108 | 150–350 |
 | [Cyprus Properties](https://www.cyprusproperties.com.cy) | robots.txt нет; [условия](https://www.cyprusproperties.com.cy/terms-conditions): «The Service is protected by copyright», запрета сбора нет | Пафос 125, Лимассол 81 | точка и площадь 12, состояние 9, год 6, НДС 5 | 20 из 31 | 60–110, в основном Пафос |
 | [Buy Cyprus](https://www.buycyprus.com), выключен: ждём разрешения | запретов нет; [условия](https://www.buycyprus.com/content/terms-and-conditions): «for consumers personal, non-commercial use» | около 260 | точка и НДС 11, состояние 10, площадь 7, год 6 | 58 из 103 | 90–120 |
 | [Olugio](https://www.olugio.com), только для расчётов | закрыта смена валюты; [условия](https://www.olugio.com/content/terms-and-conditions) те же | около 280 | точка и состояние 12, площадь 11, НДС 7, год 3 | 56 из 82 | 40–70 |

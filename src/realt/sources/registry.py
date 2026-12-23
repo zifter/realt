@@ -18,6 +18,8 @@ WEB: dict[str, type[Source]] = {
 }  # fmt: skip
 # Адаптер готов, но обходить пока нельзя: ни по расписанию, ни вручную. Причина — в паспорте источника.
 WAITING = frozenset(name for name, cls in WEB.items() if cls.meta.status != "connected")
+# Собираем впрок: на сайт, в расчёты и в Telegram эти объявления не попадают.
+HELD = frozenset(name for name, cls in WEB.items() if not cls.meta.counted)
 
 
 def _closed(
@@ -135,4 +137,4 @@ def all_meta() -> list[SourceMeta]:
 
 
 def public_ids() -> set[str]:
-    return {m.id for m in all_meta() if m.public and m.status == "connected"}
+    return {m.id for m in all_meta() if m.public and m.counted and m.status == "connected"}

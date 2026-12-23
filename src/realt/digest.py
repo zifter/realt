@@ -26,7 +26,7 @@ from realt.jobs import Skipped, StepFailed
 from realt.publish import SITE, live_object
 from realt.settings import Settings
 from realt.sources.base import CORE
-from realt.sources.registry import all_meta
+from realt.sources.registry import HELD, all_meta
 from realt.telegram_bot import Bot, enqueue, flush
 
 if TYPE_CHECKING:
@@ -179,6 +179,8 @@ def links(db: sqlite3.Connection, ident: int) -> tuple[list[tuple[str, str]], st
     for row in db.execute(
         "SELECT source, url, current FROM listing WHERE object_id=? AND status='active' ORDER BY id", (ident,)
     ):
+        if row["source"] in HELD:
+            continue
         buttons.append((f"Объявление: {names.get(row['source'], row['source'])}", row["url"]))
         photo = photo or json.loads(row["current"]).get("photo_url")
     # В каталоге агентств лежит миниатюра, рядом с тем же именем — нормальный размер.
