@@ -412,12 +412,10 @@ class Domus(EstatebudWordPress):
         kind="agency",
         homepage="https://cyprusdomus.com",
         public=True,
-        counted=False,
+        repeats=True,
         policy=(
             "robots.txt ничего не запрещает. Страница условий на сайте — пустая заготовка без текста, "
-            "запрета сбора нет. "
-            "Пока только собираем: многие объявления, вероятно, повторяют уже известные объекты. "
-            "На сайте и в расчётах их нет."
+            "запрета сбора нет."
         ),
         checked_on="2026-12-23",
     )
@@ -475,6 +473,7 @@ class CyprusProperties(EstatebudSite):
         kind="agency",
         homepage="https://www.cyprusproperties.com.cy",
         public=True,
+        repeats=True,
         policy=(
             "robots.txt отсутствует (ограничений нет). В условиях — только общая оговорка об авторских правах, "
             "запрета сбора и ссылок нет."

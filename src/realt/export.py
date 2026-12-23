@@ -20,7 +20,7 @@ from realt.db import last_crawl
 from realt.jobs import StepFailed
 from realt.model import ORIGIN_RANK
 from realt.sources.base import CORE
-from realt.sources.registry import HELD, all_meta, public_ids
+from realt.sources.registry import all_meta, public_ids
 
 if TYPE_CHECKING:
     from realt.analytics import Analysis, Item
@@ -104,10 +104,11 @@ class Exporter:
         for item in pages:
             dump(building / "objects" / f"{item.id}.json", self.card(item, self.object(item)))
         written = {item.id for item in pages}
+        # Спрятанный двойник тоже ведёт на оставшийся объект: его страница уже могла быть в закладках.
+        twins = dict(self.db.execute("SELECT object_id, twin_id FROM object_twin").fetchall())
+        moved = twins | dict(self.db.execute("SELECT old_id, new_id FROM object_alias").fetchall())
         aliases = {
-            str(r["old_id"]): r["new_id"]
-            for r in self.db.execute("SELECT old_id, new_id FROM object_alias")
-            if r["new_id"] in written
+            str(old): kept for old, new in sorted(moved.items()) if (kept := twins.get(new, new)) in written
         }
         dump(building / "objects.json", {"objects": objects, "aliases": aliases})
         for name in ("areas", "market", "heat", "trends", "official", "method"):
@@ -360,10 +361,9 @@ class Exporter:
                LEFT JOIN (SELECT source, segment, MIN(finished_at) AS at FROM segment_scan WHERE complete=1
                           GROUP BY source, segment) b ON b.source=l.source AND b.segment=l.segment
                WHERE e.at>=? AND e.kind IN ('new','price_down','price_up','removed','returned')
-                 AND l.source NOT IN (SELECT value FROM json_each(?))
                  AND (e.kind<>'new' OR l.source LIKE 'tg\\_%' ESCAPE '\\' OR e.at>b.at)
                GROUP BY 1, 2""",
-            (since, json.dumps(sorted(HELD))),
+            (since,),
         ):
             days[row["day"]][row["kind"]] = row["n"]
         kinds = ("new", "price_down", "price_up", "removed", "returned")

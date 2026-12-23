@@ -16,7 +16,7 @@ from realt.sources import sunshine
 from realt.sources.base import Source
 from realt.sources.estatebud import CyprusProperties, Domus
 from realt.sources.paphos import BuyCyprus, Olugio
-from realt.sources.registry import HELD, WAITING, public_ids
+from realt.sources.registry import public_ids
 from realt.sources.sunshine import Sunshine
 
 
@@ -393,13 +393,8 @@ def test_page_says_there_is_no_such_listing(answer: Callable[[str], Observation 
 
 
 def test_personal_use_terms_keep_the_source_off_the_site() -> None:
-    assert "cyprusproperties" in public_ids()
+    assert {"sunshine", "domus", "cyprusproperties"} <= public_ids()
     assert not {"buycyprus", "olugio"} & public_ids()
-
-
-def test_held_sources_are_collected_but_not_shown() -> None:
-    assert {"sunshine", "domus"} == HELD
-    assert not HELD & public_ids() and not HELD & WAITING
 
 
 @pytest.mark.parametrize("end", ["", "/"])

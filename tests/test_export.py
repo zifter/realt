@@ -211,21 +211,45 @@ def test_site_gets_the_rules_and_the_revision(db: sqlite3.Connection, tmp_path: 
     assert brief["price_change"]["from_full_eur"] == 357_000 and brief["full_eur"] == 345_100
 
 
-def test_held_source_changes_nothing_but_the_database(db: sqlite3.Connection, tmp_path: Path) -> None:
-    """Двойник из отложенного источника не должен ни попасть в похожие к самому себе, ни сдвинуть медиану."""
-    put(db, "offer", "1", covered_m2=87.3, bathrooms=2, floor=3, price_eur=297_500)
+def test_probable_twin_is_neither_shown_nor_counted(db: sqlite3.Connection, tmp_path: Path) -> None:
+    """Двойник не должен ни попасть в похожие к самому себе, ни сдвинуть медиану, а его ссылка — вести в пустоту."""
+    shown = put(db, "offer", "1")
     before = export(db, tmp_path / "before")
     known = digest.known(db, NOW).items
-    twin = {"covered_m2": 87.3, "bathrooms": 2, "floor": 3, "price_eur": 297_500, "vat": "extra"}
-    put(db, "domus", "7", **twin)
-    put(db, "domus", "8", price_eur=250_000, covered_m2=60)
-    put(db, "domus", "8", T2, price_eur=240_000, covered_m2=60)
+    twin, sibling = (put(db, "domus", key, title="Квартира") for key in ("7", "8"))
     after = export(db, tmp_path / "after")
-    merged = db.execute("SELECT object_id FROM listing WHERE key IN ('1', '7')").fetchall()
-    assert merged[0][0] == merged[1][0]  # склейка идёт как обычно, просто её не видно
-    assert after["objects"]["objects"] == before["objects"]["objects"]
+    home = {r["id"]: r["object_id"] for r in db.execute("SELECT id, object_id FROM listing")}
+    assert len({home[shown], home[twin], home[sibling]}) == 3  # доказать нечем, поэтому не склеены
+    [link] = db.execute("SELECT * FROM object_twin")
+    assert (link["object_id"], link["twin_id"]) == (home[twin], home[shown])
+    assert "цена совпадает" in json.loads(link["reasons"])
+    # Одинаковых квартир у агентства две, а известна одна: вторая — новая.
+    assert {o["id"] for o in after["objects"]["objects"]} == {home[shown], home[sibling]}
+    assert after["objects"]["aliases"][str(home[twin])] == home[shown]
+
+    db.execute("DELETE FROM listing WHERE id=?", (sibling,))
+    alone = export(db, tmp_path / "alone")
+    assert alone["objects"]["objects"] == before["objects"]["objects"]
     for name in ("files", "market", "heat", "trends", "feed"):
-        assert after[name] == before[name], name
-    assert after["sources"]["activity"] == before["sources"]["activity"]
+        assert alone[name] == before[name], name
     assert digest.known(db, NOW).items == known
-    assert [text for text, _ in digest.links(db, merged[0][0])[0]] == ["Объявление: Offer.com.cy"]
+
+
+def test_twin_link_survives_a_small_price_change_only(db: sqlite3.Connection, tmp_path: Path) -> None:
+    put(db, "offer", "1")
+    twin = put(db, "domus", "7", title="Квартира")
+    dedupe.run(db)
+    since = db.execute("SELECT at FROM object_twin").fetchone()["at"]
+    put(db, "domus", "7", T2, title="Квартира", price_eur=295_000)
+    assert dedupe.run(db)["twins"] == 1
+    assert db.execute("SELECT at FROM object_twin").fetchone()["at"] == since
+    put(db, "domus", "7", T2, title="Квартира", price_eur=270_000)
+    assert dedupe.run(db)["twins"] == 0  # заметно дешевле — это уже новость, её показываем
+    [cheap] = [o for o in export(db, tmp_path / "out")["objects"]["objects"] if o["price_eur"] == 270_000]
+    assert cheap["id"] == db.execute("SELECT object_id FROM listing WHERE id=?", (twin,)).fetchone()[0]
+
+
+def test_other_veranda_is_not_a_twin(db: sqlite3.Connection) -> None:
+    put(db, "kadis", "1", veranda_m2=19)
+    put(db, "sunshine", "7", veranda_m2=14)
+    assert (result := dedupe.run(db))["twins"] == 0 and result["merged"] == 0

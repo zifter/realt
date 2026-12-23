@@ -19,17 +19,20 @@ from typing import Any
 from realt import geo
 from realt.db import now, tx
 from realt.projects import seller
-from realt.sources.registry import all_meta
+from realt.sources.registry import all_meta, public_ids
 
 # Номер правила. Вырос — прежние склейки один раз проверяются заново по новому правилу.
 RULES = 3
-SAME, MAYBE = 8.0, 6.5
+SAME, TWIN, MAYBE = 8.0, 7.0, 6.5
 PRICE_WINDOW = 0.03
 ROUND = 5000  # цены квартир, кратные этой сумме, часто совпадают у чужих объявлений
 SAME_M2 = 1.0  # у дублей площадь расходится только на округление
 CROWD = 3  # точка, где стоит больше объявлений, — скорее центр района, чем дом
 # На досках один объект могут разместить несколько агентств; на сайте самого агентства повторов не ждём.
 BOARDS = frozenset(m.id for m in all_meta() if m.kind in ("portal", "telegram"))
+# Во многом повторяют другие источники: их объект с вероятным двойником не считаем вторым.
+REPEATS = frozenset(m.id for m in all_meta() if m.repeats)
+PUBLIC = public_ids()
 # Агентство пишет на доске номер объявления со своего сайта. У Vivo на сайте перед ним стоят ещё цифры.
 _NUMBER: dict[str, Callable[[str, str], bool]] = {
     "fox": lambda key, ref: key.split("-")[-1] == ref.split("-")[-1],
@@ -357,13 +360,87 @@ def run(db: sqlite3.Connection) -> dict[str, int]:
                 for (a, b), v in found.items()
             ],
         )
+        twins = _twins(db, by_id, members, home, found, at)
     return {
         "listings": len(cards),
         "objects": len(members),
+        "twins": twins,
         "merged": merged,
         "split": split,
         "maybe": sum(home[a] != home[b] for a, b in found),
     }
+
+
+def _twins(
+    db: sqlite3.Connection,
+    by_id: dict[int, Card],
+    members: dict[int, set[int]],
+    home: dict[int, int],
+    found: dict[tuple[int, int], Verdict],
+    at: str,
+) -> int:
+    """Объекты повторяющих источников, у которых есть вероятный двойник: цена и площадь те же, доказать нечем.
+
+    Один объект прячет не больше одного объекта каждого источника: если в доме три одинаковые квартиры, а у
+    другого агентства показана одна, две остаются. Связь держится, пока пара похожа, даже если одна цена сменилась.
+    """
+    known = {r["object_id"]: r for r in db.execute("SELECT * FROM object_twin")}
+    live = {
+        ident: {by_id[i].source for i in group if by_id[i].status != "removed"}
+        for ident, group in members.items()
+    }
+
+    def late(ident: int) -> bool:
+        return bool(live[ident]) and live[ident] <= REPEATS
+
+    options = []
+    for two, row in known.items():
+        one = row["twin_id"]
+        if two in members and one in members and late(two) and live[one] & PUBLIC:
+            near = [v for i in members[two] for j in members[one] if (v := compare(by_id[i], by_id[j]))]
+            if near:
+                verdict = max(near, key=lambda v: v.score)
+                options.append((False, late(one), -verdict.score, two, one, verdict))
+    for (a, b), verdict in found.items():
+        one, two = sorted((home[a], home[b]), key=lambda i: (late(i), i))
+        if one == two or not late(two) or not live[one] & PUBLIC:
+            continue
+        if _probable(by_id[a], by_id[b], verdict):
+            options.append((True, late(one), -verdict.score, two, one, verdict))
+    twins: dict[int, tuple[int, Verdict]] = {}
+    shown: set[int] = set()
+    taken: set[tuple[int, str]] = set()
+    for *_, two, one, verdict in sorted(options, key=lambda o: o[:5]):
+        if two in twins or two in shown or one in twins or any((one, s) in taken for s in live[two]):
+            continue
+        twins[two] = one, verdict
+        shown.add(one)
+        taken |= {(one, s) for s in live[two]}
+    db.execute("DELETE FROM object_twin")
+    db.executemany(
+        "INSERT INTO object_twin VALUES (?,?,?,?,?)",
+        [
+            (
+                two,
+                one,
+                v.score,
+                json.dumps(v.reasons, ensure_ascii=False),
+                known[two]["at"] if two in known else at,
+            )
+            for two, (one, v) in twins.items()
+        ],
+    )
+    return len(twins)
+
+
+def _probable(a: Card, b: Card, verdict: Verdict) -> bool:
+    return (
+        verdict.score >= TWIN
+        and "removed" not in (a.status, b.status)
+        and a.get("price_eur") == b.get("price_eur")
+        and "площадь совпадает" in verdict.reasons
+        and "веранда расходится" not in verdict.reasons
+    )
 
 
 def _recheck(
