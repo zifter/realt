@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://realt.zifter.dev/contracts/export.schema.json",
   "title": "Export",
-  "description": "Выгрузка Realt, версия 1, дополнение 1. Каждое свойство корня — отдельный файл каталога выгрузки: manifest → manifest.json, objects → objects.json и так далее; object → objects/<id>.json.",
+  "description": "Выгрузка Realt, версия 1, дополнение 2. Каждое свойство корня — отдельный файл каталога выгрузки: manifest → manifest.json, objects → objects.json и так далее; object → objects/<id>.json.",
   "type": "object",
   "additionalProperties": false,
   "required": ["manifest", "objects", "object", "areas", "market", "trends", "official", "method", "sources"],

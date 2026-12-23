@@ -68,7 +68,7 @@ export type SampleStatus = "ok" | "insufficient";
 export type Share = number;
 
 /**
- * Выгрузка Realt, версия 1, дополнение 1. Каждое свойство корня — отдельный файл каталога выгрузки: manifest → manifest.json, objects → objects.json и так далее; object → objects/<id>.json.
+ * Выгрузка Realt, версия 1, дополнение 2. Каждое свойство корня — отдельный файл каталога выгрузки: manifest → manifest.json, objects → objects.json и так далее; object → objects/<id>.json.
  */
 export interface Export {
   manifest: Manifest;
