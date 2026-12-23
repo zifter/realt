@@ -250,6 +250,19 @@ def test_twin_link_survives_a_small_price_change_only(db: sqlite3.Connection, tm
     assert cheap["id"] == db.execute("SELECT object_id FROM listing WHERE id=?", (twin,)).fetchone()[0]
 
 
+def test_repeated_run_keeps_the_twin_and_its_reason(db: sqlite3.Connection) -> None:
+    put(db, "vivo", "1", lat=34.837, lng=32.43)
+    put(db, "offer", "1")
+    assert dedupe.run(db)["merged"] == 1
+    put(db, "vivo", "1", T2, lat=34.837, lng=32.43, price_eur=299_000)
+    put(db, "domus", "7", T2, title="Квартира", lat=34.84, lng=32.43)  # с обоими объявлениями балл одинаковый
+    assert dedupe.run(db)["twins"] == 1
+    [first] = [tuple(r) for r in db.execute("SELECT * FROM object_twin")]
+    assert "цена совпадает" in first[3]
+    dedupe.run(db)
+    assert [tuple(r) for r in db.execute("SELECT * FROM object_twin")] == [first]
+
+
 @pytest.mark.parametrize(("name", "here", "there"), [("veranda_m2", 19, 14), ("floor", 1, 2)])
 def test_other_veranda_or_floor_is_not_a_twin(
     db: sqlite3.Connection, name: str, here: int, there: int

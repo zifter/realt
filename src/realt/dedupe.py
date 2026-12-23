@@ -398,9 +398,14 @@ def _twins(
     for two, row in known.items():
         one = row["twin_id"]
         if two in members and one in members and late(two) and live[one] & PUBLIC:
-            near = [v for i in members[two] for j in members[one] if (v := compare(by_id[i], by_id[j]))]
-            if near and not any(map(_apart, near)):
-                verdict = max(near, key=lambda v: v.score)
+            near = [
+                (_probable(by_id[i], by_id[j], v), v.score, v.reasons, v)
+                for i in members[two]
+                for j in members[one]
+                if (v := compare(by_id[i], by_id[j]))
+            ]
+            if near and not any(_apart(v) for *_, v in near):
+                verdict = max(near, key=lambda n: n[:3])[3]
                 options.append((False, late(one), -verdict.score, two, one, verdict))
     for (a, b), verdict in found.items():
         one, two = sorted((home[a], home[b]), key=lambda i: (late(i), i))
@@ -411,6 +416,7 @@ def _twins(
     twins: dict[int, tuple[int, Verdict]] = {}
     shown: set[int] = set()
     taken: set[tuple[int, str]] = set()
+    options.sort(key=lambda o: o[5].reasons, reverse=True)  # при равных баллах причина не зависит от порядка
     for *_, two, one, verdict in sorted(options, key=lambda o: o[:5]):
         if two in twins or two in shown or one in twins or any((one, s) in taken for s in live[two]):
             continue
