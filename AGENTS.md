@@ -16,6 +16,7 @@
 | `src/realt/ingest.py` | история полей и жизненный цикл объявления |
 | `src/realt/collect.py` | что обходить сегодня, проверка пропавших, лимиты |
 | `src/realt/migrations/` | схема базы; применённые файлы не меняются, только новые номера |
+| `src/realt/vat.py` | ставки НДС, полная цена и возможная льгота; источники — в `docs/methodology.md` |
 | `src/realt/geo.py`, `data/` | районы и расстояния из OpenStreetMap (`scripts/build_geo.py`) |
 | `src/realt/analytics/` | расчёты; база только на чтение |
 | `contracts/` | контракт выгрузки между сборщиком, аналитикой и сайтом |
