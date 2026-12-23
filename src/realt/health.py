@@ -13,7 +13,7 @@ from realt.db import connect, now
 from realt.settings import Settings, config
 
 # Шаг -> через сколько часов без успеха это проблема.
-JOB_LIMITS = {"collect": 26, "publish": 26, "backup": 36, "digest": 50}
+JOB_LIMITS = {"collect": 26, "locate": 26, "publish": 26, "backup": 36, "digest": 50}
 SOURCE_HOURS = 50
 
 

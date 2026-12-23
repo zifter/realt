@@ -30,7 +30,6 @@ KEEP_REMOVED_DAYS = 180
 ACTIVITY_DAYS = 90
 MAX_PAGES = 16_000
 UNCONFIRMED_DAYS = 21  # столько показываем объявление, которое не удаётся проверить
-SOURCE_RADIUS_M, AREA_RADIUS_M = 500, 1500
 FACT_FIELDS = (
     "price_eur", "vat", "kind", "subtype", "bedrooms", "bathrooms", "covered_m2", "plot_m2", "year_built",
     "condition", "title_deed", "furnished", "pool", "floor", "energy",
@@ -360,14 +359,19 @@ def _area(row: sqlite3.Row) -> str | None:
 
 
 def place(item: Item) -> dict[str, Any] | None:
-    if item.lat is not None and item.lng is not None:
-        return {
-            "lat": round(item.lat, 4), "lng": round(item.lng, 4), "precision": "approx", "radius_m": SOURCE_RADIUS_M,
-        }  # fmt: skip
-    area = geo.areas().get(item.area_id or "")
-    if area is None or area.center is None:
+    spot = item.place
+    if spot is None:
         return None
-    return {"lat": area.center[0], "lng": area.center[1], "precision": "area", "radius_m": AREA_RADIUS_M}
+    return {
+        "lat": round(spot.lat, 4),
+        "lng": round(spot.lng, 4),
+        "precision": "area" if spot.level == "area" else "approx",
+        "radius_m": spot.radius_m,
+        "level": spot.level,
+        "method": spot.method,
+        "confidence": spot.confidence,
+        "blurred": spot.blurred,
+    }
 
 
 def coverage(rows: list[dict[str, Any]]) -> dict[str, float]:

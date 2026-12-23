@@ -9,11 +9,11 @@ export type Url = string;
 export type Kind = "apartment" | "house";
 export type District = "paphos" | "limassol";
 export type Slug = string;
+export type Confidence = "high" | "medium" | "low" | null;
 export type Euro = number;
 export type NumberOrNull = number | null;
 export type Condition = "new" | "under_construction" | "off_plan" | "resale" | null;
 export type Verdict = "below" | "near" | "above" | "insufficient";
-export type Confidence = "high" | "medium" | "low" | null;
 export type Count = number;
 export type EuroOrNull = number | null;
 /**
@@ -234,6 +234,19 @@ export interface Geo {
    * Насколько точка может отстоять от настоящего места.
    */
   radius_m: number;
+  /**
+   * Что известно: здание или комплекс, улица, квартал, район.
+   */
+  level?: "complex" | "street" | "quarter" | "area";
+  /**
+   * name — комплекс назван в объявлении и есть на открытой карте; agree — точки двух агентств сошлись; street — улица из адреса; source — точка агентства; project — точка другого агентства для того же проекта; area — центр района.
+   */
+  method?: "name" | "agree" | "street" | "source" | "project" | "area";
+  confidence?: Confidence;
+  /**
+   * Точка огрублена нарочно: точный адрес жилья от собственника не раскрываем.
+   */
+  blurred?: boolean;
 }
 export interface ValuationBrief {
   verdict: Verdict;

@@ -53,12 +53,9 @@ class Analysis:
         return {name: full[name] for name in ("verdict", "confidence", "diff_pct", "n")}
 
     def places(self, ident: int) -> list[dict[str, Any]]:
-        """Что рядом: от точки объекта, а если её нет — от центра района."""
-        item = self.items[ident]
-        if item.lat is not None and item.lng is not None:
-            return quality.places(item.lat, item.lng)
-        area = geo.areas().get(item.area_id or "")
-        return quality.places(*area.center) if area and area.center else []
+        """Что рядом. Считаем от точки, которую показывает сайт: от точной по расстояниям нашли бы дом."""
+        place = self.items[ident].place
+        return quality.places(place.lat, place.lng) if place else []
 
     @cached_property
     def market(self) -> dict[str, Any]:

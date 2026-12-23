@@ -1,5 +1,5 @@
 # id	округ	название	зона	синонимы латиницей через |	основы кириллицей через |	имя в OSM (если отличается)	центр вручную (широта,долгота)
-paphos-center	paphos	Пафос, центр	city	Paphos Town|Pafos Town|Paphos-City Center|Paphos City Center|Paphos Town Center|Town Center|City Center|Ktima|Paphos|Pafos|Agios Theodoros|Paphos Town Centre	центр пафоса|пафос центр|ктима	Paphos
+paphos-center	paphos	Пафос, центр	city	Paphos Town|Pafos Town|Paphos-City Center|Paphos City Center|Paphos Town Center|Town Center|City Center|Ktima|Paphos|Pafos|Agios Theodoros|Paphos Town Centre|Paphos City Centre|Town Centre|City Centre|Exo Vrisi	центр пафоса|пафос центр|ктима	Paphos
 kato-paphos	paphos	Като-Пафос	coast	Kato Paphos|Kato Pafos|Paphos Tourist Area		Kato Paphos
 universal	paphos	Юниверсал	coast	Universal|Universal Area|Paphos - Universal Area|Paphos Universal	юниверсал|универсал	-	34.7615,32.4276
 tombs-of-the-kings	paphos	Гробницы королей	coast	Tombs of the Kings|Tombs of Kings|Tomb of the Kings	гробниц|могил\w* корол|томбс	-	34.7742,32.409
@@ -41,7 +41,7 @@ neo-chorio	paphos	Нео-Хорио	coast	Neo Chorio|Neo Chorio Pafou|Neo Chorio
 prodromi	paphos	Продроми	coast	Prodromi	продроми	Prodromi
 argaka	paphos	Аргака	coast	Argaka	аргак	Argaka
 kathikas	paphos	Катикас	hills	Kathikas	катикас	Kathikas
-limassol-center	limassol	Лимассол, центр	city	Limassol Town Center|Limassol Town Centre|Limassol City Center|Limassol, City Center|Town Center|Town Centre|City Center|Limassol Center|Limassol	центр лимас|лимас+ол центр	Limassol
+limassol-center	limassol	Лимассол, центр	city	Limassol Town Center|Limassol Town Centre|Limassol City Center|Limassol City Centre|City Centre|Limassol, City Center|Town Center|Town Centre|City Center|Limassol Center|Limassol	центр лимас|лимас+ол центр	Limassol
 limassol-old-town	limassol	Старый город	city	Old Town|Historical Center|Limassol Old City|Old City|Historical Centre|Agia Napa|Old Port|Limassol Old Town	стар\w+ город|старый порт	Historical Center
 limassol-marina	limassol	Лимассол-Марина	coast	Limassol Marina|Marina|Molos	молос	Limassol Marina
 neapolis	limassol	Неаполис	coast	Neapolis|Neapoli	неапол	Neapoli
@@ -52,13 +52,13 @@ agios-nikolaos	limassol	Агиос-Николаос	city	Agios Nikolaos|Agios Ni
 agios-nektarios	limassol	Агиос-Нектариос	city	Agios Nektarios|Agios Nectarios|Ayios Nektarios	нектариос	Agios Nektarios
 petrou-pavlou	limassol	Петру и Павлу	city	Petrou and Pavlou|Petrou & Pavlou|Apostolou Petrou & Pavlou|Apostolon Petrou kai Pavlou|Petrou kai Pavlou|Apostolos Petros & Pavlos|Apostoloi Petros kai Pavlos	петру|петр\w* и пав	Apostolon Petrou kai Pavlou
 kapsalos	limassol	Капсалос	city	Kapsalos	капсал	Kapsalos
-omonoia	limassol	Омония	city	Omonia|Omonoia|Omonias	омони	Omonoia
+omonoia	limassol	Омония	city	Omonia|Omonoia|Omonias|Omonoias	омони	Omonoia
 tsiflikoudia	limassol	Цифликудия	city	Tsiflikoudia	цифлик	Tsiflikoudia
 zakaki	limassol	Закаки	suburb	Zakaki|My Mall	закак	Zakachi
 agios-ioannis	limassol	Агиос-Иоаннис	city	Agios Ioannis|Ayios Ioannis	агиос и?о?ан	Agios Ioannis
 agios-georgios	limassol	Агиос-Георгиос	city	Agios Georgios|Agios Georgios Chavouzas|Agios Georgios Havouzas|Agios Georgios (Havouzas)|Chavouza|Havouza	агиос георг|хавуз	-	34.6945,33.0100
 agios-georgios-village	limassol	Агиос-Георгиос (деревня)	village	Agios Georgios Lemesou (Village)|Agios Georgios (Village)|Agios Georgios Lemesou|Agios Georgios - Silikou		Agios Georgios	
-agios-spyridon	limassol	Агиос-Спиридон	city	Agios Spyridon|Agios Spiridon|Agios Spyridonas|Ayios Spyridonas|Ayios Spyridon	спиридон	Agios Spyridon
+agios-spyridon	limassol	Агиос-Спиридон	city	Agios Spyridon|Agios Spiridon|Agios Spiridonas|Agios Spyridonas|Ayios Spyridonas|Ayios Spyridon	спиридон	Agios Spyridon
 agios-antonios	limassol	Агиос-Антониос	city	Agios Antonios	агиос антон	Agios Antonios
 apostolos-andreas	limassol	Апостолос-Андреас	city	Apostolos Andreas	апостолос андр	Apostolos Andreas
 ekali	limassol	Экали	suburb	Ekali	экали	-	34.7057,33.0194
@@ -70,8 +70,8 @@ naafi	limassol	Наафи	city	Naafi|Naafi Area		-
 linopetra	limassol	Линопетра	suburb	Linopetra	линопетр	-	34.6967,33.0673
 agios-athanasios	limassol	Агиос-Афанасиос	suburb	Agios Athanasios|Ayios Athanasios|Sfalagiotissa	афанас|атанас	Agios Athanasios
 columbia	limassol	Колумбия	suburb	Columbia|Columbia Area|Colombia	колумби	Chalomantres (Colombia)
-germasogeia	limassol	Гермасойя	suburb	Germasogeia|Germasogia|Yermasoyia|Germasogeia Village|Germasoyia|Germasogeia Green Area	г[еи]рмас	Yermasoyia
-potamos-germasogeias	limassol	Потамос-Гермасойяс	coast	Potamos Germasogeias|Potamos Germasogeia|Potamos Germasogias|Potamos Yermasoyias|Germasogeia Tourist Area|Germasogia Tourist Area|Dasoudi	потамос|п\. г[еи]рм|дасуд	Potamos Germasogeias
+germasogeia	limassol	Гермасойя	suburb	Germasogeia|Germasogia|Yermasoyia|Germasogeia Village|Germasoyia|Germasogeia Green Area|Green Area|Paniotis	г[еи]рмас	Yermasoyia
+potamos-germasogeias	limassol	Потамос-Гермасойяс	coast	Potamos Germasogeias|Potamos Germasogeia|Potamos Germasogias|Potamos Yermasoyias|Potamos Germasoyias|Potamos Germasoyia|Papas Area|Germasogeia Tourist Area|Germasogia Tourist Area|Dasoudi	потамос|п\. г[еи]рм|дасуд	Potamos Germasogeias
 agia-paraskevi	limassol	Агия-Параскеви	suburb	Agia Paraskevi	параскев	Agia Paraskevi
 agios-tychonas	limassol	Агиос-Тихонас	coast	Agios Tychonas|Agios Tychon|Ayios Tychonas|Agios Tychonas Tourist Area|Agios Tychona	тихон|тайхон	Agios Tychonas
 amathounta	limassol	Аматунта	coast	Amathounta|Amathus|Amathounda	аматунт|аматус	-	34.7108,33.133
@@ -114,3 +114,4 @@ agios-silas	limassol	Агиос-Силас	suburb	Agios Sylas|Agios Silas|Ayios 
 foini	limassol	Фини	village	Foini|Phini		Foini	34.8908,32.8367
 treis-elies	limassol	Трис-Элиес	village	Treis Elies|Tris Elies		Treis Elies
 nea-dimmata	paphos	Неа-Диммата	village	Nea Dimmata		Nea Dimmata	35.136,32.521
+ayia-marina-chrysochous	paphos	Ая Марина Хрисохус	village	Ayia Marina Chrysochous|Agia Marina Chrysochous		Ayia Marina Chrysochous

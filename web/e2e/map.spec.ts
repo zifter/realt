@@ -25,10 +25,11 @@ test("на карте все объекты с местом, авторство 
 
 test("нажатие на кластер приближает, список и адрес следуют за картой", async ({ page }) => {
   await open(page);
-  const pins = await page.locator(".pin").count();
+  const labels = () => page.locator(".pin").evaluateAll((all) => all.map((pin) => pin.getAttribute("aria-label")).join());
+  const before = await labels();
   await page.locator(".pin-many").first().click();
   await expect(page).toHaveURL(/box=/);
-  await expect.poll(() => page.locator(".pin").count()).not.toBe(pins);
+  await expect.poll(labels).not.toBe(before);
   if (isPhone(page)) await page.getByRole("button", { name: /^Список/ }).click();
   await expect.poll(() => count(page)).toBeLessThan(total);
   await expect(page.getByText("Показано то, что видно на карте.")).toBeVisible();
@@ -77,6 +78,16 @@ test("метка показывает обе цены, переключател�
   await open(page, `/?${box}&price=${o.price_eur}-${o.price_eur}&by=listing`);
   await expect(pin.locator("span")).toHaveText(short(o.price_eur!));
   await expect(pin.locator("small")).toHaveText(`${short(o.full_eur!)} с НДС`);
+});
+
+test("общая точка района помечена и открывается списком", async ({ page }) => {
+  const rough = data.objects.objects.filter((o) => o.geo?.precision === "area");
+  const { lat, lng } = rough.find((o) => rough.filter((x) => x.geo!.lat === o.geo!.lat && x.geo!.lng === o.geo!.lng).length > 2)!.geo!;
+  const same = rough.filter((o) => o.geo!.lat === lat && o.geo!.lng === lng).length;
+  await open(page, `/?box=${lat - 0.0008},${lng - 0.0012},${lat + 0.0008},${lng + 0.0012}`);
+  await page.locator(".pin-many.pin-area").first().click();
+  await expect(page.locator(".place-note")).toContainText("в центре района");
+  expect(await count(page)).toBe(same);
 });
 
 test("округ двигает карту, фильтры оставляют только подходящие метки", async ({ page }) => {

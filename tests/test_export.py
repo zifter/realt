@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 from conftest import crawled
 
-from realt import dedupe
+from realt import dedupe, locate
 from realt.ingest import Ingest
 from realt.jobs import StepFailed
 from realt.model import Gone, Observation
@@ -44,6 +44,7 @@ def export(db: sqlite3.Connection, folder: Path) -> dict[str, Any]:
             (T2,),
         )
     dedupe.run(db)
+    locate.run(db)
     Exporter(db, analytics.analyse(db, NOW), NOW).write(folder)
     data: dict[str, Any] = {p.stem: json.loads(p.read_text()) for p in folder.glob("*.json")}
     data["files"] = {int(p.stem): json.loads(p.read_text()) for p in (folder / "objects").glob("*.json")}
@@ -107,6 +108,16 @@ def test_merged_number_becomes_alias(db: sqlite3.Connection, tmp_path: Path) -> 
     data = export(db, tmp_path / "out")
     [[old, new]] = data["objects"]["aliases"].items()
     assert int(old) not in data["files"] and new in data["files"]
+
+
+def test_place_says_how_it_was_found(db: sqlite3.Connection, tmp_path: Path) -> None:
+    put(db, "offer", "1", lat=34.837, lng=32.43)  # точку одного неизвестного продавца проверить не на чем
+    put(db, "offer", "2", area_raw=None, bedrooms=3)
+    data = export(db, tmp_path / "out")
+    known, lost = sorted(data["objects"]["objects"], key=lambda o: o["bedrooms"])
+    assert (known["geo"]["level"], known["geo"]["method"], known["geo"]["blurred"]) == ("area", "area", False)
+    assert known["geo"]["radius_m"] >= 300 and data["files"][known["id"]]["places"]
+    assert lost["geo"] is None and data["files"][lost["id"]]["places"] == []
 
 
 def test_empty_result_does_not_replace_previous(db: sqlite3.Connection, tmp_path: Path) -> None:

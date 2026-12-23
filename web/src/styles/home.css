@@ -80,11 +80,14 @@
 .map-tools { position: absolute; top: 12px; right: 12px; display: grid; justify-items: end; gap: 6px; }
 .tool { min-width: 40px; height: 40px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); font-size: 20px; line-height: 1; box-shadow: 0 1px 4px rgb(0 0 0 / 0.12); }
 .tool-wide { order: 3; padding: 0 12px; font-size: 14px; }
-.legend { position: absolute; left: 12px; bottom: 12px; display: grid; gap: 1px; max-width: calc(100% - 90px); padding: 6px 10px; border-radius: 8px; background: color-mix(in srgb, var(--surface) 92%, transparent); color: var(--ink-2); font-size: 12px; }
+.legend { position: absolute; left: 12px; bottom: 12px; display: grid; gap: 1px; max-width: min(calc(100% - 270px), 470px); padding: 6px 10px; border-radius: 8px; background: color-mix(in srgb, var(--surface) 92%, transparent); color: var(--ink-2); font-size: 12px; }
 .legend ul { display: flex; flex-wrap: wrap; gap: 2px 12px; }
 .legend p { color: var(--ink); font-weight: 560; }
 .legend li { display: inline-flex; align-items: center; gap: 5px; }
 .legend i { width: 10px; height: 10px; border-radius: 50%; }
+.mark { position: relative; width: 16px; height: 9px; border-radius: 3px; background: var(--ink-3); }
+.mark-exact::after { content: ""; position: absolute; left: 5px; bottom: -2px; width: 6px; height: 6px; background: inherit; transform: rotate(45deg); }
+.mark-area { height: 10px; border: 1.5px dashed var(--ink-3); background: none; }
 /* Стили карты приходят позже наших, поэтому правила ниже сильнее на один класс. */
 .map-canvas .maplibregl-ctrl-attrib, .map-canvas .maplibregl-ctrl-attrib.maplibregl-compact { background: color-mix(in srgb, var(--surface) 90%, transparent); color: var(--ink-2); font: inherit; font-size: 11px; }
 .map-canvas .maplibregl-ctrl-attrib a { color: inherit; }
@@ -95,8 +98,8 @@
   font-variant-numeric: tabular-nums; box-shadow: 0 0 0 1px var(--line-strong), 0 2px 5px rgb(0 0 0 / 0.18);
 }
 .pin::before { content: ""; position: absolute; inset: -6px; }
-.pin:not(.pin-many) { margin-top: -5px; }
-.pin:not(.pin-many)::after { content: ""; position: absolute; left: 50%; bottom: -4px; width: 8px; height: 8px; margin-left: -4px; background: inherit; transform: rotate(45deg); border-radius: 0 0 2px; }
+.pin:is(.pin-complex, .pin-street):not(.pin-many) { margin-top: -5px; }
+.pin:is(.pin-complex, .pin-street):not(.pin-many)::after { content: ""; position: absolute; left: 50%; bottom: -4px; width: 8px; height: 8px; margin-left: -4px; background: inherit; transform: rotate(45deg); border-radius: 0 0 2px; }
 .pin-below { background: var(--below-fill); color: #fff; box-shadow: 0 0 0 1.5px var(--surface), 0 2px 5px rgb(0 0 0 / 0.25); }
 .pin-above { background: var(--above-fill); color: #fff; box-shadow: 0 0 0 1.5px var(--surface), 0 2px 5px rgb(0 0 0 / 0.25); }
 .pin-insufficient { background: var(--sunk); color: var(--ink-2); font-weight: 500; }
@@ -105,6 +108,7 @@
 .pin-many b { font-size: 15px; font-weight: 700; }
 .pin-many > span { color: var(--ink-2); font-size: 12px; font-weight: 500; }
 .pin-many > i { position: absolute; left: 0; right: 0; bottom: 0; display: flex; gap: 1px; height: 4px; }
+.pin-area { outline: 1.5px dashed var(--ink-3); outline-offset: 2px; }
 .maplibregl-marker { cursor: pointer; }
 .pin[data-hot], .pin[data-chosen] { z-index: 5; box-shadow: 0 0 0 3px var(--accent), 0 3px 10px rgb(0 0 0 / 0.3); }
 .pin[data-chosen] { z-index: 6; background: var(--ink); color: var(--surface); }
@@ -220,5 +224,5 @@
   /* Снизу кнопка «Список» и карточка, поэтому авторство карты стоит вверху слева. */
   .map-canvas .maplibregl-ctrl-bottom-right { inset: 0 auto auto 0; }
   .map-canvas .maplibregl-ctrl-bottom-right .maplibregl-ctrl { margin: 10px 0 0 10px; }
-  .home[data-object] .legend { display: none; }
+  .legend .only-wide, .home[data-object] .legend { display: none; }
 }

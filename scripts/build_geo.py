@@ -3,7 +3,8 @@
     curl -LO https://download.geofabrik.de/europe/cyprus-latest.osm.pbf
     uv run --group geo python scripts/build_geo.py cyprus-latest.osm.pbf
 
-Результат: src/realt/data/areas.json (справочник районов) и poi.json (море, школы, магазины и т. д.).
+Результат: src/realt/data/areas.json (справочник районов), poi.json (море, школы, магазины и т. д.)
+и gazetteer.json (границы районов, жилые комплексы и улицы — по ним работает locate.py без обращений в сеть).
 Данные © OpenStreetMap contributors, ODbL.
 """
 
@@ -14,19 +15,79 @@ import json
 import math
 import sys
 from collections import defaultdict
+from collections.abc import Iterator
 from itertools import pairwise
 from pathlib import Path
+from typing import Any
 
 import osmium
-from shapely import wkb
-from shapely.geometry import MultiPolygon, Point, Polygon
+from shapely import affinity, prepare, wkb
+from shapely.geometry import LineString, MultiPolygon, Point, Polygon
 from shapely.geometry.base import BaseGeometry
 from shapely.ops import unary_union
+from shapely.prepared import prep
+
+from realt.geo import TOO_BROAD, name_key
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "src/realt/data"
 WEST, SOUTH, EAST, NORTH = 32.25, 34.55, 33.35, 35.2
 PLACES = {"city", "town", "village", "suburb", "neighbourhood", "quarter", "hamlet", "locality"}
+
+
+# Приставки официальных названий: «Κοινότητα Τάλας», «Germasogeia Municipality».
+OFFICIAL = {"community", "municipality", "koinotita", "koinotha", "dimos", "pafou", "lemesou", "paphou"}
+ROADS = {"primary", "secondary", "tertiary", "unclassified", "residential", "living_street", "pedestrian"}
+# Слова, которых мало, чтобы узнать комплекс: «Sea View Villas» может быть где угодно.
+COMMON = set(
+    [
+        "apartment",
+        "apartments",
+        "apts",
+        "residence",
+        "residences",
+        "villa",
+        "villas",
+        "house",
+        "houses",
+        "home",
+        "homes",
+        "garden",
+        "gardens",
+        "park",
+        "court",
+        "tower",
+        "towers",
+        "complex",
+        "resort",
+        "view",
+        "views",
+        "sea",
+        "beach",
+        "hill",
+        "hills",
+        "heights",
+        "village",
+        "the",
+        "of",
+        "and",
+        "by",
+        "block",
+        "building",
+        "new",
+        "sunset",
+        "sunrise",
+        "blue",
+        "green",
+        "golden",
+        "royal",
+        "paradise",
+        "center",
+        "centre",
+        "city",
+        "luxury",
+    ]
+)
 
 
 def category(tags: dict[str, str]) -> str | None:
@@ -58,9 +119,21 @@ def main(path: str) -> None:
     poi: dict[str, set[tuple[float, float]]] = defaultdict(set)
     lines: dict[str, list[tuple[float, float]]] = defaultdict(list)
     districts = {}
+    borders: list[tuple[set[str], BaseGeometry]] = []
+    complexes: list[tuple[str, BaseGeometry]] = []
+    roads: dict[str, list[LineString]] = defaultdict(list)
     # Без фильтров Python перебирал бы миллионы точек без тегов: с ними сборка занимает секунды.
     keys = osmium.filter.KeyFilter(
-        "place", "amenity", "healthcare", "shop", "natural", "leisure", "highway", "boundary"
+        "place",
+        "amenity",
+        "healthcare",
+        "shop",
+        "natural",
+        "leisure",
+        "highway",
+        "boundary",
+        "landuse",
+        "building",
     )
     of_area = osmium.filter.KeyFilter("amenity", "healthcare", "shop", "natural", "leisure", "admin_level")
     reader = osmium.FileProcessor(path).with_areas(of_area).with_filter(keys)
@@ -82,6 +155,16 @@ def main(path: str) -> None:
             line = "coast" if tags.get("natural") == "coastline" else None
             if tags.get("highway") in ("motorway", "trunk"):
                 line = "motorway"
+            if "name" in tags and is_complex(tags) and item.is_closed() and len(item.nodes) > 3:
+                shape = Polygon([(n.lon, n.lat) for n in item.nodes if n.location.valid()])
+                for key in {name_key(tags["name"]), name_key(tags.get("name:en", ""))}:
+                    if shape.is_valid and distinctive(key):
+                        complexes.append((key, shape))
+            if tags.get("highway") in ROADS and "name" in tags:
+                points = [(n.lon, n.lat) for n in item.nodes if n.location.valid()]
+                if len(points) > 1 and WEST <= points[0][0] <= EAST and SOUTH <= points[0][1] <= NORTH:
+                    for key in {street_key(tags["name"]), street_key(tags.get("name:en", ""))} - {""}:
+                        roads[key].append(LineString(points))
             if line:
                 nodes = [(n.lat, n.lon) for n in item.nodes if n.location.valid()]
                 lines[line].extend(
@@ -99,7 +182,10 @@ def main(path: str) -> None:
                     districts[name.split()[0].lower()] = wkb.loads(
                         factory.create_multipolygon(item), hex=True
                     )
-                elif kind := category(tags):
+                elif tags.get("boundary") == "administrative" and level in ("8", "9"):
+                    names = {plain(tags.get(k, "")) for k in ("name", "name:en", "int_name")} - {""}
+                    borders.append((names, wkb.loads(factory.create_multipolygon(item), hex=True)))
+                if kind := category(tags):
                     center = wkb.loads(factory.create_multipolygon(item), hex=True).representative_point()
                     if WEST <= center.x <= EAST and SOUTH <= center.y <= NORTH:
                         poi[kind].add((round(center.y, 5), round(center.x, 5)))
@@ -108,13 +194,12 @@ def main(path: str) -> None:
     if set(districts) != {"paphos", "limassol"}:
         raise SystemExit(f"не найдены границы округов: {sorted(districts)}")
     both = unary_union(list(districts.values()))
+    nearby = {name: shape.buffer(0.005) for name, shape in districts.items()}
+    for shape in nearby.values():
+        prepare(shape)
 
     def locate(name: str, district: str) -> tuple[float, float] | None:
-        hits = [
-            p
-            for p in places.get(name.lower(), [])
-            if districts[district].buffer(0.005).covers(Point(p[1], p[0]))
-        ]
+        hits = [p for p in places.get(name.lower(), []) if nearby[district].covers(Point(p[1], p[0]))]
         order = ["city", "town", "village", "suburb", "quarter", "neighbourhood", "hamlet", "locality"]
         hits.sort(key=lambda p: order.index(p[2]["place"]))
         return (round(hits[0][0], 5), round(hits[0][1], 5)) if hits else None
@@ -166,6 +251,27 @@ def main(path: str) -> None:
             "districts": outlines,
         },
     )
+    shapes_ = {a["id"]: shape for a in areas if (shape := border(a, borders, nearby)) is not None}
+    write(
+        "gazetteer.json",
+        source
+        | {
+            "outlines": {k: ring(v) for k, v in shapes_.items()},
+            "reach": {
+                a["id"]: reach(a["center"], shapes_[a["id"]])
+                for a in areas
+                if a["center"] and a["id"] in shapes_
+            },
+            "complexes": sorted(sites(complexes, districts)),
+            "streets": sorted(streets(roads, both)),
+        },
+    )
+    print(
+        "районов с границами:",
+        len(shapes_),
+        "без границ:",
+        [a["id"] for a in areas if a["id"] not in shapes_],
+    )
     print({k: len(v) for k, v in poi.items()}, {k: len(thin(v)) for k, v in lines.items()})
     print(
         "без координат:",
@@ -174,6 +280,111 @@ def main(path: str) -> None:
         len(areas),
         both.bounds,
     )
+
+
+def plain(name: str) -> str:
+    return " ".join(w for w in name_key(name).split() if w not in OFFICIAL_KEYS)
+
+
+def street_key(name: str) -> str:
+    """«Λεωφόρος Μακαρίου» и «Makariou Avenue» — одно имя."""
+    return " ".join(w for w in name_key(name).split() if w not in STREET_WORDS)
+
+
+OFFICIAL_KEYS = {name_key(w) for w in OFFICIAL}
+STREET_WORDS = {name_key(w) for w in ("street", "avenue", "road", "odos", "leoforos", "str", "ave", "lane")}
+
+
+def is_complex(tags: dict[str, str]) -> bool:
+    return tags.get("landuse") == "residential" or tags.get("building") in ("apartments", "residential")
+
+
+def distinctive(key: str) -> bool:
+    if NOT_HOMES & set(key.split()):
+        return False
+    words = [w for w in key.split() if w not in COMMON_KEYS and len(w) > 2 and not w.isdigit()]
+    return len(key.split()) >= 2 and bool(words)
+
+
+COMMON_KEYS = {name_key(w) for w in COMMON}
+# Гостиницы и учреждения попадают в те же теги, а в объявлениях служат ориентиром. Последние два — просто слова.
+NOT_HOMES = {
+    name_key(w)
+    for w in (
+        "hotel", "hotels", "resort", "resorts", "suites", "university", "restaurant", "department", "insurance",
+        "center", "centre", "area", "wall", "lighthouse",
+    )
+}  # fmt: skip
+
+
+def border(
+    area: dict[str, Any], borders: list[tuple[set[str], BaseGeometry]], nearby: dict[str, BaseGeometry]
+) -> BaseGeometry | None:
+    """Граница района: то же имя, тот же округ, рядом с известным центром. Из двух одноимённых — меньшая."""
+    # Город целиком — не район: «Limassol» и «Paphos» в адресе ничего не уточняют.
+    names = {plain(a) for a in area["aliases"]} - {name_key(x) for x in TOO_BROAD} - {""}
+    here = Point(area["center"][1], area["center"][0]) if area["center"] else None
+    found = [
+        shape
+        for titles, shape in borders
+        if titles & names
+        and nearby[area["district"]].covers(shape.representative_point())
+        and (here is None or shape.distance(here) < 0.01)
+    ]
+    return min(found, key=lambda s: s.area, default=None)
+
+
+def ring(shape: BaseGeometry) -> list[tuple[float, float]]:
+    return [(round(y, 4), round(x, 4)) for x, y in largest(shape).simplify(0.0005).exterior.coords]
+
+
+def reach(center: tuple[float, float], shape: BaseGeometry) -> int:
+    """Радиус круга вокруг центра, который накрывает 80 % площади района, метры."""
+    whole, radius = shape.area, 200
+    while radius < 5000:
+        circle = affinity.scale(Point(center[1], center[0]).buffer(1), radius / 91_300, radius / 111_195)
+        if shape.intersection(circle).area >= 0.8 * whole:
+            break
+        radius += 100
+    return radius
+
+
+def sites(
+    found: list[tuple[str, BaseGeometry]], districts: dict[str, BaseGeometry]
+) -> Iterator[tuple[str, str, float, float, int]]:
+    """Комплексы с именем, которое встречается в округе один раз (части одного комплекса рядом — это он же)."""
+    named: dict[tuple[str, str], list[BaseGeometry]] = defaultdict(list)
+    for key, shape in found:
+        for name, border_ in districts.items():
+            if border_.covers(shape.representative_point()):
+                named[key, name].append(shape)
+    for (key, district), shapes in named.items():
+        whole = unary_union(shapes)
+        middle = whole.centroid
+        radius = max(meters(middle, Point(p)) for s in shapes for p in largest(s).exterior.coords)
+        if radius <= 600:
+            yield key, district, round(middle.y, 5), round(middle.x, 5), max(50, math.ceil(radius / 50) * 50)
+
+
+def streets(
+    roads: dict[str, list[LineString]], both: BaseGeometry
+) -> Iterator[tuple[str, float, float, int]]:
+    """Улица одним куском: середина и половина длины. Одноимённые в разных местах — разные."""
+    inside = prep(both.simplify(0.001))
+    for key, parts in roads.items():
+        clusters: list[list[LineString]] = []
+        for part in (p for p in parts if inside.contains(Point(p.coords[0]))):
+            near = [c for c in clusters if any(part.distance(o) < 0.003 for o in c)]
+            clusters = [c for c in clusters if c not in near] + [[part, *(o for c in near for o in c)]]
+        for cluster in clusters:
+            whole = unary_union(cluster)
+            middle = whole.interpolate(0.5, normalized=True) if len(cluster) == 1 else whole.centroid
+            half = max(meters(middle, Point(p)) for line in cluster for p in line.coords)
+            yield key, round(middle.y, 5), round(middle.x, 5), math.ceil(half / 10) * 10
+
+
+def meters(a: Point, b: Point) -> float:
+    return math.hypot(a.y - b.y, (a.x - b.x) * math.cos(math.radians(a.y))) * 111_195
 
 
 def largest(shape: BaseGeometry) -> Polygon:

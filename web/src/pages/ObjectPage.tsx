@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef } from "preact/hooks";
 import type { FactField, ObjectFile, RealtObject, Reduced, Valuation, VatRules } from "../contract";
 import { card, objectsFile, sourcesFile } from "../lib/data";
-import { ago, date, dateShort, dateTime, euro, m2, meters, num, ppm2, signed, tidy } from "../lib/format";
+import { ago, date, dateShort, dateTime, euro, m2, num, ppm2, signed, tidy } from "../lib/format";
+import { away, explain } from "../lib/place";
 import { beds, FACT, FACTOR, factValue, ORIGIN, PLACE, REFUSAL, title, VAT, verdictText, WARNING } from "../lib/labels";
 import { peers } from "../lib/peers";
 import { meterOf, priceOf, priceText, taxed } from "../lib/price";
@@ -305,15 +306,11 @@ function Place({ file }: { file: ObjectFile }) {
   return (
     <section class="block" aria-labelledby="h-place">
       <h2 id="h-place">Место</h2>
-      <p>
-        {geo == null ? "Точки на карте нет: источник назвал только округ или неточный район." : geo.precision === "area"
-          ? `Точного места в объявлении нет. На карте стоит центр района${area ? ` ${area}` : ""}, дом может быть в ${meters(geo.radius_m)} от него.`
-          : `Место примерное: дом может быть в ${meters(geo.radius_m)} от точки.`}
-      </p>
-      {file.places.length ? (
-        <dl class="pairs">{file.places.toSorted((a, b) => a.meters - b.meters).map((p) => <div key={p.code}><dt>{PLACE[p.code]}</dt><dd>{meters(p.meters)}</dd></div>)}</dl>
+      <p>{explain(geo, area)}</p>
+      {geo && file.places.length ? (
+        <dl class="pairs">{file.places.toSorted((a, b) => a.meters - b.meters).map((p) => <div key={p.code}><dt>{PLACE[p.code]}</dt><dd>{away(p.meters, geo.radius_m)}</dd></div>)}</dl>
       ) : null}
-      {file.places.length ? <p class="hint">По прямой {geo?.precision === "area" ? "от центра района" : "от точки"}, по данным OpenStreetMap.</p> : null}
+      {geo && file.places.length ? <p class="hint">По прямой, с учётом неточности места. Данные OpenStreetMap.</p> : null}
       {area_id && area ? <p><a href={`/areas/${area_id}`}>Район {area}: цены, стройка и что рядом</a></p> : null}
     </section>
   );
