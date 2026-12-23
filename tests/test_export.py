@@ -136,3 +136,35 @@ def test_files_match_contract(db: sqlite3.Connection, tmp_path: Path) -> None:
             for e in Draft202012Validator(rule).iter_errors(content)
         ]
         assert not errors, errors[:3]
+
+
+@pytest.mark.parametrize(
+    ("fields", "full", "likely", "reduced"),
+    [
+        ({"vat": "extra", "condition": "new"}, 357_000, False, {"eur": 315_000, "why_not": None}),
+        ({"vat": "included", "condition": "resale"}, 300_000, False, None),
+        ({"vat": "none"}, 300_000, False, None),
+        ({"condition": "off_plan"}, 300_000, True, None),
+        ({"condition": "resale"}, 300_000, False, None),
+    ],
+)
+def test_full_price_reaches_the_site(
+    db: sqlite3.Connection, tmp_path: Path, fields: dict[str, Any], full: int, likely: bool, reduced: Any
+) -> None:
+    put(db, "offer", "1", **fields)
+    data = export(db, tmp_path / "out")
+    [brief] = data["objects"]["objects"]
+    assert (brief["price_eur"], brief["full_eur"], brief["vat_likely"]) == (300_000, full, likely)
+    assert (brief["ppm2"], brief["full_ppm2"]) == (3529, round(full / 85))
+    [card] = data["files"].values()
+    assert card["object"] == brief and card["reduced"] == reduced
+
+
+def test_site_gets_the_rules_and_the_revision(db: sqlite3.Connection, tmp_path: Path) -> None:
+    put(db, "offer", "1", vat="extra")
+    put(db, "offer", "1", T2, vat="extra", price_eur=290_000)
+    data = export(db, tmp_path / "out")
+    assert (data["manifest"]["contract"], data["manifest"]["revision"]) == (1, 1)
+    assert data["manifest"]["vat"]["standard_pct"] == 19
+    [brief] = data["objects"]["objects"]
+    assert brief["price_change"]["from_full_eur"] == 357_000 and brief["full_eur"] == 345_100

@@ -70,7 +70,8 @@ class Pick:
     reason: Reason
     score: float
     parts: dict[str, float]
-    price_eur: int
+    price_eur: int  # из объявления
+    full_eur: int  # с НДС, если он сверху
     old_price_eur: int | None
     why: str
     clarify: tuple[str, ...]
@@ -131,7 +132,7 @@ def why_now(item: Item, since: datetime) -> Reason | None:
 
 def suits(item: Item, c: Criteria, year: int) -> bool:
     """Жёсткие условия. Неизвестное не отсекаем: оно попадёт в «уточнить» и снизит балл."""
-    price = item.price_eur or 0
+    price = item.full_eur or 0  # предел — это сколько придётся заплатить, поэтому с НДС
     state = item.condition
     if item.year_built is not None and item.year_built > year and state != "off_plan":
         state = "under_construction"  # «новое» с годом сдачи в будущем ещё не построено
@@ -181,6 +182,7 @@ def _pick(
         score=round(score, 1),
         parts={name: round(value, 1) for name, value in parts.items()},
         price_eur=item.price_eur,
+        full_eur=item.full_eur or item.price_eur,
         old_price_eur=old,
         why=_why(item, reason, fall, valuation, c),
         clarify=tuple(_clarify(item, valuation)),
@@ -250,8 +252,8 @@ def _clarify(item: Item, valuation: Mapping[str, Any]) -> list[str]:
     asks = []
     if item.vat is None:
         asks.append("входит ли НДС в цену")
-    elif item.vat == "extra":
-        asks.append("сколько НДС добавится к цене")
+    elif item.vat_doubtful:
+        asks.append("точно ли НДС уже в цене")
     if item.title_deed is None:
         asks.append("есть ли титул")
     elif item.title_deed is False:

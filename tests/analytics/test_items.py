@@ -160,3 +160,47 @@ def test_auto_refreshed_board_does_not_make_one_district_faster(db: sqlite3.Conn
     whole = {r["district"]: r["exposure"] for r in rows if r["area_id"] is None and r["kind"] is None}
     unknown = {"n": 0, "median_days": None, "basis": None, "censored": None}
     assert whole == {"paphos": unknown, "limassol": unknown}
+
+
+def test_vat_belongs_to_the_shown_price(db: sqlite3.Connection) -> None:
+    """Одно жильё: 300 000 € «+ НДС» и 357 000 € с налогом внутри. Налог нельзя прибавить дважды."""
+    net = see(db, "offer", "a", D1, vat="extra", condition="new", covered_m2=80)
+    join(db, net, see(db, "kadis", "b", D3, price_eur=357_000, condition="new", covered_m2=80))
+    found = only(db)
+    assert (found.price_eur, found.vat, found.full_eur, found.vat_likely) == (357_000, None, 357_000, True)
+    see(db, "offer", "a", D3, vat="extra", condition="new", covered_m2=80)  # теперь свежи оба, берём меньшую
+    found = only(db)
+    assert (found.price_eur, found.vat, found.full_eur, found.vat_likely) == (
+        300_000,
+        "extra",
+        357_000,
+        False,
+    )
+    assert found.full_ppm2 == pytest.approx(357_000 / 80)
+
+
+def test_mark_is_borrowed_from_the_same_price(db: sqlite3.Connection) -> None:
+    join(db, see(db, "offer", "a", D3), see(db, "kadis", "b", D1, vat="extra"))
+    assert only(db).vat == "extra"
+
+
+@pytest.mark.parametrize(
+    ("fields", "likely", "doubtful"),
+    [
+        ({"vat": None, "condition": "off_plan"}, True, False),
+        ({"vat": None, "condition": "resale"}, False, False),
+        ({"vat": None, "condition": None, "year_built": None}, False, False),
+        ({"vat": "extra"}, False, False),
+        ({"vat": "included"}, False, True),
+        ({"vat": "included", "condition": "resale"}, False, False),
+        ({"vat": "none"}, False, False),
+    ],
+)
+def test_tax_doubts_concern_only_new_homes(fields: dict[str, Any], likely: bool, doubtful: bool) -> None:
+    found = item(1, **fields)
+    assert (found.vat_likely, found.vat_doubtful) == (likely, doubtful)
+
+
+def test_previous_price_carries_the_same_tax() -> None:
+    assert item(1, price_eur=300_000, price_from=310_000, vat="extra").full_from == 368_900
+    assert item(1, price_eur=300_000, price_from=310_000, vat=None).full_from == 310_000
