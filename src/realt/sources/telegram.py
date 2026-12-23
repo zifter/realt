@@ -183,7 +183,8 @@ NOT_SALE = re.compile(
 )
 NOT_HOME = re.compile(
     r"\b(?:земельн\w+|земл[яию]|участ(?:ок|ка) под|плот\b|офис\w*|магазин помещен\w*|коммерческ\w+|отел[ьяе]|"
-    r"бизнес\w*|авто\w*|мебел[ьи] б/?у|plot of land|office|shop for sale)\b",
+    r"бизнес\w*|авто\w*|мебел[ьи] б/?у|plot of land|sale (?:of )?(?:a )?(?:plot|land)|(?:plot|land) for sale|"
+    r"(?:plot|land) with (?:\w+ )?(?:plans?|permits?|project)|office|shop for sale)\b",
     re.I,
 )
 HOUSE = re.compile(
@@ -270,6 +271,10 @@ def parse_message(group: Group, message: dict[str, Any]) -> Observation | None:
     obs.add("refs", sorted(set(refs))[:3], origin="text")
     if not obs.get("price_eur") or obs.get("district") not in ("paphos", "limassol") or not kind:
         return None
+    if not obs.get("covered_m2") and not obs.get("plot_m2"):
+        # Без площади это шаблон застройщика: под одним текстом идут разные квартиры комплекса.
+        # Другая цена здесь — другое предложение, а не скидка.
+        obs.key = f"{obs.key}-{obs.get('price_eur')}"
     return obs
 
 
@@ -303,7 +308,7 @@ def _titul(flat: str) -> text.Hit | None:
 
 
 def fingerprint(flat: str) -> str:
-    """Ключ повторных публикаций: тот же текст с другой ценой остаётся тем же объявлением."""
+    """Ключ повторных публикаций: текст без цены. Чем дополняется ключ шаблонов — см. parse_message."""
     base = re.sub(r"\d{1,3}(?:[., ]\d{3})+|\d{5,}", "#", flat.lower())
     base = re.sub(r"[^a-zа-яё0-9#]+", "", base)
     return hashlib.sha256(base.encode()).hexdigest()[:16]

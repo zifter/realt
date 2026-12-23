@@ -46,6 +46,7 @@ def test_sale_message_gives_facts_without_contacts() -> None:
         "Сдаётся квартира в Лимассоле, 2 спальни, 1 500 евро в месяц, рядом с морем",
         "Ищу квартиру в Лимассоле до 300 000 евро, продажа без посредников",
         "Продаётся участок земли в Лимассоле 600 м2, цена 250 000 евро, все коммуникации",
+        "SALE Plot with Villa Plans for Sale in Limassol, 900 m², price €260,000 + VAT",
         "Продажа! Квартиры в Лимассоле: 250 000 евро, 300 000 евро и 410 000 евро, пишите",
     ],
 )
@@ -59,6 +60,16 @@ def test_repost_with_new_price_keeps_identity() -> None:
     assert first and second
     assert first.key == second.key
     assert second.get("price_eur") == 295_000
+
+
+def test_template_without_area_is_another_flat_when_price_differs() -> None:
+    template = "ПРОДАЖА 2-сп. квартира, комплекс у моря, Гермасойя, Лимассол. €410,000 + НДС. От застройщика"
+    first, same, other = (
+        telegram.parse_message(GROUP, message(t))
+        for t in (template, template, template.replace("410", "385"))
+    )
+    assert first and same and other
+    assert first.key == same.key != other.key
 
 
 def test_only_reading_of_two_groups_is_possible() -> None:
