@@ -206,7 +206,7 @@ def test_site_gets_the_rules_and_the_revision(db: sqlite3.Connection, tmp_path: 
     put(db, "offer", "1", vat="extra")
     put(db, "offer", "1", T2, vat="extra", price_eur=290_000)
     data = export(db, tmp_path / "out")
-    assert (data["manifest"]["contract"], data["manifest"]["revision"]) == (1, 6)
+    assert (data["manifest"]["contract"], data["manifest"]["revision"]) == (1, 7)
     assert data["manifest"]["vat"]["standard_pct"] == 19
     [brief] = data["objects"]["objects"]
     assert brief["price_change"]["from_full_eur"] == 357_000 and brief["full_eur"] == 345_100
@@ -227,10 +227,16 @@ def test_probable_twin_is_neither_shown_nor_counted(db: sqlite3.Connection, tmp_
     # Одинаковых квартир у агентства две, а известна одна: вторая — новая.
     assert {o["id"] for o in after["objects"]["objects"]} == {home[shown], home[sibling]}
     assert after["objects"]["aliases"][str(home[twin])] == home[shown]
+    # Спрятанное не пропадает: на него ведёт ссылка из карточки оставшегося объекта, и только из неё.
+    maybe = {ident: [x["url"] for x in file["maybe_same"]] for ident, file in after["files"].items()}
+    assert maybe == {home[shown]: ["https://example.org/domus/7"], home[sibling]: []}
 
     db.execute("DELETE FROM listing WHERE id=?", (sibling,))
     alone = export(db, tmp_path / "alone")
     assert alone["objects"]["objects"] == before["objects"]["objects"]
+    assert alone["files"][home[shown]].pop("maybe_same") and not before["files"][home[shown]].pop(
+        "maybe_same"
+    )
     for name in ("files", "market", "heat", "trends", "feed"):
         assert alone[name] == before[name], name
     assert digest.known(db, NOW).items == known

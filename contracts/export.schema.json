@@ -55,7 +55,7 @@
       "required": ["contract", "synthetic", "generated_at", "data_at", "stale_after_hours", "geo_source"],
       "properties": {
         "contract": { "const": 1 },
-        "revision": { "description": "Дополнение внутри версии: растёт, когда появляются необязательные поля. 1 — полная цена с НДС, 2 — карта цен, 3 — рекомендации, 4 — обычная цена и большая площадь в оценке, 5 — неназванный НДС у похожих, 6 — изменение набора источников. Нет поля — выгрузка без дополнений.", "type": "integer", "minimum": 0 },
+        "revision": { "description": "Дополнение внутри версии: растёт, когда появляются необязательные поля. 1 — полная цена с НДС, 2 — карта цен, 3 — рекомендации, 4 — обычная цена и большая площадь в оценке, 5 — неназванный НДС у похожих, 6 — изменение набора источников, 7 — объявления вероятного двойника. Нет поля — выгрузка без дополнений.", "type": "integer", "minimum": 0 },
         "synthetic": { "description": "true только у тестового набора. Сборка сайта для публикации такой набор отвергает.", "type": "boolean" },
         "generated_at": { "$ref": "#/$defs/Time" },
         "data_at": { "description": "Конец последнего успешного обхода: от него считается свежесть.", "$ref": "#/$defs/Time" },
@@ -345,6 +345,7 @@
         "object": { "$ref": "#/$defs/RealtObject" },
         "reduced": { "description": "Есть, только когда НДС сверху.", "anyOf": [{ "$ref": "#/$defs/Reduced" }, { "type": "null" }] },
         "listings": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/Listing" } },
+        "maybe_same": { "description": "Живые объявления других агентств, похоже, о том же жилье: район, спальни и площадь те же, цена та же или почти та же, но доказать это нечем. Отдельного объекта у них нет, в цену, факты и оценку они не входят.", "type": "array", "items": { "$ref": "#/$defs/Listing" } },
         "prices": { "description": "По возрастанию времени.", "type": "array", "items": { "$ref": "#/$defs/PricePoint" } },
         "events": { "description": "По возрастанию времени.", "type": "array", "items": { "$ref": "#/$defs/Event" } },
         "facts": { "type": "array", "items": { "$ref": "#/$defs/Fact" } },

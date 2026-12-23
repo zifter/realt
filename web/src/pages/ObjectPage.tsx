@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef } from "preact/hooks";
-import type { FactField, ObjectFile, RealtObject, Reduced, Valuation, VatRules } from "../contract";
+import type { FactField, Listing, ObjectFile, RealtObject, Reduced, Valuation, VatRules } from "../contract";
 import { card, manifest, objectsFile, sourcesFile } from "../lib/data";
 import { ago, date, dateShort, dateTime, euro, m2, num, ppm2, signed, tidy } from "../lib/format";
 import { away, explain } from "../lib/place";
@@ -89,21 +89,34 @@ function Sources({ file }: { file: ObjectFile }) {
   return (
     <section class="block" aria-labelledby="h-sources">
       <h2 id="h-sources">{live.length > 1 ? "Где продаётся" : "Источник"}</h2>
-      <ul class="sources">
-        {file.listings.map((l) => (
-          <li key={l.url}>
-            <a class={`button ${l === live[0] ? "button-main" : ""}`} href={l.url} target="_blank" rel="noopener noreferrer nofollow">
-              {sourceName(l.source)}<Icon name="out" /><span class="sr-only">, откроется в новой вкладке</span>
-            </a>
-            <span class="source-note">
-              {l.price_eur == null ? "цена не указана" : euro(l.price_eur)}{l.vat ? `, ${VAT[l.vat]}` : ""}
-              <br />{l.status === "removed" ? "снято" : l.status === "missing" ? "нет в каталоге" : `проверено ${dateTime(l.checked_at)}`}
-            </span>
-          </li>
-        ))}
-      </ul>
+      <Offers listings={file.listings} main={live[0]} />
+      {file.maybe_same?.length ? (
+        <>
+          <h3>Похоже, это же жильё</h3>
+          <p class="hint">Район, спальни и площадь те же, цена та же или почти та же. Точно ли это оно, мы не знаем: сравните этаж и веранду или спросите продавца.</p>
+          <Offers listings={file.maybe_same} />
+        </>
+      ) : null}
       <p class="hint">Фото и описание смотрите у источника.</p>
     </section>
+  );
+}
+
+function Offers({ listings, main }: { listings: Listing[]; main?: Listing }) {
+  return (
+    <ul class="sources">
+      {listings.map((l) => (
+        <li key={l.url}>
+          <a class={`button ${l === main ? "button-main" : ""}`} href={l.url} target="_blank" rel="noopener noreferrer nofollow">
+            {sourceName(l.source)}<Icon name="out" /><span class="sr-only">, откроется в новой вкладке</span>
+          </a>
+          <span class="source-note">
+            {l.price_eur == null ? "цена не указана" : euro(l.price_eur)}{l.vat ? `, ${VAT[l.vat]}` : ""}
+            <br />{l.status === "removed" ? "снято" : l.status === "missing" ? "нет в каталоге" : `проверено ${dateTime(l.checked_at)}`}
+          </span>
+        </li>
+      ))}
+    </ul>
   );
 }
 

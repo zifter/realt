@@ -73,3 +73,16 @@ test("«Рынок» объясняет, что медиану сдвинули 
   await expect(page.getByText("поэтому медиана стала выше. Цены при этом не росли")).toBeVisible();
   await expect(page.getByText(/Историю считаем с \d+ [а-я]+: в этот день добавились новые источники/)).toBeVisible();
 });
+
+test("на вероятного двойника ведёт ссылка с карточки, а без него раздела нет", async ({ page, request }) => {
+  const { objects } = await (await request.get("/data/objects.json")).json();
+  const file = async (id: number) => (await request.get(`/data/objects/${id}.json`)).json();
+  const files = await Promise.all(objects.slice(0, 12).map((o: { id: number }) => file(o.id)));
+  const [twin, alone] = [files.find((f) => f.maybe_same.length), files.find((f) => !f.maybe_same.length)];
+  await page.goto(`/o/${twin.object.id}`);
+  await expect(page.getByRole("heading", { name: "Похоже, это же жильё" })).toBeVisible();
+  await expect(page.locator(`a[href="${twin.maybe_same[0].url}"]`)).toBeVisible();
+  await page.goto(`/o/${alone.object.id}`);
+  await expect(page.getByRole("heading", { name: /Где продаётся|Источник/ })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Похоже, это же жильё" })).toHaveCount(0);
+});
