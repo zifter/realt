@@ -55,7 +55,7 @@
       "required": ["contract", "synthetic", "generated_at", "data_at", "stale_after_hours", "geo_source"],
       "properties": {
         "contract": { "const": 1 },
-        "revision": { "description": "Дополнение внутри версии: растёт, когда появляются необязательные поля. 1 — полная цена с НДС, 2 — карта цен, 3 — рекомендации. Нет поля — выгрузка без дополнений.", "type": "integer", "minimum": 0 },
+        "revision": { "description": "Дополнение внутри версии: растёт, когда появляются необязательные поля. 1 — полная цена с НДС, 2 — карта цен, 3 — рекомендации, 4 — обычная цена и большая площадь в оценке. Нет поля — выгрузка без дополнений.", "type": "integer", "minimum": 0 },
         "synthetic": { "description": "true только у тестового набора. Сборка сайта для публикации такой набор отвергает.", "type": "boolean" },
         "generated_at": { "$ref": "#/$defs/Time" },
         "data_at": { "description": "Конец последнего успешного обхода: от него считается свежесть.", "$ref": "#/$defs/Time" },
@@ -294,7 +294,14 @@
         "reasons": { "description": "Готовые предложения по-русски, без разметки.", "type": "array", "maxItems": 8, "items": { "$ref": "#/$defs/Text" } },
         "warnings": {
           "type": "array",
-          "items": { "enum": ["vat_unknown", "vat_extra", "area_ambiguous", "size_ambiguous", "approx_location", "size_missing", "outlier"] }
+          "items": { "enum": ["vat_unknown", "vat_extra", "area_ambiguous", "size_ambiguous", "size_large", "usual_price", "approx_location", "size_missing", "outlier"] }
+        },
+        "twins": {
+          "description": "Такое же или более просторное жильё того же района, без поправок: сколько всего (all) и сколько стоит почти столько же или меньше (same). Считается, когда цена выглядит низкой.",
+          "type": ["object", "null"],
+          "additionalProperties": false,
+          "required": ["same", "all"],
+          "properties": { "same": { "$ref": "#/$defs/Count" }, "all": { "$ref": "#/$defs/Count" } }
         },
         "refusal": {
           "description": "Почему оценки нет. Заполнено только при verdict = insufficient.",

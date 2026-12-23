@@ -89,6 +89,21 @@ def test_bedrooms(raw: str, value: int | None) -> None:
 
 
 @pytest.mark.parametrize(
+    ("title", "value"),
+    [
+        ("1+1 bedroom apartment", 1),
+        ("Flat 2 + 1 for sale", 2),
+        ("Two bedroom apartment", None),
+        ("Plot ratio 1+1.5", None),
+        ("Call 99+1", None),
+        ("3+2 bedrooms", None),
+    ],
+)
+def test_room_after_the_plus_is_not_a_bedroom(title: str, value: int | None) -> None:
+    assert text.bedrooms_before_plus(title) == value
+
+
+@pytest.mark.parametrize(
     ("title", "kind", "shared"),
     [
         ("3 Bed Semi- Detached House", "semi_detached", True),

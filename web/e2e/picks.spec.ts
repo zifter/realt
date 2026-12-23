@@ -102,12 +102,26 @@ test("в пустой группе сказано, что хороших вар�
   await page.goto("/picks/paphos?kind=house&beds=4");
   await expect(page.getByRole("heading", { name: "Хороших вариантов сейчас нет" })).toBeVisible();
   await expect(page.locator(".notice")).toContainText(/проверили 8\sдомов от четырёх спален/);
-  await expect(page.locator(".notice")).toContainText(/рядом есть такое же за те же деньги/);
+  await expect(page.locator(".notice")).toContainText(/слишком дёшево, 7 — сравнение неточное/);
+  await expect(page.locator(".notice")).toContainText(/Ещё 2\sварианта стоят ниже середины похожих.*Это обычная цена, а не выгодная/);
   await expect(page.getByRole("link", { name: "Открыть все объекты" })).toHaveAttribute("href", "/?d=paphos&kind=house&beds=4");
   await expect(page.getByRole("button", { name: "4+ спальни, сейчас рекомендаций нет" })).toHaveAttribute("aria-pressed", "true");
   await page.getByRole("button", { name: "Сбросить выбор" }).click();
   await expect(page).toHaveURL(/\/picks\/paphos$/);
   await expect(page.locator(".pick").first()).toBeVisible();
+});
+
+test("вывод о цене в ленте и в карточке объекта один и тот же", async ({ page }) => {
+  const shown = cities.flatMap((c) => c.slices.flatMap((s) => s.groups.flatMap((g) => g.items.map((i) => ({ ...i, code: g.code, at: `/picks/${c.district}?${new URLSearchParams({ ...(s.kind && { kind: s.kind }), ...(s.beds && { beds: String(s.beds) }) })}` })))));
+  const usual = shown.find((i) => i.why.toLowerCase().includes("цена обычная для района"))!;
+  const good = shown.find((i) => i.code === "below")!;
+  for (const [{ id, at, why }, verdict] of [[usual, /^Как у похожих$/], [good, /дешевле похожих$/]] as const) {
+    await page.goto(at);
+    const pick = page.locator(".pick", { has: page.locator(`h3 a[href="/o/${id}"]`) });
+    await expect(pick).toContainText(why);
+    await pick.locator("h3 a").click();
+    await expect(page.locator("#h-worth")).toHaveText(verdict);
+  }
 });
 
 test("из карточки объекта возвращаемся в ленту", async ({ page }) => {

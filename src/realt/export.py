@@ -25,7 +25,7 @@ from realt.sources.registry import all_meta, public_ids
 if TYPE_CHECKING:
     from realt.analytics import Analysis, Item
 
-CONTRACT, REVISION = 1, 3  # revision растёт, когда появляются необязательные поля
+CONTRACT, REVISION = 1, 4  # revision растёт, когда появляются необязательные поля
 STALE_HOURS = 30
 KEEP_REMOVED_DAYS = 180
 ACTIVITY_DAYS = 90
@@ -253,6 +253,8 @@ class Exporter:
             # Цена берётся по свежести, а не по месту на странице, и НДС — тот, что относится к этой цене.
             if name in ("price_eur", "vat"):
                 chosen = next((o for o in options if o[3] == getattr(item, name)), chosen)
+            if name == "bedrooms" and item.bedrooms is not None and item.bedrooms != chosen[3]:
+                chosen = (chosen[0], chosen[1], "text", item.bedrooms)  # в заголовке «1+1», а в поле 2
             others = {(o[1], o[3]) for o in options if o[3] != chosen[3]}
             result.append(fact(name, chosen[3], chosen[1], chosen[2], sorted(others, key=str)))
         if item.area_id:

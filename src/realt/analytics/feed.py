@@ -6,7 +6,6 @@
 
 from __future__ import annotations
 
-from collections import defaultdict
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -16,9 +15,7 @@ from realt import geo
 from realt.analytics.items import Item, moment
 from realt.analytics.market import DROP_DAYS
 from realt.analytics.picks import IMPORTANT, price_points, questions
-from realt.analytics.stats import MIN_N
-from realt.analytics.value import offer_key, other_walls, same_offer
-from realt.vat import STANDARD_PCT
+from realt.analytics.value import USUAL, same_offer
 
 Group = Literal["below", "new", "dropped"]
 SIZES: dict[Group, int] = {"below": 12, "new": 8, "dropped": 8}
@@ -31,10 +28,6 @@ NO_COMFORT = 40.0
 PER_SPOT = 2
 SPOT_M = 150
 PER_AREA = 3  # в одной группе
-SAME_SIZE = 0.3
-# «Такое же рядом»: столько же спален, близкие площадь и возраст, цена м² та же или ниже. Просторнее за те же
-# деньги — тоже довод, что цена обычная.
-TWINS, TWIN_SIZE, TWIN_AGE, TWIN_PRICE = 2, 0.1, 7, 1.02
 BEDS = (1, 2, 3, 4)
 # Доли мест, если есть из чего выбрать: вторичке и домам — не меньше трети, одному продавцу — не больше трети,
 # одинаковым по виду и спальням — не больше половины.
@@ -66,31 +59,21 @@ class City:
     slices: tuple[Slice, ...]
 
 
-Around = Mapping[tuple[Any, ...], Sequence[Item]]
-
-
 def build(
     items: Iterable[Item],
-    market: Iterable[Item],
     valuations: Mapping[int, Mapping[str, Any]],
     comfort: Mapping[str, float | None],
     now: datetime,
 ) -> list[City]:
-    """items — что можно показать, market — всё, что сейчас продаётся: с ним сверяем цену."""
     pool = [i for i in items if i.status == "active" and i.price_eur]
-    around: dict[tuple[Any, ...], list[Item]] = defaultdict(list)
-    for item in market:
-        if item.full_ppm2:
-            around[_class(item)].append(item)
     return [
-        City(d, tuple(_slices([i for i in pool if i.district == d], around, valuations, comfort, now)))
+        City(d, tuple(_slices([i for i in pool if i.district == d], valuations, comfort, now)))
         for d in ("paphos", "limassol")
     ]
 
 
 def _slices(
     items: Sequence[Item],
-    around: Around,
     valuations: Mapping[int, Mapping[str, Any]],
     comfort: Mapping[str, float | None],
     now: datetime,
@@ -98,20 +81,15 @@ def _slices(
     fresh = [i for i in items if moment(i.last_seen) >= now - timedelta(days=CHECKED_DAYS)]
     known = {i.id for i in fresh}
     held: dict[str, list[Item]] = {"stale": [], "cheap": [], "unsure": [], "usual": []}
-    bargains = set()
     for item in items:
-        if _verdict(valuations, item) == "below":
-            reason = _held(item, valuations[item.id], item.id in known, around)
-            if reason:
-                held[reason].append(item)
-            else:
-                bargains.add(item.id)
+        if reason := _held(valuations.get(item.id), item.id in known):
+            held[reason].append(item)
     # Без оценки цену сравнить не с чем, а «дороже похожих» советовать незачем.
     able = [
         i for i in fresh if _verdict(valuations, i) in ("below", "near") and not _too_cheap(valuations[i.id])
     ]
     suits: dict[Group, Callable[[Item], bool]] = {
-        "below": lambda i: i.id in bargains,
+        "below": lambda i: bargain(valuations[i.id]),
         "new": lambda i: _is_new(i, now),
         "dropped": lambda i: _fall(i, now) >= MIN_DROP,
     }
@@ -120,8 +98,8 @@ def _slices(
         choices = [
             Choice(
                 item,
-                score(item, valuations[item.id], comfort, bargain=item.id in bargains),
-                why(item, valuations[item.id], group, comfort, now, bargain=item.id in bargains),
+                score(item, valuations[item.id], comfort),
+                why(item, valuations[item.id], group, comfort, now),
                 ask(item, valuations[item.id]),
             )
             for item in able
@@ -145,34 +123,20 @@ def _slices(
             yield Slice(kind, beds, sum(map(fits, items)), counts, tuple(groups))
 
 
-def _held(item: Item, valuation: Mapping[str, Any], checked: bool, around: Around) -> str | None:
-    """Почему дешёвый с виду вариант выгодным не называем. None — называем."""
-    if not checked:
-        return "stale"
-    if _too_cheap(valuation):
-        return "cheap"
-    near = around.get(_class(item), ())
-    if not _sure(item, valuation) or half_elsewhere(item, near):
-        return "unsure"
-    return "usual" if usual_here(item, near) else None
+def _held(valuation: Mapping[str, Any] | None, checked: bool) -> str | None:
+    """Почему дешёвый с виду вариант выгодным не называем. None — называем или он и не выглядит дешёвым."""
+    if valuation is None:
+        return None
+    if "usual_price" in valuation["warnings"]:
+        return "usual"
+    if valuation["verdict"] != "below" or (checked and bargain(valuation)):
+        return None
+    return "stale" if not checked else "cheap" if _too_cheap(valuation) else "unsure"
 
 
-def half_elsewhere(item: Item, around: Iterable[Item]) -> bool:
-    """Дом назван отдельным, а такой же рядом — половиной: сравнивали, возможно, не с тем."""
-    size = item.covered_m2
-    if item.attached is not False or not size:
-        return False
-    return any(
-        i.attached
-        and i.bedrooms == item.bedrooms
-        and abs((i.covered_m2 or 0) / size - 1) <= 0.01
-        and abs((i.price_eur or 0) / (item.price_eur or 1) - 1) <= 0.1
-        for i in around
-    )
-
-
-def _class(item: Item) -> tuple[Any, ...]:
-    return item.area_id, item.kind, item.new_build
+def bargain(valuation: Mapping[str, Any]) -> bool:
+    """Можно ли назвать цену выгодной. Решает оценка, та же, что в карточке объекта; своих поправок у ленты нет."""
+    return valuation["verdict"] == "below" and _sure(valuation) and not _too_cheap(valuation)
 
 
 def _beds(item: Item) -> int | None:
@@ -180,57 +144,13 @@ def _beds(item: Item) -> int | None:
     return None if item.bedrooms is None else min(max(item.bedrooms, BEDS[0]), BEDS[-1])
 
 
-def usual_here(item: Item, around: Iterable[Item]) -> bool:
-    """Обычная ли это цена для района. Проверка без модели, по самим предложениям.
-
-    Модель сравнивает с поправками и может назвать выгодной цену, по которой рядом продают ещё несколько таких же
-    квартир. Поэтому смотрим на них прямо: сколько стоят так же или дешевле и в дешёвой ли трети эта цена.
-    """
-    mine = _ppm2(item)
-    if not mine or not item.covered_m2:
-        return True
-    size = item.covered_m2
-    # Одинаковые квартиры одного проекта — одно предложение, а свои двойники сами себе не конкуренты.
-    # «Вилла» не доказывает, что дом отдельный, поэтому её сверяем и с половинами домов.
-    offers = {
-        offer_key(i): i
-        for i in around
-        if i.id != item.id and ("villa" in (i.subtype, item.subtype) or not other_walls(i, item))
-    }
-    offers.pop(offer_key(item), None)
-    near = [i for i in offers.values() if abs((i.covered_m2 or 0) / size - 1) <= SAME_SIZE]
-    if len(near) >= MIN_N and sum(_ppm2(i) < mine for i in near) * 3 > len(near):
-        return True
-    alike = same = 0
-    for other in near:
-        ratio = (other.covered_m2 or 0) / size
-        aged = item.new_build or not item.year_built or not other.year_built
-        if other.bedrooms != item.bedrooms or ratio < 1 - TWIN_SIZE:
-            continue
-        if not aged and abs((other.year_built or 0) - (item.year_built or 0)) > TWIN_AGE:
-            continue
-        alike += 1
-        # Близкую площадь сверяем по цене м², заметно большую — по цене целиком.
-        same += _ppm2(other) * (ratio if ratio > 1 + TWIN_SIZE else 1) <= mine * TWIN_PRICE
-    return same >= TWINS or same * 2 >= alike >= 2
-
-
-def _ppm2(item: Item) -> float:
-    """Полная цена м². Новостройка молчит о налоге или пишет «включён» — считаем, что он добавится: так и есть."""
-    if (item.vat_likely or item.vat_doubtful) and item.ppm2:
-        return item.ppm2 * (100 + STANDARD_PCT) / 100
-    return item.full_ppm2 or 0.0
-
-
 def _verdict(valuations: Mapping[int, Mapping[str, Any]], item: Item) -> str:
     found = valuations.get(item.id)
     return str(found["verdict"]) if found else "insufficient"
 
 
-def _sure(item: Item, valuation: Mapping[str, Any]) -> bool:
-    """Можно ли назвать цену выгодной. Вторичка без года бывает дешевле просто потому, что старая."""
-    aged = item.year_built is not None or item.new_build is not False
-    return aged and valuation["confidence"] in ("high", "medium")
+def _sure(valuation: Mapping[str, Any]) -> bool:
+    return valuation["confidence"] in ("high", "medium")
 
 
 def _too_cheap(valuation: Mapping[str, Any]) -> bool:
@@ -250,14 +170,14 @@ def _fall(item: Item, now: datetime) -> float:
     return max((1 - item.price_eur / item.price_from) * 100, 0.0)
 
 
-def score(
-    item: Item, valuation: Mapping[str, Any], comfort: Mapping[str, float | None], *, bargain: bool
-) -> float:
+def score(item: Item, valuation: Mapping[str, Any], comfort: Mapping[str, float | None]) -> float:
     """Главное — цена против похожих с поправкой на уверенность, затем полнота данных и удобство района."""
     area = comfort.get(item.area_id or "")
     price = price_points(valuation)
     parts = {
-        "price": price if bargain else min(price, 50.0),  # не доказано, что выгодно, — баллов за это нет
+        "price": price
+        if bargain(valuation)
+        else min(price, 50.0),  # не доказано, что выгодно, — баллов за это нет
         "full": 100.0 * sum(getattr(item, name) is not None for name in IMPORTANT) / len(IMPORTANT),
         "area": NO_COMFORT if area is None else area,
     }
@@ -352,20 +272,16 @@ def why(
     group: Group,
     comfort: Mapping[str, float | None],
     now: datetime,
-    *,
-    bargain: bool,
 ) -> str:
     """Одна строка «почему здесь». Повод группы — первым, затем всё, что ещё говорит за этот вариант."""
     fall = _fall(item, now)
     n, diff = valuation["n"], abs(valuation["diff_pct"] or 0)
-    if not _sure(item, valuation):
+    if not _sure(valuation):
         price = "сравнение цены неточное"
     elif valuation["verdict"] == "below":
-        price = (
-            f"на {diff:.0f} % дешевле {n} похожих"
-            if bargain
-            else f"похожие дороже на {diff:.0f} %, но рядом есть такое же за те же деньги"
-        )
+        price = f"на {diff:.0f} % дешевле {n} похожих"
+    elif "usual_price" in valuation["warnings"]:
+        price = "цена обычная для района"
     else:
         price = f"цена как у {n} похожих"
     news = "новое" if _is_new(item, now) else None
@@ -392,9 +308,8 @@ def rules() -> list[str]:
         "жильё без года постройки тоже: оно может быть дешевле просто из-за возраста.",
         "Если в заголовке назван другой район, чем в поле адреса, сравниваем с обоими. Выводы разошлись — сравнение "
         "неточное.",
-        f"Если в районе есть хотя бы {TWINS} таких же или более просторных предложения за те же деньги, это "
-        "обычная цена, а не выгода. Такие же — столько же спален, близкие возраст и площадь. Ещё цена м² должна "
-        "быть в дешёвой трети среди жилья похожей площади.",
+        f"Вывод о цене тот же, что в карточке объекта. Если почти за те же деньги рядом продают хотя бы каждое "
+        f"{round(1 / USUAL[0])}-е такое же или более просторное жильё, это обычная цена, а не выгода.",
         f"Дешевле похожих больше чем на {TOO_CHEAP} % — чаще ошибка в объявлении или скрытая причина. Такие в ленту "
         "не берём, но в общем списке они есть.",
         f"«Новые» появились за последние {NEW_DAYS} дней. То, что висело до начала наблюдений, новым не считаем. "

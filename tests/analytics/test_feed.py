@@ -18,9 +18,14 @@ def ago(days: float) -> str:
     return (NOW - timedelta(days=days)).isoformat()
 
 
-def price(diff: float = -15, confidence: str | None = "high", verdict: str | None = None) -> dict[str, Any]:
-    kind = "below" if diff <= -7 else "above" if diff >= 7 else "near"
-    return {"verdict": verdict or kind, "confidence": confidence, "diff_pct": diff, "n": 20}
+def price(
+    diff: float = -15, confidence: str | None = "high", verdict: str | None = None, usual: bool = False
+) -> dict[str, Any]:
+    kind = "near" if usual else "below" if diff <= -7 else "above" if diff >= 7 else "near"
+    return {
+        "verdict": verdict or kind, "confidence": confidence, "diff_pct": diff, "n": 20,
+        "warnings": ["usual_price"] if usual else [], "twins": None,
+    }  # fmt: skip
 
 
 def apart(ident: int, **changes: Any) -> Item:
@@ -42,7 +47,7 @@ def limassol(
 ) -> feed.Slice:
     values = values or {}
     prices = {i.id: values.get(i.id, price()) for i in items}
-    city = next(c for c in feed.build(items, items, prices, {}, NOW) if c.district == "limassol")
+    city = next(c for c in feed.build(items, prices, {}, NOW) if c.district == "limassol")
     return next(s for s in city.slices if (s.kind, s.beds) == (kind, beds))
 
 
@@ -60,7 +65,7 @@ def test_removed_stale_and_unvalued_stay_out() -> None:
         apart(6, listed_at=ago(1)),
         apart(7, listed_at=ago(1)),
     ]
-    nothing = {"verdict": "insufficient", "confidence": None, "diff_pct": None, "n": 3}
+    nothing = price(0, None, "insufficient") | {"diff_pct": None}
     city = limassol(items, {6: nothing, 7: price(20)})
     assert ids(city, "below") == [1]
     assert [code for code, _ in city.groups] == ["below"], "пустых групп нет, а «дороже» не советуем и новым"
@@ -74,11 +79,14 @@ def test_too_cheap_and_unsure_are_not_bargains() -> None:
         apart(3),
         apart(4, listed_at=ago(1)),
         apart(5, listed_at=ago(1)),
-        apart(6, condition="resale", year_built=None),
+        apart(6),
     ]
-    city = limassol(items, {2: price(-34), 3: price(-20, "low"), 4: price(-34), 5: price(-25, "low")})
+    values = {
+        2: price(-34), 3: price(-20, "low"), 4: price(-34), 5: price(-25, "low"), 6: price(-22, usual=True),
+    }  # fmt: skip
+    city = limassol(items, values)
     assert ids(city, "below") == [1]
-    assert city.held == {"stale": 0, "cheap": 2, "unsure": 3, "usual": 0}
+    assert city.held == {"stale": 0, "cheap": 2, "unsure": 2, "usual": 1}
     # Новое с неточным сравнением показать можно, но выгодой его не называем.
     (choice,) = next(choices for code, choices in city.groups if code == "new")
     assert choice.item.id == 5
@@ -87,69 +95,13 @@ def test_too_cheap_and_unsure_are_not_bargains() -> None:
 
 def test_low_confidence_never_outranks_a_fair_price() -> None:
     fair, unsure = apart(1, listed_at=ago(1)), apart(2, listed_at=ago(1))
-    assert feed.score(unsure, price(-25, "low"), {}, bargain=False) <= feed.score(
-        fair, price(0), {}, bargain=False
-    )
+    assert feed.score(unsure, price(-25, "low"), {}) <= feed.score(fair, price(0), {})
 
 
-def test_price_must_look_low_without_the_model_too() -> None:
-    around = [
-        apart(n, area_id="zakaki", covered_m2=80, price_eur=240_000 + 10_000 * n, lat=34 + n, bedrooms=n % 5)
-        for n in range(1, 11)
-    ]
-    assert not feed.usual_here(around[1], around)
-    assert feed.usual_here(around[7], around)
-    assert not feed.usual_here(around[7], around[:5]), "сравнить почти не с кем — не мешаем"
-
-
-@pytest.mark.parametrize(
-    ("changes", "usual"),
-    [
-        ({}, True),
-        ({"size": 90}, True),  # просторнее за те же деньги
-        ({"size": 90, "price_eur": 330_000}, False),
-        ({"price_eur": 345_000}, False),
-        ({"bedrooms": 3}, False),
-        ({"area_id": "erimi"}, False),
-        ({"size": 62, "price_eur": 230_000}, False),  # теснее — уже не такое же
-    ],
-)
-def test_same_homes_at_the_same_price_mean_a_usual_price(changes: dict[str, Any], usual: bool) -> None:
-    mine = apart(1, area_id="zakaki", covered_m2=80)
-    size = changes.pop("size", 80)
-    twins = [
-        apart(n, **{"area_id": "zakaki", "covered_m2": size + 2 * n, "lat": 34 + n} | changes) for n in (2, 3)
-    ]
-    dear = [apart(n, area_id="zakaki", covered_m2=80 + 2 * n, price_eur=400_000) for n in range(4, 10)]
-    city = limassol([mine, *twins, *dear], {i.id: price(3) for i in (*twins, *dear)})
-    assert (1 not in ids(city, "below")) is usual
-    assert city.held["usual"] == usual
-
-
-def test_old_and_new_resale_are_not_twins() -> None:
-    def flat(ident: int, year: int | None) -> Item:
-        return apart(ident, area_id="zakaki", covered_m2=80 + 2 * ident, condition="resale", year_built=year)
-
-    mine = flat(1, 2012)
-    assert not feed.usual_here(mine, [flat(2, 1995), flat(3, 1996), flat(4, 1994)])
-    assert feed.usual_here(mine, [flat(2, 2010), flat(3, None)]), "год не указан — это может быть такая же"
-
-
-def test_silent_tax_does_not_look_like_a_discount() -> None:
-    mine = apart(1, area_id="zakaki", covered_m2=80, vat=None)
-    others = [apart(n, area_id="zakaki", covered_m2=80 + 2 * n, price_eur=305_000) for n in (2, 3)]
-    assert mine.full_ppm2 and others[0].full_ppm2 and mine.full_ppm2 < 0.9 * others[0].full_ppm2
-    assert feed.usual_here(mine, others), "новостройка молчит о налоге, а он, скорее всего, добавится"
-
-
-def test_house_called_a_half_elsewhere_is_not_a_bargain() -> None:
-    home = {"kind": "house", "area_id": "zakaki", "covered_m2": 150, "bedrooms": 3}
-    mine = apart(1, subtype="detached", **home)
-    half = apart(2, subtype="semi_detached", **home | {"covered_m2": 150.5}, price_eur=310_000)
-    values = {2: price(0)}
-    assert ids(limassol([mine], values), "below") == [1]
-    city = limassol([mine, half], values)
-    assert ids(city, "below") == [] and city.held["unsure"] == 1
+def test_many_same_homes_at_the_same_price_move_an_offer_down() -> None:
+    crowded = price(-22) | {"twins": {"same": 8, "all": 60}}
+    rare = price(-15) | {"twins": {"same": 0, "all": 60}}
+    assert ids(limassol([apart(1), apart(2)], {1: crowded, 2: rare}), "below") == [2, 1]
 
 
 def test_choice_of_kind_and_bedrooms_is_ranked_on_its_own() -> None:
@@ -275,6 +227,36 @@ def test_whole_chain_on_a_made_up_market() -> None:
     shown = [c.item for _, choices in city.groups for c in choices]
     assert 900 in {i.id for i in shown}
     assert len({i.id for i in shown}) == len(shown)
+
+
+def test_feed_says_the_same_as_the_object_card() -> None:
+    """Вывод о цене один на карточку, карту и ленту: своих поправок у ленты нет."""
+    crowd = [
+        item(
+            900 + n,
+            price_eur=3_400 * (80 + n),
+            covered_m2=80 + n,
+            listed_at=ago(1),
+            lat=34.6 + n / 50,
+            seller=f"c{n}",
+        )
+        for n in range(10)
+    ]
+    alone = item(950, price_eur=225_000, area_id="zakaki", covered_m2=85, seller="y", lat=34.6)
+    items = [*town(), *crowd, alone]
+    a = Analysis({i.id: i for i in items}, NOW)
+    groups = {
+        c.item.id: (code, c) for s in a.feed(items)[1].slices for code, those in s.groups for c in those
+    }
+    assert groups[950][0] == "below" and a.valuations[950]["verdict"] == "below"
+    for ident, (code, choice) in groups.items():
+        card = a.valuations[ident]
+        assert (code == "below") <= (card["verdict"] == "below"), ident
+        assert ("дешевле" in choice.why) <= (card["verdict"] == "below"), ident
+        assert ("обычная для района" in choice.why) == ("usual_price" in card["warnings"]), ident
+    usual = [i for i in crowd if "usual_price" in a.valuations[i.id]["warnings"]]
+    assert usual and all(a.valuations[i.id]["verdict"] == "near" for i in usual)
+    assert any(i.id in groups for i in usual), "как новое показать можно, как выгоду — нет"
 
 
 @pytest.mark.parametrize("number", [feed.CHECKED_DAYS, feed.NEW_DAYS, feed.TOO_CHEAP, feed.PER_SPOT])

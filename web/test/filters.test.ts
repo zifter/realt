@@ -140,6 +140,11 @@ describe("порядок", () => {
     expect(ids([worth(1, -52), worth(2, null), worth(3, 25), worth(4, -28), worth(5, -12), worth(6, -80), worth(7, 9)], "deal")).toEqual([4, 5, 1, 6, 7, 3, 2]);
   });
 
+  it("обычная для района цена не обгоняет настоящую выгоду, как бы ни был низок процент", () => {
+    const worth = (id: number, diff_pct: number, verdict: "below" | "near") => object({ id, valuation: { verdict, diff_pct, confidence: "medium", n: 20 } });
+    expect(ids([worth(1, -22, "near"), worth(2, -9, "below"), worth(3, -3, "near"), worth(4, 4, "near")], "deal")).toEqual([2, 1, 3, 4]);
+  });
+
   it("исходный список не меняется", () => {
     const list = [object({ id: 1, price_eur: 5 }), object({ id: 2, price_eur: 1 })];
     sorted(list, "cheap");

@@ -32,6 +32,11 @@ MIN_GAP = 0.07  # отличие меньше 7 % — «как у похожих
 NOISY = (11.0, 16.0)  # обычная ошибка, %: выше первой нет высокой уверенности, выше второй — и средней
 STRETCH = (0.18, 0.25)  # сумма поправок: больше первой — не высокая уверенность, больше второй — низкая
 BIG_GAP = 0.25  # при таком отличии чаще всего есть причина, которой нет в данных
+# Проверка без модели, по самим предложениям района. «Такое же»: столько же спален, площадь не меньше на 10 % и не
+# больше на 30 %, вторичка близкого возраста. TWIN_PRICE — «почти за те же деньги».
+TWIN_SIZE, TWIN_REACH, TWIN_AGE, TWIN_PRICE = 0.1, 0.3, 7, 1.05
+USUAL = (0.2, 0.8)  # обычные цены — середина без пятой части с каждого края
+ROOMY = 1.4  # площадь во столько раз больше обычной для своего числа спален: вероятно, с верандами
 MAX_REASONS = 8  # предел контракта
 MIN_CHECK = 20  # меньше проверенных объектов — ошибку не называем
 MIN_MODEL = 40  # меньше объектов с площадью — поправки не считаем
@@ -239,6 +244,7 @@ class Pool:
         self.shown = {i.id: i for i in items if i.status != "removed" and usable(i)}
         self.sizes = inflation(self.shown.values())
         self.items = [self.trim(i) for i in self.shown.values()]
+        self.rooms = usual_sizes(self.items)
         self.models = {kind: fit(self.items, kind, year) for kind in KINDS}
         self.shelves: dict[tuple[str, ...], list[Ready]] = defaultdict(list)
         for item in self.items:
@@ -260,6 +266,16 @@ class Pool:
             replace(item, covered_m2=item.covered_m2 / math.exp(extra)) if extra and item.covered_m2 else item
         )
 
+    def around(self, item: Item) -> list[Item]:
+        """Что продают в том же районе из того же: квартиры с квартирами, новое с новым."""
+        shelf = self.shelves.get(("area", item.kind or "", item.district, item.area_id or ""), ())
+        return [r.item for r in shelf if r.item.id != item.id and r.item.new_build == item.new_build]
+
+    def roomy(self, item: Item) -> bool:
+        """Площадь слишком велика для своего числа спален: на отложенных объектах ошибка у таких в полтора-два раза больше."""
+        usual = self.rooms.get(rooms_key(item))
+        return usual is not None and (item.covered_m2 or 0) >= ROOMY * usual
+
     @staticmethod
     def places(item: Item) -> list[tuple[str, tuple[str, ...]]]:
         kind, district = item.kind or "", item.district
@@ -280,6 +296,19 @@ class Pool:
             if len(peers) >= MIN_PEERS:
                 break
         return level, sorted(peers, key=lambda p: (-p.weight, p.item.id))[:MAX_PEERS]
+
+
+def rooms_key(item: Item) -> tuple[str | None, int | None]:
+    return item.kind, None if item.bedrooms is None else min(item.bedrooms, 5)
+
+
+def usual_sizes(items: Iterable[Item]) -> dict[tuple[str | None, int | None], float]:
+    """Обычная площадь квартиры или дома с таким числом спален."""
+    groups: dict[tuple[str | None, int | None], list[float]] = defaultdict(list)
+    for item in items:
+        if item.covered_m2 and item.bedrooms is not None:
+            groups[rooms_key(item)].append(item.covered_m2)
+    return {key: median(sizes) or 0.0 for key, sizes in groups.items() if len(sizes) >= MIN_CHECK}
 
 
 def same_offer(a: Item, b: Item) -> bool:
@@ -331,11 +360,74 @@ def offer_key(i: Item) -> tuple[Any, ...]:
     return i.area_id, i.bedrooms, round((i.covered_m2 or 0) / 3), round((i.price_eur or 0) / 5000)
 
 
+def likely_ppm2(item: Item) -> float:
+    """Полная цена м². Новостройка молчит о налоге или пишет «включён» — считаем, что он добавится: так и есть."""
+    if (item.vat_likely or item.vat_doubtful) and item.ppm2:
+        return item.ppm2 * (100 + STANDARD_PCT) / 100
+    return item.full_ppm2 or 0.0
+
+
+class Twins(NamedTuple):
+    """Такое же или просторнее в том же районе, сравнение без поправок."""
+
+    same: int  # сколько стоят почти столько же или меньше
+    all: int
+
+    @property
+    def usual(self) -> bool:
+        """Обычная ли это цена. Граница та же, что у модели: ниже обычного — значит, дешевле четырёх пятых."""
+        return self.same > 0 and self.same >= USUAL[0] * self.all
+
+
+def twins(item: Item, around: Iterable[Item]) -> Twins:
+    """Модель сравнивает с поправками и может назвать выгодной цену, по которой в районе продают ещё несколько таких
+    же квартир. Поэтому смотрим и на сами предложения."""
+    mine, size = likely_ppm2(item), item.covered_m2
+    if not mine or not size:
+        return Twins(0, 0)
+    # Одинаковые квартиры одного проекта — одно предложение, а свои двойники сами себе не конкуренты.
+    # «Вилла» не доказывает, что дом отдельный, поэтому её сверяем и с половинами домов.
+    offers = {
+        offer_key(i): i
+        for i in sorted(around, key=lambda i: -i.id)
+        if "villa" in (i.subtype, item.subtype) or not other_walls(i, item)
+    }
+    offers.pop(offer_key(item), None)
+    alike = same = 0
+    for other in offers.values():
+        ratio = (other.covered_m2 or 0) / size
+        # Дом новее — не хуже, а вот заметно старше — уже не такой же.
+        older = (item.year_built or 0) - (other.year_built or 9999) if not item.new_build else 0
+        if other.bedrooms != item.bedrooms or not 1 - TWIN_SIZE <= ratio <= 1 + TWIN_REACH:
+            continue
+        if older > TWIN_AGE:
+            continue
+        alike += 1
+        # Близкую площадь сверяем по цене м², заметно большую — по цене целиком.
+        same += likely_ppm2(other) * (ratio if ratio > 1 + TWIN_SIZE else 1) <= mine * TWIN_PRICE
+    return Twins(same, alike)
+
+
+def half_elsewhere(item: Item, around: Iterable[Item]) -> bool:
+    """Дом назван отдельным, а такой же рядом — половиной: сравнивали, возможно, не с тем."""
+    size = item.covered_m2
+    if item.attached is not False or not size:
+        return False
+    return any(
+        i.attached
+        and i.bedrooms == item.bedrooms
+        and abs((i.covered_m2 or 0) / size - 1) <= 0.01
+        and abs((i.price_eur or 0) / (item.price_eur or 1) - 1) <= 0.1
+        for i in around
+    )
+
+
 def refuse(code: str, text: str, warnings: Sequence[str] = (), n: int = 0) -> dict[str, Any]:
     return {
         "verdict": "insufficient", "confidence": None, "diff_pct": None, "expected_eur": None,
         "range_eur": None, "n": n, "level": None, "peers": [], "factors": [], "reasons": [text],
         "warnings": list(warnings), "refusal": code, "expected_full_eur": None, "range_full_eur": None,
+        "twins": None,
     }  # fmt: skip
 
 
@@ -392,7 +484,7 @@ def value(item: Item, pool: Pool, noise: Noise | None = None) -> dict[str, Any]:
         return refuse("few_peers", text, warnings, len(peers))
     pairs = [(p.ppm2, p.weight) for p in peers]
     middle = weighted_quantile(pairs, 0.5)
-    low, high = weighted_quantile(pairs, 0.2), weighted_quantile(pairs, 0.8)
+    low, high = (weighted_quantile(pairs, edge) for edge in USUAL)
     width = (high - low) / middle
     if width > MAX_SPREAD:
         text = f"Цены похожих слишком разные: м² от {money(low)} до {money(high)}."
@@ -417,8 +509,32 @@ def value(item: Item, pool: Pool, noise: Noise | None = None) -> dict[str, Any]:
     sure = confidence(item, level, peers, width, noise)
     if sure == "high" and abs(diff) > BIG_GAP:
         sure = "medium"
-    doubt = other_area(item, verdict, pool, noise)
-    if doubt:
+    found = Twins(0, 0)
+    doubts: list[str] = []
+    if verdict == "below":
+        around = pool.around(item)
+        found = twins(item, around)
+        if found.usual:
+            verdict = "near"
+            warnings.append("usual_price")
+            sure = "medium" if sure == "high" else sure  # два способа сравнить разошлись
+        if half_elsewhere(item, around):
+            doubts.append(
+                "Такой же дом рядом назван половиной дома. Если и здесь половина, сравнение неточное."
+            )
+        if item.new_build is False and item.year_built is None:
+            doubts.append("Год постройки не указан: жильё может быть дешевле просто из-за возраста.")
+    if pool.roomy(item):
+        warnings.append("size_large")
+        doubts.append(
+            "Для такого числа спален площадь необычно большая: возможно, она вместе с верандами. Тогда цена м² на "
+            "деле выше."
+        )
+    if other := other_area(item, verdict, pool, noise):
+        doubts.append(
+            f"В заголовке назван другой район, «{other}»: с ним вывод другой, поэтому сравнение неточное."
+        )
+    if doubts:
         sure = "low"
     size = item.covered_m2 or 0.0
     # Сравнивали полные цены. expected_eur и range_eur по контракту — в тех же условиях, что price_eur.
@@ -446,8 +562,11 @@ def value(item: Item, pool: Pool, noise: Noise | None = None) -> dict[str, Any]:
         "reasons": [],
         "warnings": warnings,
         "refusal": None,
+        "twins": {"same": found.same, "all": found.all} if found.all else None,
     }  # fmt: skip
-    result["reasons"] = explain(item, result, peers, noise, extra, model.oddity(item.size_source), doubt)
+    result["reasons"] = explain(
+        item, result, peers, noise, extra, model.oddity(item.size_source), found, doubts
+    )
     return result
 
 
@@ -512,7 +631,8 @@ def explain(
     noise: Noise | None,
     extra: float,
     offset: float,
-    doubt: str | None = None,
+    found: Twins = Twins(0, 0),  # noqa: B008
+    doubts: Sequence[str] = (),
 ) -> list[str]:
     names = geo.areas()
     where = {
@@ -527,7 +647,12 @@ def explain(
         f"С поправкой на отличия за такое жильё обычно просят от {money(low)} до {money(high)}{tax}, здесь {money(price)}.",
     ]
     diff = result["diff_pct"]
-    if result["verdict"] == "near":
+    if found.usual:
+        lines.append(
+            f"Это на {abs(round(diff))} % ниже середины похожих. Но почти за те же деньги рядом продают такое же или "
+            f"просторнее: {found.same} из {found.all}. Значит, цена обычная, а не выгодная."
+        )
+    elif result["verdict"] == "near":
         inside = low <= price <= high
         lines.append(
             "Цена в обычном диапазоне похожих."
@@ -539,13 +664,13 @@ def explain(
         lines.append(f"Это на {abs(round(diff))} % {side} середины похожих.")
         if abs(diff) > BIG_GAP * 100:
             lines.append("Отличие большое: проверьте площадь, состояние и условия, причина может быть в них.")
-    if doubt:
-        lines.append(
-            f"В заголовке назван другой район, «{doubt}»: с ним вывод другой, поэтому сравнение неточное."
-        )
+    if found.all and not found.usual:
+        cheap = f"столько же или меньше стоят {found.same} из" if found.same else "дешевле нет ни одного из"
+        lines.append(f"Без поправок: {cheap} {found.all} таких же или более просторных в районе.")
+    lines += doubts
     if about := vat_line(item, sum(p.item.vat == "extra" for p in peers), len(peers)):
         lines.append(about)
-    if item.year_built is None and not item.new_build:
+    if item.year_built is None and not item.new_build and not any(d.startswith("Год") for d in doubts):
         lines.append("Год постройки не указан, поправка на возраст неточная.")
     if unlike(item, peers):
         what = ("новостройка", "вторичное жильё") if item.new_build else ("вторичное жильё", "новостройки")

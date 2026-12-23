@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -14,7 +15,7 @@ from analytics.helpers import item as flat
 from conftest import crawled
 
 from realt import cards, cli, digest, health, publish
-from realt.analytics import Pick
+from realt.analytics import Analysis, Criteria, Pick, analyse, pick_top
 from realt.db import connect, migrate, now
 from realt.ingest import Ingest
 from realt.jobs import Skipped, StepFailed, step
@@ -123,6 +124,42 @@ def test_cards_use_facts_hidden_on_the_site(db: sqlite3.Connection) -> None:
         (300_000, "extra", True, 2),
         (410_000, "extra", False, 1),
     ]
+
+
+def test_telegram_and_site_call_one_object_the_same(db: sqlite3.Connection) -> None:
+    """Скрытый источник знает про НДС больше сайта, но вывод о цене у объекта всё равно один."""
+    moment = datetime.now(UTC)
+
+    def put(source: str, key: str, price: int, size: int, vat: str | None) -> int:
+        obs = Observation(source=source, key=key, url=f"https://example.org/{source}/{key}")
+        fields = {
+            "district": "paphos", "kind": "apartment", "bedrooms": 2, "covered_m2": size, "area_raw": "Tala",
+            "price_eur": price, "vat": vat, "condition": "new", "year_built": moment.year,
+        }  # fmt: skip
+        for name, value in fields.items():
+            obs.add(name, value)
+        return Ingest(db, None).observe(obs, now())
+
+    for n in range(60):
+        put("offer", str(n), 300_000 + 1_500 * n, 80 + n % 15, "extra")
+    same = [put("offer", "mine", 330_000, 86, "included"), put("fox", "mine", 262_000, 86, "extra")]
+    db.execute("INSERT INTO object(id, created_at) VALUES (1, 'x')")
+    db.executemany("UPDATE listing SET object_id=1 WHERE id=?", [(i,) for i in same])
+    site, group = analyse(db, moment), digest.known(db, moment)
+    shown = [i for i, x in site.items.items() if x.public]
+    assert len(shown) == 61
+    assert all(group.valuations[i] == site.valuations[i] for i in shown)
+    # Карточка с другим выводом, чем на сайте, не уходит вовсе.
+    judged = {i: v["verdict"] for i, v in Analysis(group.items, moment).valuations.items()}
+    assert group.disputed == {i for i in shown if judged[i] != site.valuations[i]["verdict"]}
+    assert 1 in group.disputed
+    early = moment - timedelta(days=1)
+    items = {i: replace(x, listed_at=moment.isoformat()) for i, x in group.items.items()}
+    alone, agreed = (
+        {p.object_id for p in pick_top(a, {}, Criteria(min_score=0), early, limit=100)}
+        for a in (Analysis(items, moment), Analysis(items, moment, group.site))
+    )
+    assert 1 in alone and agreed and 1 not in agreed
 
 
 def card(verdict: str = "near", price: int = 320_000, **fields: Any) -> tuple[Any, Any, Any]:

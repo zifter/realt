@@ -67,6 +67,15 @@ def test_history_and_sources_reach_the_card(db: sqlite3.Connection, tmp_path: Pa
     assert (price["value"], price["others"]) == (290_000, [{"source": "offer", "value": 300_000}])
 
 
+def test_corrected_bedrooms_keep_the_source_value(db: sqlite3.Connection, tmp_path: Path) -> None:
+    put(db, "vivo", "1", title="Apartment 1+1", bedrooms=2)
+    data = export(db, tmp_path / "out")
+    [brief] = data["objects"]["objects"]
+    beds = next(f for f in data["files"][brief["id"]]["facts"] if f["field"] == "bedrooms")
+    assert (brief["bedrooms"], beds["value"], beds["origin"]) == (1, 1, "text")
+    assert beds["others"] == [{"source": "vivo", "value": 2}]
+
+
 def test_closed_source_and_private_fields_never_leak(db: sqlite3.Connection, tmp_path: Path) -> None:
     put(db, "vivo", "1")
     put(db, "fox", "hidden-1", price_eur=300_000)
@@ -185,7 +194,7 @@ def test_site_gets_the_rules_and_the_revision(db: sqlite3.Connection, tmp_path: 
     put(db, "offer", "1", vat="extra")
     put(db, "offer", "1", T2, vat="extra", price_eur=290_000)
     data = export(db, tmp_path / "out")
-    assert (data["manifest"]["contract"], data["manifest"]["revision"]) == (1, 3)
+    assert (data["manifest"]["contract"], data["manifest"]["revision"]) == (1, 4)
     assert data["manifest"]["vat"]["standard_pct"] == 19
     [brief] = data["objects"]["objects"]
     assert brief["price_change"]["from_full_eur"] == 357_000 and brief["full_eur"] == 345_100

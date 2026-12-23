@@ -24,7 +24,7 @@ from realt import geo, vat
 from realt.model import ORIGIN_RANK
 from realt.sources.base import CORE
 from realt.sources.registry import public_ids
-from realt.sources.text import shares_wall
+from realt.sources.text import bedrooms_before_plus, shares_wall
 
 ALIVE = {"active": 2, "missing": 1, "removed": 0}
 # Площадь у разных источников расходится сильнее — вероятно, где-то крытая, а где-то общая.
@@ -242,7 +242,7 @@ def merge(
         subtype=get("subtype"),
         price_eur=history[-1][1] if history else None,
         vat=vat.agree(history[-1][1], marks.get(lead["id"]), others) if lead else get("vat"),
-        bedrooms=get("bedrooms"),
+        bedrooms=_bedrooms(get("bedrooms"), titles),
         covered_m2=get("covered_m2"),
         size_source=size_source,
         plot_m2=get("plot_m2"),
@@ -269,6 +269,11 @@ def merge(
             if prices.get(r["id"])
         ),
     )
+
+
+def _bedrooms(said: int | None, titles: Iterable[str]) -> int | None:
+    """«1+1» источники пишут в поле то как одну спальню, то как две. Считаем одинаково: комната после плюса — не спальня."""
+    return next((n for t in titles if (n := bedrooms_before_plus(t)) is not None and n + 1 == said), said)
 
 
 def _best(facts: Iterable[Fact], name: str) -> Any:

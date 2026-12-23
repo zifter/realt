@@ -3,6 +3,7 @@ from __future__ import annotations
 import math
 import random
 from dataclasses import replace
+from typing import Any
 
 import pytest
 
@@ -368,3 +369,85 @@ def test_another_area_in_the_title_lowers_confidence(market: list[Item]) -> None
     # Вывод одинаков с любым из районов — сомневаться не в чем.
     cheap = replace(subject, price_eur=338_000, area_id="zakaki", named_areas=("zakaki",))
     assert judge(cheap, market)["confidence"] != "low"
+
+
+def flat(ident: int, **changes: object) -> Item:
+    return item(ident, **({"covered_m2": 80 + 2 * ident} | changes))
+
+
+@pytest.mark.parametrize(
+    ("changes", "same"),
+    [
+        ({}, 2),
+        ({"size": 92}, 2),  # просторнее за те же деньги
+        ({"size": 92, "price_eur": 330_000}, 0),
+        ({"price_eur": 345_000}, 0),
+        ({"bedrooms": 3}, 0),
+        ({"size": 62, "price_eur": 230_000}, 0),  # теснее — уже не такое же
+    ],
+)
+def test_same_homes_at_the_same_price(changes: dict[str, object], same: int) -> None:
+    size = int(str(changes.pop("size", 80)))
+    others = [flat(n, **{"covered_m2": size + 2 * n} | changes) for n in (2, 3)]
+    assert v.twins(flat(1, covered_m2=80), others).same == same
+
+
+def test_usual_price_needs_a_fifth_of_the_same_homes() -> None:
+    mine, same = flat(1), [flat(2), flat(3)]
+    dear = [flat(n, covered_m2=80 + n / 2, price_eur=400_000 + 5_000 * n) for n in range(4, 24)]
+    assert v.twins(mine, [*same, *dear[:8]]).usual
+    assert not v.twins(mine, [*same, *dear]).usual, "двое из двадцати двух — цена всё-таки низкая"
+    assert not v.twins(mine, dear).usual and not v.twins(mine, []).usual
+
+
+def test_old_and_new_resale_are_not_twins() -> None:
+    def resale(ident: int, year: int | None) -> Item:
+        return flat(ident, condition="resale", year_built=year)
+
+    assert v.twins(resale(1, 2012), [resale(2, 1995), resale(3, 1996)]) == (0, 0)
+    assert v.twins(resale(1, 2012), [resale(2, 2010), resale(3, None)]).same == 2, (
+        "без года — может быть такая же"
+    )
+    assert v.twins(resale(1, 2012), [resale(2, 2023)]).same == 1, (
+        "новее за те же деньги — тем более не выгода"
+    )
+
+
+def test_silent_tax_does_not_look_like_a_discount() -> None:
+    mine, others = flat(1, vat=None), [flat(n, price_eur=305_000) for n in (2, 3)]
+    assert mine.full_ppm2 and others[0].full_ppm2 and mine.full_ppm2 < 0.9 * others[0].full_ppm2
+    assert v.twins(mine, others).usual, "новостройка молчит о налоге, а он, скорее всего, добавится"
+
+
+def test_low_price_repeated_next_door_is_usual(market: list[Item], monkeypatch: pytest.MonkeyPatch) -> None:
+    cheap = typical(price_eur=275_000)
+    alone = judge(cheap, market)
+    assert alone["verdict"] == "below" and "usual_price" not in alone["warnings"]  # type: ignore[operator]
+    crowd = [typical(9100 + n, price_eur=276_000 + 100 * n, covered_m2=80 + n / 2) for n in range(1, 13)]
+    # Сами похожие те же, что были: проверяем правило, а не сдвиг середины.
+    monkeypatch.setattr(v.Pool, "around", lambda *_: crowd)
+    answer: Any = judge(cheap, market)
+    assert answer["verdict"] == "near" and answer["confidence"] in ("medium", "low")
+    assert "usual_price" in answer["warnings"]
+    assert any("цена обычная, а не выгодная" in line for line in answer["reasons"])
+
+
+def test_house_called_a_half_elsewhere() -> None:
+    home = {"kind": "house", "covered_m2": 150, "bedrooms": 3}
+    mine = item(1, subtype="detached", **home)
+    half = item(2, subtype="semi_detached", **home | {"covered_m2": 150.5}, price_eur=310_000)
+    assert v.half_elsewhere(mine, [half]) and not v.half_elsewhere(half, [mine])
+    assert not v.half_elsewhere(mine, [replace(half, covered_m2=190)])
+
+
+def test_too_large_for_its_bedrooms_is_a_question(market: list[Item]) -> None:
+    answer = judge(typical(covered_m2=124, bedrooms=2, price_eur=480_000), market)
+    assert "size_large" in answer["warnings"] and answer["confidence"] == "low"  # type: ignore[operator]
+    assert any("вместе с верандами" in line for line in answer["reasons"])  # type: ignore[attr-defined]
+    assert "size_large" not in judge(typical(), market)["warnings"]  # type: ignore[operator]
+
+
+def test_cheap_resale_without_a_year_is_not_a_sure_bargain(market: list[Item]) -> None:
+    old = typical(condition="resale", vat="none", price_eur=255_000, year_built=2016)
+    assert judge(old, market)["verdict"] == "below" and judge(old, market)["confidence"] != "low"
+    assert judge(replace(old, year_built=None), market)["confidence"] == "low"
