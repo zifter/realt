@@ -8,6 +8,7 @@ import re
 import sqlite3
 import time
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from html import escape
 from pathlib import Path
@@ -81,6 +82,18 @@ def where(item: Item) -> str:
     city = DISTRICTS[item.district]
     name = f"{area.name}, {city}" if area and not area.name.startswith(city) else area.name if area else city
     return f"{name} · {'место примерное' if area else 'район не указан'}"
+
+
+def known(db: sqlite3.Connection, moment: datetime) -> Analysis:
+    """Всё, что известно об объектах: группа закрытая, поэтому факты берём и из источников, скрытых на сайте.
+
+    Иначе карточка пишет «НДС не указан», хотя у второго объявления того же объекта он назван.
+    """
+    from realt.analytics import Analysis, analyse
+
+    site = analyse(db, moment).items
+    full = analyse(db, moment, [m.id for m in all_meta()]).items
+    return Analysis({i: replace(x, public=i in site and site[i].public) for i, x in full.items()}, moment)
 
 
 def view(

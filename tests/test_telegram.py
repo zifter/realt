@@ -72,6 +72,22 @@ def test_template_without_area_is_another_flat_when_price_differs() -> None:
     assert first.key == same.key != other.key
 
 
+@pytest.mark.parametrize(
+    ("tail", "year", "state"),
+    [
+        ("Завершение строительства - март 2027", 2027, "under_construction"),
+        ("Плановая дата завершения — 01.02.2026, под ключ", 2026, "new"),
+        ("Сдача в 2028, под ключ", 2028, "under_construction"),
+        ("Заселение — октябрь 2025", 2025, None),
+    ],
+)
+def test_future_completion_means_not_ready(tail: str, year: int, state: str | None) -> None:
+    obs = telegram.parse_message(
+        GROUP, message(f"Продажа, Лимассол, Закаки. Квартира 78 м², €335 000 + НДС. {tail}")
+    )
+    assert obs and (obs.get("year_built"), obs.get("condition")) == (year, state)
+
+
 def test_only_reading_of_two_groups_is_possible() -> None:
     for tool, chat in (("send_message", GROUP.chat), ("list_messages", "someone_else")):
         with pytest.raises(PermissionError):

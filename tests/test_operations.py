@@ -107,6 +107,22 @@ def test_run_without_a_crawl_is_not_fresh_data(fakes: Fakes) -> None:
     assert not fakes.sent
 
 
+def test_cards_use_facts_hidden_on_the_site(db: sqlite3.Connection) -> None:
+    for source, key, vat, price in (("offer", "1", None, 300_000), ("fox", "2", "extra", 300_000), ("fox", "3", "extra", 410_000)):  # fmt: skip
+        obs = Observation(source=source, key=key, url=f"https://example.org/{source}/{key}")
+        fields = {"district": "paphos", "kind": "apartment", "bedrooms": 2, "covered_m2": 85, "area_raw": "Tala", "price_eur": price, "vat": vat}  # fmt: skip
+        for name, value in fields.items():
+            obs.add(name, value)
+        Ingest(db, None).observe(obs, now())
+    db.executemany("INSERT INTO object(id, created_at) VALUES (?, 'x')", [(1,), (2,)])
+    db.execute("UPDATE listing SET object_id=CASE key WHEN '3' THEN 2 ELSE 1 END")
+    items = digest.known(db, datetime.now(UTC)).items.values()
+    assert sorted((i.price_eur, i.vat, i.public, len(i.sources)) for i in items) == [
+        (300_000, "extra", True, 2),
+        (410_000, "extra", False, 1),
+    ]
+
+
 def test_card_does_not_contradict_itself() -> None:
     item: Any = SimpleNamespace(
         id=1, sources=("tg_paphos",), ppm2=4000.0, year_built=None, subtype=None, kind="apartment", plot_m2=None,

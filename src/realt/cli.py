@@ -153,7 +153,7 @@ def daily(settings: Settings, db: sqlite3.Connection, args: argparse.Namespace) 
 
 def _digest(args: argparse.Namespace, settings: Settings, db: sqlite3.Connection) -> int:
     from realt import digest
-    from realt.analytics import Analysis, Pick, Shown, analyse, load_criteria, pick_top
+    from realt.analytics import Analysis, Pick, Shown, load_criteria, pick_top
 
     def make(moment: datetime, days: int | None = None) -> tuple[Analysis, list[Pick]]:
         row = db.execute("SELECT MAX(started_at) FROM job WHERE name='digest' AND status='ok'").fetchone()
@@ -169,7 +169,7 @@ def _digest(args: argparse.Namespace, settings: Settings, db: sqlite3.Connection
                 "SELECT object_id, MAX(shown_at) AS shown_at, price_eur FROM digest_shown GROUP BY object_id"
             )
         }
-        analysis = analyse(db, moment.astimezone(UTC))
+        analysis = digest.known(db, moment.astimezone(UTC))
         path = Path(config("digest").get("criteria", "~/.config/realt/criteria.toml")).expanduser()
         # Только прочитанные целиком: по одной строке каталога не видно, готово ли жильё.
         opened = {
@@ -180,7 +180,10 @@ def _digest(args: argparse.Namespace, settings: Settings, db: sqlite3.Connection
             )
         }
         picks = pick_top(analysis, shown, load_criteria(path), since, limit=40)
-        return analysis, [p for p in picks if p.object_id in opened][:3]
+        # Без числа спален вариант не сравнить с пожеланиями: чаще всего это студия.
+        return analysis, [
+            p for p in picks if p.object_id in opened and analysis.items[p.object_id].bedrooms is not None
+        ][:3]
 
     if args.preview:
         analysis, picks = make(datetime.now(digest.CYPRUS), args.days)

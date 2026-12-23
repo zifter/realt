@@ -199,7 +199,7 @@ STOREY = re.compile(r"\b\d{1,2}(?:-?й)?\s+этаж\b|\b\d(?:st|nd|rd|th) floor\
 # «2015 год», «готовность — июнь 2027», «новый дом 2026»
 YEAR = re.compile(
     r"\b((?:19[6-9]|20[0-3])\d)\s*(?:г\b|год)"
-    r"|(?:готовност|сдач|заселени|новый дом|постройк|completion|delivery)[^\d\n]{0,25}\b(20[0-3]\d)\b",
+    r"|(?:готовност|сдач|заселени|завершени|новый дом|постройк|completion|delivery)[^\d\n]{0,25}(?:\d\d?\.){0,2}\b(20[0-3]\d)\b",
     re.I,
 )
 
@@ -246,11 +246,16 @@ def parse_message(group: Group, message: dict[str, Any]) -> Observation | None:
     plot = re.search(r"(?:участок|plot)\D{0,12}(\d[\d ]{1,6})\s*(?:м2|м²|кв|m2|m²|sqm)", flat, re.I)
     if plot:
         obs.add("plot_m2", text.square(plot.group(1).replace(" ", "")), plot.group(0), "text")
+    stamp = message.get("date")
+    state = text.condition(flat)
     if year := YEAR.search(flat):
-        obs.add("year_built", int(year.group(1) or year.group(2)), year.group(0), "text")
+        built = int(year.group(1) or year.group(2))
+        obs.add("year_built", built, year.group(0), "text")
+        if isinstance(stamp, str) and stamp[:4].isdigit() and built > int(stamp[:4]):
+            state = text.Hit("under_construction", year.group(0))  # сдача в будущем важнее слов «под ключ»
     for field, hit_ in (
         ("vat", text.vat(flat)),
-        ("condition", text.condition(flat)),
+        ("condition", state),
         ("title_deed", text.title_deed(body) or _titul(flat)),
         ("subtype", text.subtype(head, kind)),
     ):
@@ -264,7 +269,6 @@ def parse_message(group: Group, message: dict[str, Any]) -> Observation | None:
     if area_hit:
         obs.add("area_raw", area_hit.raw, area_hit.raw, "text")
         obs.add("district", area_hit.area.district, area_hit.raw, "text")
-    stamp = message.get("date")
     if isinstance(stamp, str):
         obs.add("published_at", stamp, stamp, "text")
     refs = re.findall(r"\bL\.?N?\.?\s?\d{2,4}(?:/E)?\b", flat)
