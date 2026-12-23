@@ -74,6 +74,16 @@ const quantile = (sorted, q) => {
   const low = Math.floor(at);
   return sorted[low] + (sorted[Math.min(low + 1, sorted.length - 1)] - sorted[low]) * (at - low);
 };
+const VAT = { standard_pct: 19, reduced_pct: 5, reduced_m2: 130, reduced_eur: 350_000, limit_m2: 190, limit_eur: 475_000, checked_on: "2026-12-23", source_url: "https://example.com/vat" };
+const withTax = (eur, vat) => (eur == null ? null : vat === "extra" ? Math.floor((eur * (100 + VAT.standard_pct)) / 100 + 0.5) : eur);
+function eased({ price_eur: eur, vat, covered_m2: area }) {
+  if (vat !== "extra" || eur == null) return null;
+  if (eur > VAT.limit_eur) return { eur: null, why_not: "over_price" };
+  if (area == null) return { eur: null, why_not: "no_area" };
+  if (area > VAT.limit_m2) return { eur: null, why_not: "over_area" };
+  const part = Math.min(eur, VAT.reduced_eur) * Math.min(1, VAT.reduced_m2 / area);
+  return { eur: Math.round(eur + (part * VAT.reduced_pct + (eur - part) * VAT.standard_pct) / 100), why_not: null };
+}
 const MIN_SAMPLE = 5;
 function quantiles(values) {
   const v = values.filter((x) => x != null).sort((a, b) => a - b);
@@ -149,6 +159,11 @@ export function synthetic({ count = 420, now = new Date(), stale = false } = {})
       ppm2: hasSize && priced ? Math.round(price / covered) : null, year_built: hasYear ? year : null, condition,
       listed_at: initial ? null : iso(first), first_seen: iso(first), checked_at: iso(checked), sources, valuation: null,
     };
+    // Полная цена: то же, что делает настоящая выгрузка.
+    object.full_eur = withTax(object.price_eur, object.vat);
+    object.vat_likely = object.vat == null && condition != null && condition !== "resale";
+    object.full_ppm2 = object.ppm2 == null ? null : Math.round(object.full_eur / covered);
+    if (object.price_change) object.price_change = { ...object.price_change, from_full_eur: withTax(object.price_change.from_eur, object.vat) };
     const events = [{ at: iso(first), kind: "new", source: main, field: null, old: null, new: null }];
     for (let i = 1, own = prices.filter((p) => p.source === main); i < own.length; i++)
       events.push({ at: own[i].at, kind: own[i].price_eur < own[i - 1].price_eur ? "price_down" : "price_up", source: main, field: "price_eur", old: own[i - 1].price_eur, new: own[i].price_eur });
@@ -186,7 +201,7 @@ export function synthetic({ count = 420, now = new Date(), stale = false } = {})
   for (const card of cards) {
     const { object: o, area } = card;
     const refuse = (refusal, n = 0) => ({
-      verdict: "insufficient", confidence: null, diff_pct: null, expected_eur: null, range_eur: null, n, level: null, peers: [], factors: [],
+      verdict: "insufficient", confidence: null, diff_pct: null, expected_eur: null, range_eur: null, expected_full_eur: null, range_full_eur: null, n, level: null, peers: [], factors: [],
       reasons: [refusal === "few_peers" ? `Похожих объектов всего ${n}, для сравнения нужно не меньше ${MIN_SAMPLE}.` : "Не хватает данных для сравнения."], warnings: refusal === "no_size" ? ["size_missing"] : [], refusal,
     });
     const same = (level) => cards.filter((c) => c !== card && c.object.kind === o.kind && c.object.ppm2 && c.object.status !== "removed" && Math.abs((c.object.bedrooms ?? 9) - (o.bedrooms ?? 0)) <= 1 &&
@@ -206,8 +221,9 @@ export function synthetic({ count = 420, now = new Date(), stale = false } = {})
         const where = { area: `в районе ${area.name}`, zone: "в похожих районах округа", district: "по всему округу" }[level];
         v = {
           verdict: diff <= -7 ? "below" : diff >= 7 ? "above" : "near", confidence, diff_pct: diff, expected_eur: expected,
-          range_eur: [Math.round(expected * 0.88), Math.round(expected * 1.12)], n: near.length, level,
-          peers: near.slice(0, 8).map(({ object: p }) => ({ id: p.id, price_eur: p.price_eur, ppm2: p.ppm2, bedrooms: p.bedrooms, covered_m2: p.covered_m2, year_built: p.year_built, area_id: p.area_id })),
+          range_eur: [Math.round(expected * 0.88), Math.round(expected * 1.12)],
+          expected_full_eur: withTax(expected, o.vat), range_full_eur: [withTax(Math.round(expected * 0.88), o.vat), withTax(Math.round(expected * 1.12), o.vat)], n: near.length, level,
+          peers: near.slice(0, 8).map(({ object: p }) => ({ id: p.id, price_eur: p.price_eur, ppm2: p.ppm2, bedrooms: p.bedrooms, covered_m2: p.covered_m2, year_built: p.year_built, area_id: p.area_id, vat: p.vat, full_eur: p.full_eur, full_ppm2: p.full_ppm2 })),
           factors: [{ code: "size", pct: o.covered_m2 > 120 ? -7 : 2.4 }, { code: "age", pct: +((o.year_built ?? 2010) > 2020 ? 6.5 : -8.1) }],
           reasons: [
             `Сравнили с ${near.length} похожими ${where}: тот же тип, спален столько же или на одну больше или меньше.`,
@@ -306,11 +322,11 @@ export function synthetic({ count = 420, now = new Date(), stale = false } = {})
     }),
   };
   return {
-    manifest: { contract: 1, synthetic: true, generated_at: iso(now.getTime()), data_at: iso(dataAt.getTime()), stale_after_hours: 36, geo_source: "OpenStreetMap contributors, ODbL 1.0" },
+    manifest: { contract: 1, revision: 1, vat: VAT, synthetic: true, generated_at: iso(now.getTime()), data_at: iso(dataAt.getTime()), stale_after_hours: 36, geo_source: "OpenStreetMap contributors, ODbL 1.0" },
     objects: { objects: live.map((c) => c.object), aliases: { 900001: live[0].object.id } },
     areas: { areas, quality_weights: Object.fromEntries(QUALITY.map(([code, , , w]) => [code, w])) },
     market: { rows }, trends: { series }, official, method, sources,
-    cards: cards.map(({ object, listings, prices, events, facts, valuation, places }) => ({ object, listings, prices, events, facts, valuation, places })),
+    cards: cards.map(({ object, listings, prices, events, facts, valuation, places }) => ({ object, reduced: eased(object), listings, prices, events, facts, valuation, places })),
   };
 }
 

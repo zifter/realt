@@ -1,6 +1,7 @@
 import Supercluster, { type ClusterProperties } from "supercluster";
 import type { RealtObject, Verdict } from "../contract";
 import type { Box } from "../lib/filters";
+import { type Basis, priceOf } from "../lib/price";
 
 export interface Pin {
   key: string;
@@ -25,13 +26,13 @@ const RADIUS = 66;
 export class Clusters {
   private index: Supercluster<Leaf, Sum>;
 
-  constructor(objects: readonly RealtObject[]) {
+  constructor(objects: readonly RealtObject[], private readonly by: Basis = "full") {
     this.index = new Supercluster<Leaf, Sum>({
       radius: RADIUS,
       maxZoom: DEEPEST,
       extent: 512,
       map: ({ object: o }) => ({
-        min: o.price_eur ?? Infinity,
+        min: priceOf(o, by) ?? Infinity,
         below: 0, near: 0, above: 0, insufficient: 0,
         [o.valuation.verdict]: 1,
       }),
@@ -55,7 +56,7 @@ export class Clusters {
       if (!("cluster" in p)) {
         const { object } = p as Leaf;
         const mix = { below: 0, near: 0, above: 0, insufficient: 0, [object.valuation.verdict]: 1 };
-        return { key: `o${object.id}`, lat, lng, ids: [object.id], object, minPrice: object.price_eur, mix, stacked: false, clusterId: null };
+        return { key: `o${object.id}`, lat, lng, ids: [object.id], object, minPrice: priceOf(object, this.by), mix, stacked: false, clusterId: null };
       }
       const cluster = p as ClusterProperties & Sum;
       const leaves = this.index.getLeaves(cluster.cluster_id, Infinity).map((l) => l.properties.object);
@@ -79,21 +80,25 @@ export class Clusters {
   }
 }
 
+/** Половина ширины и высоты метки и сдвиг её середины от точки: одиночная стоит над точкой, кластер — на ней. */
+const SIZE = { many: { w: 50, h: 16, up: 0 }, one: { w: 24, h: 13, up: 18 }, two: { w: 36, h: 20, up: 25 } } as const;
+export interface Mark { x: number; y: number; many: boolean; /** Две строки: обе цены. */ two?: boolean }
+
 /**
  * Раздвигает по вертикали метки, которые налезли друг на друга: иначе у нижней не видно числа.
  * Двигаются только кластеры, их место и так среднее. Возвращает сдвиг каждой метки в пикселях.
  */
-export function spread(marks: readonly { x: number; y: number; many: boolean }[], limit = 18): number[] {
+export function spread(marks: readonly Mark[], limit = 24): number[] {
   const shift = marks.map(() => 0);
+  const size = marks.map((m) => SIZE[m.many ? "many" : m.two ? "two" : "one"]);
   for (let round = 0; round < 3; round++)
     for (let i = 0; i < marks.length; i++)
       for (let j = i + 1; j < marks.length; j++) {
-        const [a, b] = [marks[i]!, marks[j]!];
+        const [a, b, p, q] = [marks[i]!, marks[j]!, size[i]!, size[j]!];
         const movable = Number(a.many) + Number(b.many);
-        const width = (a.many ? 50 : 24) + (b.many ? 50 : 24);
-        if (!movable || Math.abs(a.x - b.x) >= width) continue;
-        const gap = b.y + shift[j]! - (a.y + shift[i]!);
-        const need = 36 - Math.abs(gap);
+        if (!movable || Math.abs(a.x - b.x) >= p.w + q.w) continue;
+        const gap = b.y - q.up + shift[j]! - (a.y - p.up + shift[i]!);
+        const need = p.h + q.h + 4 - Math.abs(gap);
         if (need <= 0) continue;
         const down = gap >= 0 ? 1 : -1;
         if (a.many) shift[i] = Math.max(-limit, Math.min(limit, shift[i]! - (down * need) / movable));

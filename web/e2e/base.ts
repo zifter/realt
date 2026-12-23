@@ -29,6 +29,9 @@ export const test = base.extend<{ webgl: boolean; problems: string[] }>({
 });
 export { expect };
 
+/** Полная цена — главная: по ней сайт фильтрует и сортирует, пока человек не выбрал другую. */
+export const full = (o: { price_eur: number | null; full_eur?: number | null }) => o.full_eur ?? o.price_eur;
+export const inText = (value: number) => new RegExp(value.toLocaleString("ru-RU").replace(/\s/g, "\\s"));
 export const isPhone = (page: Page) => page.viewportSize()!.width < 720;
 export const count = async (page: Page) => Number((await page.locator(".list-count strong").innerText()).replace(/\D/g, ""));
 /** Открывает фильтры: на широком экране это панель кнопки, на узком — общий лист. */

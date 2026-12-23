@@ -1,6 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
-import { count, data, expect, isPhone, test } from "./base";
+import { count, data, expect, full, isPhone, test } from "./base";
 
 // Короткие проверки с настоящим WebGL. Движение выключено, чтобы карта не перерисовывалась зря.
 test.use({ webgl: true, launchOptions: { args: process.platform === "darwin" ? ["--use-angle=metal"] : ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] } });
@@ -61,6 +61,22 @@ test("выбор объекта на карте", async ({ page }) => {
     await expect(page).not.toHaveURL(/view=map/);
   }
   await expect(page.getByRole("heading", { level: 2, name: "История" })).toBeVisible();
+});
+
+test("метка показывает обе цены, переключатель меняет главную", async ({ page }) => {
+  const o = data.objects.objects.find((x) => x.geo?.precision === "approx" && x.vat === "extra" && x.price_eur != null && x.price_eur < 900_000)!;
+  const { lat, lng } = o.geo!;
+  const short = (eur: number) => `${Math.round(eur / 1000)}к`;
+  const box = `box=${lat - 0.0008},${lng - 0.001},${lat + 0.0008},${lng + 0.001}`;
+  await open(page, `/?${box}&price=${full(o)}-${full(o)}`);
+  const pin = page.locator(".pin:not(.pin-many)").first();
+  await expect(pin.locator("span")).toHaveText(short(o.full_eur!));
+  await expect(pin.locator("small")).toHaveText(`${short(o.price_eur!)} + НДС`);
+  await expect(pin).toHaveAttribute("aria-label", /с\sНДС, в объявлении/);
+  await expect(page.locator(".legend")).toContainText(/Цены с\sНДС\s19\s%/);
+  await open(page, `/?${box}&price=${o.price_eur}-${o.price_eur}&by=listing`);
+  await expect(pin.locator("span")).toHaveText(short(o.price_eur!));
+  await expect(pin.locator("small")).toHaveText(`${short(o.full_eur!)} с НДС`);
 });
 
 test("округ двигает карту, фильтры оставляют только подходящие метки", async ({ page }) => {

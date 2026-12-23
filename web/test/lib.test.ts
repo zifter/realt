@@ -3,6 +3,7 @@ import type { MarketRow, Quality } from "../src/contract";
 import { ago, count, date, euro, meters, percent, plural, shortEuro, signed, tidy } from "../src/lib/format";
 import { title, verdictText } from "../src/lib/labels";
 import { dropsAnswer, exposureAnswer, Market, mixByArea, qualityScore, scaleOf } from "../src/lib/market";
+import { change, meterOf, priceOf, priceText, taxed, vatNote, withVat } from "../src/lib/price";
 import { circle, Clusters, DEEPEST, spread } from "../src/map/clusters";
 import { ticks } from "../src/ui/charts";
 import { NOW, object } from "./make";
@@ -112,6 +113,32 @@ describe("рынок", () => {
   });
 });
 
+describe("цена с НДС", () => {
+  const extra = object({ price_eur: 425000, full_eur: 505750, ppm2: 5000, full_ppm2: 5950, vat: "extra", price_change: { at: "2026-12-10T00:00:00Z", from_eur: 450000, from_full_eur: 535500 } });
+
+  it("НДС сверху: две цены, разница посчитана в тех же условиях", () => {
+    expect(taxed(extra)).toBe(true);
+    expect([priceOf(extra, "full"), priceOf(extra, "listing"), meterOf(extra, "full"), meterOf(extra, "listing")]).toEqual([505750, 425000, 5950, 5000]);
+    expect([change(extra, "full"), change(extra, "listing")]).toEqual([-29750, -25000]);
+    expect(plain(priceText(extra, "full"))).toBe("505 750 € с НДС, в объявлении 425 000 €");
+    expect(plain(priceText(extra, "listing"))).toBe("425 000 € в объявлении, 505 750 € с НДС");
+  });
+
+  it("остальные пометки: одна цена и слова о налоге", () => {
+    const note = (patch: Parameters<typeof object>[0]) => vatNote(object({ full_eur: 300000, ...patch }));
+    expect([note({ vat: "included" }), note({ vat: "none" }), note({ vat: null }), note({ vat: null, vat_likely: true })])
+      .toEqual(["НДС включён", "НДС не нужен", "НДС не указан", "НДС не указан, вероятен"]);
+    expect(taxed(object({ vat: null, full_eur: 300000 }))).toBe(false);
+    expect(priceText(object({ price_eur: null, full_eur: null, vat: "extra" }), "full")).toBe("Цена не указана");
+  });
+
+  it("старая выгрузка без полной цены: цена из объявления и «+ НДС», ничего не выдумываем", () => {
+    const old = object({ price_eur: 300000, vat: "extra", price_change: { at: "2026-12-10T00:00:00Z", from_eur: 310000 } });
+    expect([taxed(old), priceOf(old, "full"), vatNote(old), change(old, "full")]).toEqual([false, 300000, "+ НДС", -10000]);
+    expect(plain(withVat(undefined))).toBe("с НДС");
+  });
+});
+
 describe("кластеры", () => {
   const at = (id: number, lat: number, lng: number, patch = {}) => object({ id, geo: { lat, lng, radius_m: 300, precision: "approx" }, ...patch });
   const everywhere = [34, 32, 36, 34] as const;
@@ -121,6 +148,12 @@ describe("кластеры", () => {
     expect(pins).toHaveLength(1);
     expect(pins[0]).toMatchObject({ minPrice: 250000, stacked: false, object: null, mix: { near: 3, below: 0 } });
     expect([...pins[0]!.ids].sort()).toEqual([1, 2, 3]);
+  });
+
+  it("минимальная цена кластера — по выбранной цене", () => {
+    const items = [at(1, 34.8, 32.4, { price_eur: 250000, full_eur: 297500, vat: "extra" }), at(2, 34.801, 32.401, { price_eur: 280000, full_eur: 280000 })];
+    expect(new Clusters(items).pins(everywhere, 9)[0]!.minPrice).toBe(280000);
+    expect(new Clusters(items, "listing").pins(everywhere, 9)[0]!.minPrice).toBe(250000);
   });
 
   it("вблизи распадается на отдельные метки", () => {
@@ -144,6 +177,9 @@ describe("кластеры", () => {
     expect(far).toBe(0);
     expect(spread([{ x: 100, y: 100, many: false }, { x: 105, y: 100, many: false }])).toEqual([0, 0]);
     expect(spread([{ x: 100, y: 100, many: false }, { x: 105, y: 100, many: true }])[0]).toBe(0);
+    // Метка с двумя ценами выше обычной: кластер над ней отходит дальше.
+    const above = (two: boolean) => spread([{ x: 100, y: 100, many: false, two }, { x: 105, y: 60, many: true }])[1]!;
+    expect(above(true)).toBeLessThan(above(false));
   });
 
   it("круг примерного места имеет нужный радиус", () => {

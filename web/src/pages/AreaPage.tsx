@@ -57,7 +57,7 @@ function Details({ area, areas, rows }: { area: Area; areas: Area[]; rows: Marke
           <Stat name="Половину снимают за" {...exposureAnswer(total.exposure)} />
         </dl>
       ) : <Notice title="Сейчас объявлений нет"><p>Ниже то, что известно о самом районе.</p></Notice>}
-      {total ? <p class="hint">{EXPOSURE_NOTE}</p> : null}
+      {total ? <p class="hint">{EXPOSURE_NOTE} Цены на этой странице — из объявлений: НДС, который идёт сверху, к ним не прибавлен.</p> : null}
       {cuts.length ? (
         <section class="block" aria-labelledby="h-cuts">
           <h2 id="h-cuts">Цена за м² по типу и спальням</h2>
