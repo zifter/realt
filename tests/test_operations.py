@@ -163,7 +163,10 @@ def test_card_shows_full_price_next_to_the_listed_one() -> None:
         ({"vat": "included", "condition": "resale"}, "НДС включён"),
         ({"vat": "none"}, "НДС не нужен"),
         ({"vat": None, "condition": "resale"}, "НДС не указан"),
-        ({"vat": None, "condition": "off_plan"}, "НДС не указан: жильё новое, налог, скорее всего, добавится"),
+        (
+            {"vat": None, "condition": "off_plan"},
+            "НДС не указан: жильё новое, налог, скорее всего, добавится",
+        ),
         ({"vat": "included"}, "НДС включён, если верить объявлению: лучше проверить"),
     ],
 )
