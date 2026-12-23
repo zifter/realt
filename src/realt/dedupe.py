@@ -331,6 +331,7 @@ def run(db: sqlite3.Connection) -> dict[str, int]:
         if db.execute("SELECT version FROM dedupe_rules").fetchone()[0] < RULES:
             split += _recheck(db, by_id, members, home, found, same, at)
             db.execute("UPDATE dedupe_rules SET version=?", (RULES,))
+        split += _yield_to_number(db, by_id, members, home, found, same, at)
         merged = 0
         for a, b in sorted(same, key=lambda p: (-found[p].score, p)):
             x, y = sorted((home[a], home[b]))
@@ -483,6 +484,37 @@ def _recheck(
             members[own] = part
             split += 1
         members[ident] = first
+    return split
+
+
+def _yield_to_number(
+    db: sqlite3.Connection,
+    by_id: dict[int, Card],
+    members: dict[int, set[int]],
+    home: dict[int, int],
+    found: dict[tuple[int, int], Verdict],
+    same: set[tuple[int, int]],
+    at: str,
+) -> int:
+    """Номер агентства сильнее догадки: карточка той же доски без такого номера уступает место в группе.
+
+    Номера приходят позже остальных полей, и к этому времени объект агентства мог склеиться с похожей карточкой.
+    """
+    split = 0
+    for a, b in sorted(same):
+        if home[a] == home[b] or not same_number(by_id[a], by_id[b]):
+            continue
+        for one, two in ((a, b), (b, a)):
+            if by_id[one].source not in BOARDS:
+                continue
+            group = members[home[two]]
+            for rival in sorted(group - {two}):
+                taken = by_id[rival].source == by_id[one].source and _clash(by_id[rival], by_id[one], same)
+                if taken and not any(same_number(by_id[rival], by_id[i]) for i in group):
+                    group.discard(rival)
+                    home[rival] = _own_object(db, rival, at)
+                    members[home[rival]] = {rival}
+                    split += 1
     return split
 
 

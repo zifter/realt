@@ -172,7 +172,7 @@ def test_criteria_file(tmp_path: Path) -> None:
 
 def test_empty_database_gives_valid_empty_answers(db: Any) -> None:
     a = analyse(db, NOW)
-    assert a.market == {"rows": []}
+    assert a.market == {"rows": [], "change": None}
     assert {r["n"] for r in a.method["model_check"]} == {0}
     assert all(s["points"] == [] and s["status"] == "insufficient" for s in a.trends["series"])
     assert len(a.areas["areas"]) > 100
