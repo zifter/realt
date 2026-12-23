@@ -15,7 +15,7 @@ import json
 import sqlite3
 from collections import defaultdict
 from collections.abc import Collection, Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -64,6 +64,8 @@ class Item:
     year_built: int | None
     condition: str | None
     title_deed: bool | None
+    # Точка для показа, если место известно точнее района. Точная догадка о жилье от собственника сюда не
+    # попадает: она остаётся в object_place (см. shown).
     lat: float | None
     lng: float | None
     # Когда объявление появилось; None — висело уже при первом обходе. Дату доски (published_at) не берём:
@@ -78,6 +80,7 @@ class Item:
     area_conflict: bool
     public: bool
     tracks: tuple[Track, ...] = field(repr=False, default=())
+    place: geo.Place | None = None  # то же место с уровнем, способом и радиусом; для района — его центр
 
     @property
     def ppm2(self) -> float | None:
@@ -138,13 +141,34 @@ def load(db: sqlite3.Connection, public: Collection[str] | None = None) -> list[
                WHERE complete=1 GROUP BY source, segment"""
         )
     }
+    spots = {int(r["object_id"]): spot(r) for r in db.execute("SELECT * FROM object_place")}
     groups: dict[int, list[dict[str, Any]]] = defaultdict(list)
     for ident, row in listings.items():
         groups[int(row["object_id"]) if row["object_id"] else -ident].append(row)
     found = (
         merge(key, rows, facts, prices, returned, baseline, shown) for key, rows in sorted(groups.items())
     )
-    return [item for item in found if item is not None]
+    return [located(item, spots.get(item.id)) for item in found if item is not None]
+
+
+def spot(row: sqlite3.Row) -> geo.Place:
+    names = ("lat", "lng", "level", "radius_m", "method", "confidence", "source")
+    return geo.Place(**{name: row[name] for name in names}, evidence=json.loads(row["evidence"]))
+
+
+def located(item: Item, found: geo.Place | None) -> Item:
+    """Место для показа. Ещё не посчитано — центр района: шаг locate мог не удаться, выгрузке это не помеха."""
+    place = shown(found, item.new_build) if found else geo.area_place(geo.areas().get(item.area_id or ""))
+    exact = place if place and place.level != "area" else None
+    return replace(item, place=place, lat=exact.lat if exact else None, lng=exact.lng if exact else None)
+
+
+def shown(place: geo.Place, new_build: bool | None) -> geo.Place:
+    """Новостройки и комплексы, названные в самом объявлении, показываем как есть. Жильё от собственника —
+    не точнее квартала: источник рисует круг, и вычисленный нами дом раскрывать нельзя."""
+    if new_build or place.level in ("street", "area") or place.method == "name":
+        return place
+    return geo.blur(place)
 
 
 def merge(
@@ -180,7 +204,7 @@ def merge(
         default=None,
     )
     history = prices[lead["id"]] if lead else []
-    district, area = place({name: get(name) for name in ("area_raw", "district", "lat", "lng")})
+    district, area = place({name: get(name) for name in ("area_raw", "title", "district", "lat", "lng")})
     if district is None:
         return None
     seen = [_appeared(r, facts.get(r["id"], ()), baseline) for r in rows]
@@ -203,8 +227,8 @@ def merge(
         year_built=get("year_built"),
         condition=get("condition"),
         title_deed=get("title_deed"),
-        lat=get("lat"),
-        lng=get("lng"),
+        lat=None,
+        lng=None,
         listed_at=min(s for s in seen if s) if all(seen) else None,
         first_seen=min(r["first_seen"] for r in rows),
         last_seen=max(r["last_seen"] for r in rows),

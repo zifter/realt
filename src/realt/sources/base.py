@@ -11,6 +11,7 @@ from typing import Any
 from realt.http import Client, FetchError
 from realt.model import District, Gone, Kind, ListPage, Observation, Origin, Segment, SourceMeta
 from realt.sources import text
+from realt.sources.place import add_place
 
 CORE = (200_000, 450_000)
 # Соседние цены нужны только для честного сравнения: без них дорогие районы выглядят дешевле.
@@ -99,6 +100,7 @@ def describe(obs: Observation, title: str, body: str, origin: Origin = "text") -
     ):
         if hit:
             obs.add(name, hit.value, hit.raw, origin)
+    add_place(obs, title, body, origin)
 
 
 def first_int(pattern: str, value: str) -> int | None:

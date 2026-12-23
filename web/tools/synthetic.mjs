@@ -75,6 +75,13 @@ const quantile = (sorted, q) => {
   return sorted[low] + (sorted[Math.min(low + 1, sorted.length - 1)] - sorted[low]) * (at - low);
 };
 const MIN_SAMPLE = 5;
+const PLACES = [
+  { radius_m: 300, level: "complex", method: "agree", confidence: "high", blurred: false },
+  { radius_m: 150, level: "street", method: "street", confidence: "medium", blurred: false },
+  { radius_m: 750, level: "quarter", method: "source", confidence: "medium", blurred: false },
+  { radius_m: 1000, level: "quarter", method: "project", confidence: "medium", blurred: false },
+  { radius_m: 1000, level: "quarter", method: "source", confidence: "medium", blurred: true },
+];
 function quantiles(values) {
   const v = values.filter((x) => x != null).sort((a, b) => a - b);
   const pick = (q) => (v.length < MIN_SAMPLE ? null : Math.round(quantile(v, q)));
@@ -136,8 +143,8 @@ export function synthetic({ count = 420, now = new Date(), stale = false } = {})
     const hasYear = rnd() < 0.55;
     const point = area.center && rnd() < 0.55;
     const geo = !area.center ? null : point
-      ? { lat: +(area.center[0] + normal() * 0.006).toFixed(5), lng: +(area.center[1] + Math.abs(normal()) * 0.008).toFixed(5), precision: "approx", radius_m: 400 }
-      : { lat: area.center[0], lng: area.center[1], precision: "area", radius_m: 1500 };
+      ? { lat: +(area.center[0] + normal() * 0.006).toFixed(5), lng: +(area.center[1] + Math.abs(normal()) * 0.008).toFixed(5), precision: "approx", ...pick(PLACES) }
+      : { lat: area.center[0], lng: area.center[1], precision: "area", radius_m: 1500, level: "area", method: "area", confidence: "low", blurred: false };
     const priced = rnd() > 0.015;
     const object = {
       id, status: removed ? "removed" : missing ? "missing" : "active", kind,

@@ -15,7 +15,7 @@ from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from realt import backup, dedupe, health, publish
+from realt import backup, dedupe, health, locate, publish
 from realt.collect import Limits, collect
 from realt.db import connect
 from realt.jobs import StepFailed, step
@@ -44,7 +44,7 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("path", type=Path)
     for name, text in (
         ("collect", "только обойти источники"),
-        ("run", "обход, склейка, публикация, копия — как по расписанию"),
+        ("run", "обход, склейка, места, публикация, копия — как по расписанию"),
     ):
         p = sub.add_parser(name, help=text)
         p.add_argument("sources", nargs="*", help="по умолчанию все")
@@ -54,6 +54,7 @@ def _parser() -> argparse.ArgumentParser:
         p.add_argument("--workers", type=int, default=3, help="сколько разных сайтов обходить одновременно")
         p.add_argument("--force", action="store_true", help="не ждать срока следующего обхода каталога")
     sub.add_parser("dedupe", help="склеить объявления одного объекта")
+    sub.add_parser("locate", help="определить место каждого объекта")
     sub.add_parser("export", help="собрать выгрузку для сайта")
     sub.add_parser("publish", help="выгрузить, собрать сайт и опубликовать")
     sub.add_parser("backup", help="зашифрованная копия базы на сервер")
@@ -114,6 +115,9 @@ def _dispatch(args: argparse.Namespace, settings: Settings, db: sqlite3.Connecti
         case "dedupe":
             with single(settings.lock):
                 _print(dedupe.run(db))
+        case "locate":
+            with single(settings.lock):
+                return int(not step(db, "locate", lambda: json.dumps(locate.run(db))))
         case "export":
             with single(settings.lock):
                 print(publish.export(settings, db))
@@ -140,6 +144,8 @@ def daily(settings: Settings, db: sqlite3.Connection, args: argparse.Namespace) 
     rotate(settings.home / "logs")
     good = step(db, "collect", crawl)
     good = good and step(db, "dedupe", lambda: json.dumps(dedupe.run(db)))
+    if good:  # сбой этого шага оставляет прежние места и публикацию не отменяет; его покажет health
+        step(db, "locate", lambda: json.dumps(locate.run(db)))
     good = good and step(db, "export", lambda: publish.export(settings, db))
     good = good and step(db, "publish", lambda: publish.publish(settings))
     since = (datetime.now(UTC) - timedelta(hours=20)).isoformat(timespec="seconds")

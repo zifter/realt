@@ -69,7 +69,14 @@
         "lat": { "type": "number", "minimum": 34.4, "maximum": 35.8 },
         "lng": { "type": "number", "minimum": 32.1, "maximum": 34.7 },
         "precision": { "description": "approx — точку дал источник; area — точки нет, взят центр района.", "enum": ["approx", "area"] },
-        "radius_m": { "description": "Насколько точка может отстоять от настоящего места.", "type": "integer", "minimum": 0 }
+        "radius_m": { "description": "Насколько точка может отстоять от настоящего места.", "type": "integer", "minimum": 0 },
+        "level": { "description": "Что известно: здание или комплекс, улица, квартал, район.", "enum": ["complex", "street", "quarter", "area"] },
+        "method": {
+          "description": "name — комплекс назван в объявлении и есть на открытой карте; agree — точки двух агентств сошлись; street — улица из адреса; source — точка агентства; project — точка другого агентства для того же проекта; area — центр района.",
+          "enum": ["name", "agree", "street", "source", "project", "area"]
+        },
+        "confidence": { "$ref": "#/$defs/Confidence" },
+        "blurred": { "description": "Точка огрублена нарочно: точный адрес жилья от собственника не раскрываем.", "type": "boolean" }
       }
     },
     "ValuationBrief": {

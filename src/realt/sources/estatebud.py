@@ -197,6 +197,7 @@ class Estatebud(Source):
         if pin:
             obs.add("lat", pin[0], origin="detail")
             obs.add("lng", pin[1], origin="detail")
+            obs.add("map_radius_m", _circle(html), origin="detail")
         # Заголовок страницы — у части сайтов общий, поэтому к описанию добавляем весь очищенный текст.
         describe(obs, title, " ".join(chunks))
         if not obs.get("price_eur"):
@@ -302,6 +303,12 @@ def _pin(tree: LexborHTMLParser, html: str) -> tuple[float, float] | None:
         return (float(raw[0]), float(raw[1])) if raw[0] and raw[1] else None
     except ValueError:
         return None
+
+
+def _circle(html: str) -> int | None:
+    """Радиус круга, которым сайт сам обозначает «примерно здесь». Круга нет — точка показана как точная."""
+    match = re.search(r'data-radius="(\d+)"|google\.maps\.Circle\([^;]*?\bradius:\s*(\d+)', html, re.S)
+    return int(match.group(1) or match.group(2)) if match else None
 
 
 class Kadis(EstatebudWordPress):

@@ -207,6 +207,22 @@ def test_health_and_restore_work_without_database(
     assert "не настроено" in capsys.readouterr().err
 
 
+def test_site_is_published_even_when_places_fail(
+    db: sqlite3.Connection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    done: list[str] = []
+    monkeypatch.setattr(cli, "collect", lambda *_: {"status": "ok"})
+    monkeypatch.setattr(cli.dedupe, "run", lambda _: {})
+    monkeypatch.setattr(cli.locate, "run", lambda _: 1 / 0)
+    for module, name in ((cli.publish, "export"), (cli.publish, "publish"), (cli.backup, "create")):
+        monkeypatch.setattr(module, name, lambda *_, name=name: done.append(name) or "ok")
+    monkeypatch.setattr(health, "check", lambda _: {})
+    args = cli._parser().parse_args(["run"])
+    assert cli.daily(Settings(tmp_path), db, args) == 0
+    assert done == ["export", "publish", "create"]
+    assert any(p.startswith("locate: последний") for p in health.report(db, Settings(tmp_path))["problems"])
+
+
 def test_one_run_at_a_time(tmp_path: Path) -> None:
     lock = tmp_path / "run.lock"
     with cli.single(lock), pytest.raises(SystemExit) as caught, cli.single(lock):

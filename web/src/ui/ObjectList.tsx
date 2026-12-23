@@ -3,6 +3,7 @@ import { objectsFile } from "../lib/data";
 import { activeCount, EMPTY, type Filters, matches, median, SORTS, type Sort } from "../lib/filters";
 import { euro, num, objects as objectsWord, ppm2 } from "../lib/format";
 import { filters, setFilters } from "../lib/route";
+import { levelOf } from "../lib/place";
 import { all, areaName, listed, matched, now, withoutPlace } from "../lib/state";
 import { Notice, Ready } from "./bits";
 import { ObjectRow } from "./ObjectRow";
@@ -65,9 +66,11 @@ function PlaceNote() {
     return <p class="place-note">Место этих объектов неизвестно, на карте их нет. <button type="button" class="link" onClick={() => setFilters({ at: null })}>Вернуться к карте</button></p>;
   if (f.at) {
     const names = [...new Set(listed.value.map((o) => areaName(o.area_id)).filter(Boolean))];
+    const vague = listed.value.every((o) => o.geo && levelOf(o.geo) === "area");
     return (
       <p class="place-note">
-        {names.length === 1 ? `Район ${names[0]}.` : "Одна точка."} Точного места в объявлениях нет, поэтому они стоят в центре района.{" "}
+        {names.length === 1 ? `Район ${names[0]}.` : "Одна точка."}{" "}
+        {vague ? "Точного места в объявлениях нет, поэтому они стоят в центре района." : "У этих объектов одно место: это один проект или соседние дома."}{" "}
         <button type="button" class="link" onClick={() => setFilters({ at: null })}>Показать соседние</button>
       </p>
     );

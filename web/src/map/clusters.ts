@@ -1,6 +1,7 @@
 import Supercluster, { type ClusterProperties } from "supercluster";
 import type { RealtObject, Verdict } from "../contract";
 import type { Box } from "../lib/filters";
+import { type Level, levelOf } from "../lib/place";
 
 export interface Pin {
   key: string;
@@ -13,6 +14,8 @@ export interface Pin {
   mix: Readonly<Record<Verdict, number>>;
   /** У всех одна точка: приближение их не разделит. */
   stacked: boolean;
+  /** Самое точное, что известно хотя бы об одном объекте метки. */
+  level: Level;
   clusterId: number | null;
 }
 interface Leaf { object: RealtObject }
@@ -21,6 +24,7 @@ interface Sum { min: number; below: number; near: number; above: number; insuffi
 /** Глубже этого масштаба карта не приближается, поэтому и кластеры дальше не делим. */
 export const DEEPEST = 17;
 const RADIUS = 66;
+const LEVELS: readonly Level[] = ["complex", "street", "quarter", "area"];
 
 export class Clusters {
   private index: Supercluster<Leaf, Sum>;
@@ -55,7 +59,7 @@ export class Clusters {
       if (!("cluster" in p)) {
         const { object } = p as Leaf;
         const mix = { below: 0, near: 0, above: 0, insufficient: 0, [object.valuation.verdict]: 1 };
-        return { key: `o${object.id}`, lat, lng, ids: [object.id], object, minPrice: object.price_eur, mix, stacked: false, clusterId: null };
+        return { key: `o${object.id}`, lat, lng, ids: [object.id], object, minPrice: object.price_eur, mix, stacked: false, level: levelOf(object.geo!), clusterId: null };
       }
       const cluster = p as ClusterProperties & Sum;
       const leaves = this.index.getLeaves(cluster.cluster_id, Infinity).map((l) => l.properties.object);
@@ -69,6 +73,7 @@ export class Clusters {
         minPrice: Number.isFinite(cluster.min) ? cluster.min : null,
         mix: { below, near, above, insufficient },
         stacked: leaves.every((o) => o.geo!.lat === first.lat && o.geo!.lng === first.lng),
+        level: LEVELS.find((level) => leaves.some((o) => levelOf(o.geo!) === level))!,
         clusterId: cluster.cluster_id,
       };
     });

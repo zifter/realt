@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { MarketRow, Quality } from "../src/contract";
 import { ago, count, date, euro, meters, percent, plural, shortEuro, signed, tidy } from "../src/lib/format";
 import { title, verdictText } from "../src/lib/labels";
+import { away, explain, levelOf } from "../src/lib/place";
 import { dropsAnswer, exposureAnswer, Market, mixByArea, qualityScore, scaleOf } from "../src/lib/market";
 import { circle, Clusters, DEEPEST, spread } from "../src/map/clusters";
 import { ticks } from "../src/ui/charts";
@@ -112,6 +113,32 @@ describe("рынок", () => {
   });
 });
 
+describe("место словами", () => {
+  const geo = { lat: 34.8, lng: 32.4, radius_m: 750, precision: "approx" } as const;
+
+  it("называет уровень, способ и радиус", () => {
+    expect(plain(explain({ ...geo, level: "quarter", method: "project" }, "Тала"))).toBe(
+      "Место известно до квартала: дом, скорее всего, в круге радиусом 750 м. Точку дало другое агентство: оно продаёт квартиры в том же проекте.",
+    );
+    expect(explain({ ...geo, level: "quarter", method: "source", blurred: true }, null)).toContain("нарочно сдвинули");
+    expect(plain(explain({ ...geo, radius_m: 1600, precision: "area", level: "area", method: "area" }, "Тала"))).toBe(
+      "Известен только район Тала. На карте стоит его центр, дом, скорее всего, в круге радиусом 1,6 км.",
+    );
+    expect(explain(null, null)).toContain("Точки на карте нет");
+  });
+
+  it("прежняя выгрузка без уровня читается", () => {
+    expect(levelOf(geo)).toBe("quarter");
+    expect(levelOf({ ...geo, precision: "area" })).toBe("area");
+  });
+
+  it("расстояние не обещает больше, чем известно о точке", () => {
+    expect(plain(away(400, 750))).toBe("до 1,2 км");
+    expect(plain(away(3000, 750))).toBe("2,3 км – 3,8 км");
+    expect(plain(away(800, 300))).toBe("500 м – 1,1 км");
+  });
+});
+
 describe("кластеры", () => {
   const at = (id: number, lat: number, lng: number, patch = {}) => object({ id, geo: { lat, lng, radius_m: 300, precision: "approx" }, ...patch });
   const everywhere = [34, 32, 36, 34] as const;
@@ -131,6 +158,15 @@ describe("кластеры", () => {
   it("общая точка района не распадается и помечена", () => {
     const [pin] = new Clusters([at(1, 34.8, 32.4), at(2, 34.8, 32.4)]).pins(everywhere, DEEPEST);
     expect(pin).toMatchObject({ stacked: true });
+  });
+
+  it("точность метки — по самому точному объекту в ней", () => {
+    const rough = object({ id: 1 });
+    const exact = object({ id: 2, geo: { lat: 34.8, lng: 32.4, radius_m: 300, precision: "approx", level: "complex", method: "agree" } });
+    const level = (...items: Parameters<typeof object>[0][]) => new Clusters(items.map((o) => object(o))).pins(everywhere, DEEPEST).map((p) => p.level);
+    expect(level(rough)).toEqual(["area"]);
+    expect(level(rough, { ...rough, id: 3 })).toEqual(["area"]);
+    expect(level(rough, exact)).toEqual(["complex"]);
   });
 
   it("имя кластера зависит от состава: тот же состав — та же метка", () => {

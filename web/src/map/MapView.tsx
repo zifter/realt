@@ -11,6 +11,7 @@ import { filters, go, objectHref, page, setFilters } from "../lib/route";
 import { areaName, byId, hot, matched, setHot } from "../lib/state";
 import { theme } from "../lib/theme";
 import { peers } from "../lib/peers";
+import { LEVEL } from "../lib/place";
 import { circle, Clusters, DEEPEST, type Pin, spread } from "./clusters";
 import { mapStyle } from "./style";
 
@@ -54,9 +55,9 @@ function boxOf(items: readonly RealtObject[]): Box | null {
 function describe(pin: Pin): string {
   if (pin.object) {
     const o = pin.object;
-    return [o.price_eur == null ? "Цена не указана" : euro(o.price_eur), title(o), areaName(o.area_id), verdictText(o.valuation.verdict, o.valuation.diff_pct)].filter(Boolean).join(", ");
+    return [o.price_eur == null ? "Цена не указана" : euro(o.price_eur), title(o), areaName(o.area_id), verdictText(o.valuation.verdict, o.valuation.diff_pct), LEVEL[pin.level]].filter(Boolean).join(", ");
   }
-  return `${objectsWord(pin.ids.length)}${pin.minPrice == null ? "" : `, от ${euro(pin.minPrice)}`}${pin.stacked ? ", место указано по району" : ""}`;
+  return `${objectsWord(pin.ids.length)}${pin.minPrice == null ? "" : `, от ${euro(pin.minPrice)}`}${pin.level === "area" ? `, ${LEVEL.area}` : ""}`;
 }
 
 function draw(button: HTMLButtonElement, pin: Pin): void {
@@ -80,8 +81,12 @@ function draw(button: HTMLButtonElement, pin: Pin): void {
     }
     button.replaceChildren(n, text, mix);
   }
+  // Форма говорит о точности: с хвостиком — дом или улица, без него — квартал, пунктир — только район.
+  button.classList.add(`pin-${pin.level}`);
   button.setAttribute("aria-label", describe(pin));
 }
+
+const pointed = (pin: Pin) => pin.object != null && (pin.level === "complex" || pin.level === "street");
 
 /** Просьба извне: показать на карте все подходящие объекты. */
 export const showAll = signal(0);
@@ -165,7 +170,7 @@ export default function MapView({ onReady }: { onReady: () => void }) {
         button.addEventListener("click", (e) => { e.stopPropagation(); press(pin.key); });
         button.addEventListener("pointerenter", (e) => e.pointerType === "mouse" && setHot(markers.get(pin.key)?.pin.ids ?? []));
         button.addEventListener("pointerleave", () => setHot([]));
-        const marker = new Marker({ element: button, anchor: pin.object ? "bottom" : "center" }).setLngLat([pin.lng, pin.lat]).addTo(map);
+        const marker = new Marker({ element: button, anchor: pointed(pin) ? "bottom" : "center" }).setLngLat([pin.lng, pin.lat]).addTo(map);
         markers.set(pin.key, { marker, button, pin });
       }
       const shown = [...markers.values()];
@@ -265,11 +270,14 @@ export default function MapView({ onReady }: { onReady: () => void }) {
 
 function Legend() {
   return (
-    <ul class="legend" aria-label="Цвета на карте: цена относительно похожих">
+    <ul class="legend" aria-label="Цвет — цена относительно похожих, форма — точность места">
       <li><i class="mix-below" />дешевле похожих</li>
       <li><i class="mix-near" />как у похожих</li>
       <li><i class="mix-above" />дороже</li>
       <li><i class="mix-insufficient" />мало данных</li>
+      <li><b class="mark mark-exact" />дом или улица</li>
+      <li><b class="mark" />квартал</li>
+      <li><b class="mark mark-area" />только район</li>
     </ul>
   );
 }

@@ -38,6 +38,10 @@ FIELD_TYPES: dict[str, type | tuple[type, ...]] = {
     "area_raw": str,
     "lat": float,
     "lng": float,
+    "map_radius_m": int,
+    "street": str,
+    "complex": str,
+    "sea_m": int,
     "published_at": str,
     "seller": str,
     "photo_url": str,
@@ -62,6 +66,8 @@ RANGES: dict[str, tuple[float, float]] = {
     "floor": (-2, 60),
     "lat": (34.4, 35.8),
     "lng": (32.1, 34.7),
+    "map_radius_m": (50, 5000),
+    "sea_m": (0, 30_000),
 }
 
 
