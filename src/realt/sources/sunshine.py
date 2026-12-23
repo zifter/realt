@@ -53,9 +53,12 @@ class Sunshine(Source):
         kind="agency",
         homepage=BASE,
         public=True,
+        counted=False,
         policy=(
             "robots.txt ничего не запрещает и сам указывает карту сайта со всеми объектами. "
-            "Условий использования с запретом сбора на сайте нет."
+            "Условий использования с запретом сбора на сайте нет. "
+            "Пока только собираем: многие объявления, вероятно, повторяют уже известные объекты. "
+            "На сайте и в расчётах их нет."
         ),
         checked_on="2026-12-23",
     )
@@ -117,7 +120,7 @@ def _card(html: str, segment: Segment) -> Observation | None:
     shown = text.clean(card.css_first(".property-listing-price"))
     if kind is None or data.get("is-poa") == "1" or re.search(r"\b(sold|reserved)\b", shown, re.I):
         return None
-    obs = Observation(source=Sunshine.meta.id, key=link.group(1), url=link.group(0))
+    obs = Observation(source=Sunshine.meta.id, key=link.group(1), url=f"{link.group(0)}/")
     obs.add("kind", kind, data["type"])
     obs.add("price_eur", text.euros(shown), shown)
     if hit := text.vat(shown):

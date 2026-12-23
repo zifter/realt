@@ -155,6 +155,8 @@ class SourceMeta(BaseModel):
     kind: Literal["portal", "agency", "telegram", "legacy"]
     homepage: str
     public: bool
+    # False — собираем и храним, но пока не показываем нигде и в расчётах не учитываем. Причина — в policy.
+    counted: bool = True
     status: Literal["connected", "closed", "manual"] = "connected"
     policy: str
     checked_on: str

@@ -16,7 +16,7 @@ from realt.sources import sunshine
 from realt.sources.base import Source
 from realt.sources.estatebud import CyprusProperties, Domus
 from realt.sources.paphos import BuyCyprus, Olugio
-from realt.sources.registry import public_ids
+from realt.sources.registry import HELD, WAITING, public_ids
 from realt.sources.sunshine import Sunshine
 
 
@@ -85,7 +85,7 @@ def test_sunshine_list() -> None:
     )
     assert (page.total, page.cards, [o.key for o in page.observations]) == (4, 4, ["AB-12", "ST-1"])
     flat, studio = page.observations
-    assert flat.url == f"{SITE}/Apartment-in-Tala-refAB-12"
+    assert flat.url == f"{SITE}/Apartment-in-Tala-refAB-12/"
     assert (flat.get("price_eur"), flat.get("vat"), flat.get("bedrooms"), flat.get("area_raw")) == (
         210_000,
         "extra",
@@ -393,5 +393,19 @@ def test_page_says_there_is_no_such_listing(answer: Callable[[str], Observation 
 
 
 def test_personal_use_terms_keep_the_source_off_the_site() -> None:
-    assert {"sunshine", "domus", "cyprusproperties"} <= public_ids()
+    assert "cyprusproperties" in public_ids()
     assert not {"buycyprus", "olugio"} & public_ids()
+
+
+def test_held_sources_are_collected_but_not_shown() -> None:
+    assert {"sunshine", "domus"} == HELD
+    assert not HELD & public_ids() and not HELD & WAITING
+
+
+@pytest.mark.parametrize("end", ["", "/"])
+def test_card_address_needs_no_redirect(end: str) -> None:
+    html = f"""<div class="estatebud-listing"><div class="estatebud-column">
+        <a href="https://cyprusdomus.com/property-9001/flat-in-tala{end}">2 Bedrooms</a>
+        <span data-start-value="300000">€300,000</span></div></div>"""
+    card = Domus()._card(html, segment())
+    assert card and card.url == "https://cyprusdomus.com/property-9001/flat-in-tala/"

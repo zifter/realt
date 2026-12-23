@@ -23,7 +23,7 @@ from typing import Any
 from realt import geo, vat
 from realt.model import ORIGIN_RANK
 from realt.sources.base import CORE
-from realt.sources.registry import public_ids
+from realt.sources.registry import HELD, public_ids
 from realt.sources.text import bedrooms_before_plus, shares_wall
 
 ALIVE = {"active": 2, "missing": 1, "removed": 0}
@@ -166,7 +166,11 @@ def moment(stamp: str) -> datetime:
 def load(db: sqlite3.Connection, public: Collection[str] | None = None) -> list[Item]:
     """Все объекты Пафоса и Лимассола по возрастанию id. Без object_id объявление само себе объект (id < 0)."""
     shown = public_ids() if public is None else frozenset(public)
-    listings = {int(r["id"]): dict(r) for r in db.execute("SELECT * FROM listing ORDER BY id")}
+    listings = {
+        int(r["id"]): dict(r)
+        for r in db.execute("SELECT * FROM listing ORDER BY id")
+        if r["source"] not in HELD
+    }
     facts: dict[int, list[Fact]] = defaultdict(list)
     for r in db.execute("SELECT listing_id, field, origin, value, last_at FROM listing_fact"):
         facts[int(r["listing_id"])].append((r["field"], r["origin"], json.loads(r["value"]), r["last_at"]))

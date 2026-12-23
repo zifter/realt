@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 from conftest import crawled
 
-from realt import dedupe, locate
+from realt import dedupe, digest, locate
 from realt.ingest import Ingest
 from realt.jobs import StepFailed
 from realt.model import Gone, Observation
@@ -209,3 +209,23 @@ def test_site_gets_the_rules_and_the_revision(db: sqlite3.Connection, tmp_path: 
     assert data["manifest"]["vat"]["standard_pct"] == 19
     [brief] = data["objects"]["objects"]
     assert brief["price_change"]["from_full_eur"] == 357_000 and brief["full_eur"] == 345_100
+
+
+def test_held_source_changes_nothing_but_the_database(db: sqlite3.Connection, tmp_path: Path) -> None:
+    """Двойник из отложенного источника не должен ни попасть в похожие к самому себе, ни сдвинуть медиану."""
+    put(db, "offer", "1", covered_m2=87.3, bathrooms=2, floor=3, price_eur=297_500)
+    before = export(db, tmp_path / "before")
+    known = digest.known(db, NOW).items
+    twin = {"covered_m2": 87.3, "bathrooms": 2, "floor": 3, "price_eur": 297_500, "vat": "extra"}
+    put(db, "domus", "7", **twin)
+    put(db, "domus", "8", price_eur=250_000, covered_m2=60)
+    put(db, "domus", "8", T2, price_eur=240_000, covered_m2=60)
+    after = export(db, tmp_path / "after")
+    merged = db.execute("SELECT object_id FROM listing WHERE key IN ('1', '7')").fetchall()
+    assert merged[0][0] == merged[1][0]  # склейка идёт как обычно, просто её не видно
+    assert after["objects"]["objects"] == before["objects"]["objects"]
+    for name in ("files", "market", "heat", "trends", "feed"):
+        assert after[name] == before[name], name
+    assert after["sources"]["activity"] == before["sources"]["activity"]
+    assert digest.known(db, NOW).items == known
+    assert [text for text, _ in digest.links(db, merged[0][0])[0]] == ["Объявление: Offer.com.cy"]

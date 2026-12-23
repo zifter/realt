@@ -20,7 +20,7 @@ from realt.db import last_crawl
 from realt.jobs import StepFailed
 from realt.model import ORIGIN_RANK
 from realt.sources.base import CORE
-from realt.sources.registry import all_meta, public_ids
+from realt.sources.registry import HELD, all_meta, public_ids
 
 if TYPE_CHECKING:
     from realt.analytics import Analysis, Item
@@ -360,9 +360,10 @@ class Exporter:
                LEFT JOIN (SELECT source, segment, MIN(finished_at) AS at FROM segment_scan WHERE complete=1
                           GROUP BY source, segment) b ON b.source=l.source AND b.segment=l.segment
                WHERE e.at>=? AND e.kind IN ('new','price_down','price_up','removed','returned')
+                 AND l.source NOT IN (SELECT value FROM json_each(?))
                  AND (e.kind<>'new' OR l.source LIKE 'tg\\_%' ESCAPE '\\' OR e.at>b.at)
                GROUP BY 1, 2""",
-            (since,),
+            (since, json.dumps(sorted(HELD))),
         ):
             days[row["day"]][row["kind"]] = row["n"]
         kinds = ("new", "price_down", "price_up", "removed", "returned")

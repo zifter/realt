@@ -21,6 +21,7 @@ from realt.db import connect
 from realt.jobs import StepFailed, step
 from realt.legacy import import_history
 from realt.settings import Settings, config
+from realt.sources.registry import HELD
 
 
 @contextmanager
@@ -181,9 +182,10 @@ def _digest(args: argparse.Namespace, settings: Settings, db: sqlite3.Connection
         opened = {
             r[0]
             for r in db.execute(
-                """SELECT DISTINCT object_id FROM listing
+                """SELECT DISTINCT object_id, source FROM listing
                    WHERE detail_at IS NOT NULL OR source LIKE 'tg\\_%' ESCAPE '\\'"""
             )
+            if r["source"] not in HELD
         }
         picks = pick_top(analysis, shown, load_criteria(path), since, limit=40)
         # Без числа спален вариант не сравнить с пожеланиями: чаще всего это студия.
