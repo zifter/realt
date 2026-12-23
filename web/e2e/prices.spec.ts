@@ -32,7 +32,7 @@ test("тип жилья и округ меняют список и остают�
   await expect(page).toHaveURL(/\/areas\?view=prices&kind=house&d=limassol$/);
   await expect(page.getByRole("region", { name: "Пафос", exact: true })).toHaveCount(0);
   await page.reload();
-  expect(await levels(page, "Лимассол")).toEqual(rowsOf("house", "limassol").flatMap((r) => r.ppm2 ?? []));
+  await expect.poll(() => levels(page, "Лимассол")).toEqual(rowsOf("house", "limassol").flatMap((r) => r.ppm2 ?? []));
   await page.locator(".price-row").first().click();
   await expect(page).toHaveURL(/\/areas\/[a-z0-9-]+$/);
   await expect(page.getByRole("heading", { name: "Цена одинакового жилья" })).toBeVisible();
