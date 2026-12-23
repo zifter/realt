@@ -57,7 +57,7 @@ function describe(pin: Pin): string {
     const o = pin.object;
     return [o.price_eur == null ? "Цена не указана" : euro(o.price_eur), title(o), areaName(o.area_id), verdictText(o.valuation.verdict, o.valuation.diff_pct), LEVEL[pin.level]].filter(Boolean).join(", ");
   }
-  return `${objectsWord(pin.ids.length)}${pin.minPrice == null ? "" : `, от ${euro(pin.minPrice)}`}${pin.level === "area" ? `, ${LEVEL.area}` : ""}`;
+  return `${objectsWord(pin.ids.length)}${pin.minPrice == null ? "" : `, от ${euro(pin.minPrice)}`}${pin.level === "area" ? `, ${LEVEL.area}${pin.vague < pin.ids.length ? ` у ${num(pin.vague)}` : ""}` : ""}`;
 }
 
 function draw(button: HTMLButtonElement, pin: Pin): void {
@@ -275,8 +275,8 @@ function Legend() {
       <li><i class="mix-near" />как у похожих</li>
       <li><i class="mix-above" />дороже</li>
       <li><i class="mix-insufficient" />мало данных</li>
-      <li><b class="mark mark-exact" />дом или улица</li>
-      <li><b class="mark" />квартал</li>
+      <li class="only-wide"><b class="mark mark-exact" />дом или улица</li>
+      <li class="only-wide"><b class="mark" />квартал</li>
       <li><b class="mark mark-area" />только район</li>
     </ul>
   );

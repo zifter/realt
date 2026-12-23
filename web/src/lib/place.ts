@@ -39,7 +39,9 @@ export function explain(geo: Geo | null, area: string | null): string {
 
 /** Расстояние с учётом неточности точки: до моря 400 м при радиусе 750 м — это «до 1,2 км», а не «400 м». */
 export function away(distance: number, radius: number): string {
-  const near = distance - radius;
+  const near = meters(distance - radius);
   const far = meters(distance + radius);
-  return near < 100 ? `до${NBSP}${far}` : `${meters(near)} – ${far}`;
+  if (distance - radius < 100) return `до${NBSP}${far}`;
+  const [value, unit] = near.split(NBSP);
+  return far.endsWith(`${NBSP}${unit}`) ? `${value}–${far}` : `${near} – ${far}`;
 }

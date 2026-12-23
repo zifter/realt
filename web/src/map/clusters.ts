@@ -14,8 +14,10 @@ export interface Pin {
   mix: Readonly<Record<Verdict, number>>;
   /** У всех одна точка: приближение их не разделит. */
   stacked: boolean;
-  /** Самое точное, что известно хотя бы об одном объекте метки. */
+  /** Точность места. У кластера area — если хотя бы у половины объектов известен только район. */
   level: Level;
+  /** У скольких объектов метки известен только район. */
+  vague: number;
   clusterId: number | null;
 }
 interface Leaf { object: RealtObject }
@@ -24,7 +26,8 @@ interface Sum { min: number; below: number; near: number; above: number; insuffi
 /** Глубже этого масштаба карта не приближается, поэтому и кластеры дальше не делим. */
 export const DEEPEST = 17;
 const RADIUS = 66;
-const LEVELS: readonly Level[] = ["complex", "street", "quarter", "area"];
+/** Дальше от земли километр неточности не виден, и помечать кластеры незачем. */
+const CLOSE = 12;
 
 export class Clusters {
   private index: Supercluster<Leaf, Sum>;
@@ -59,21 +62,23 @@ export class Clusters {
       if (!("cluster" in p)) {
         const { object } = p as Leaf;
         const mix = { below: 0, near: 0, above: 0, insufficient: 0, [object.valuation.verdict]: 1 };
-        return { key: `o${object.id}`, lat, lng, ids: [object.id], object, minPrice: object.price_eur, mix, stacked: false, level: levelOf(object.geo!), clusterId: null };
+        return { key: `o${object.id}`, lat, lng, ids: [object.id], object, minPrice: object.price_eur, mix, stacked: false, level: levelOf(object.geo!), vague: Number(levelOf(object.geo!) === "area"), clusterId: null };
       }
       const cluster = p as ClusterProperties & Sum;
       const leaves = this.index.getLeaves(cluster.cluster_id, Infinity).map((l) => l.properties.object);
       const first = leaves[0]!.geo!;
       const { below, near, above, insufficient } = cluster;
+      const vague = leaves.filter((o) => levelOf(o.geo!) === "area").length;
+      const level = zoom >= CLOSE && vague * 2 >= leaves.length ? "area" : "quarter";
       return {
-        key: `c${leaves.length}:${Math.min(...leaves.map((o) => o.id))}`,
+        key: `c${leaves.length}:${Math.min(...leaves.map((o) => o.id))}:${level}`,
         lat, lng,
         ids: leaves.map((o) => o.id),
         object: null,
         minPrice: Number.isFinite(cluster.min) ? cluster.min : null,
         mix: { below, near, above, insufficient },
         stacked: leaves.every((o) => o.geo!.lat === first.lat && o.geo!.lng === first.lng),
-        level: LEVELS.find((level) => leaves.some((o) => levelOf(o.geo!) === level))!,
+        level, vague,
         clusterId: cluster.cluster_id,
       };
     });

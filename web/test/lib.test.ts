@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { MarketRow, Quality } from "../src/contract";
+import type { MarketRow, Quality, RealtObject } from "../src/contract";
 import { ago, count, date, euro, meters, percent, plural, shortEuro, signed, tidy } from "../src/lib/format";
 import { title, verdictText } from "../src/lib/labels";
 import { away, explain, levelOf } from "../src/lib/place";
@@ -134,7 +134,8 @@ describe("место словами", () => {
 
   it("расстояние не обещает больше, чем известно о точке", () => {
     expect(plain(away(400, 750))).toBe("до 1,2 км");
-    expect(plain(away(3000, 750))).toBe("2,3 км – 3,8 км");
+    expect(plain(away(3000, 750))).toBe("2,3–3,8 км");
+    expect(plain(away(510, 300))).toBe("210–810 м");
     expect(plain(away(800, 300))).toBe("500 м – 1,1 км");
   });
 });
@@ -160,13 +161,14 @@ describe("кластеры", () => {
     expect(pin).toMatchObject({ stacked: true });
   });
 
-  it("точность метки — по самому точному объекту в ней", () => {
-    const rough = object({ id: 1 });
-    const exact = object({ id: 2, geo: { lat: 34.8, lng: 32.4, radius_m: 300, precision: "approx", level: "complex", method: "agree" } });
-    const level = (...items: Parameters<typeof object>[0][]) => new Clusters(items.map((o) => object(o))).pins(everywhere, DEEPEST).map((p) => p.level);
-    expect(level(rough)).toEqual(["area"]);
-    expect(level(rough, { ...rough, id: 3 })).toEqual(["area"]);
-    expect(level(rough, exact)).toEqual(["complex"]);
+  it("кластер помечен, если у половины объектов известен только район", () => {
+    const rough = (id: number) => object({ id });
+    const exact = (id: number) => object({ id, geo: { lat: 34.8, lng: 32.4, radius_m: 300, precision: "approx", level: "complex", method: "agree" } });
+    const pin = (items: readonly RealtObject[], zoom: number = DEEPEST) => new Clusters(items).pins(everywhere, zoom)[0]!;
+    expect(pin([exact(1)])).toMatchObject({ level: "complex", vague: 0 });
+    expect(pin([rough(1), exact(2)])).toMatchObject({ level: "area", vague: 1 });
+    expect(pin([rough(1), exact(2), exact(3)])).toMatchObject({ level: "quarter", vague: 1 });
+    expect(pin([rough(1), rough(2)], 9)).toMatchObject({ level: "quarter", vague: 2 }); // издалека неточность не видна
   });
 
   it("имя кластера зависит от состава: тот же состав — та же метка", () => {

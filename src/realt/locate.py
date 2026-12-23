@@ -20,7 +20,7 @@ import math
 import sqlite3
 import statistics
 from collections import Counter, defaultdict
-from collections.abc import Collection, Iterable
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any, NamedTuple
 
@@ -29,19 +29,22 @@ from realt.analytics.items import load
 from realt.db import now, tx
 from realt.geo import Place
 from realt.jobs import StepFailed
+from realt.sources.place import sea, street
 from realt.sources.registry import public_ids
 
 Point = tuple[float, float]
 
 AGREE_M = 300  # точки ближе — одно место
-QUARTER_M = 750  # точка проверенного агентства
-PROJECT_M = 1000  # она же, но связь объявлений с проектом тоже может ошибаться
+QUARTER_M = 750  # меньше радиус точки агентства не бывает
+PROJECT_M = 1000  # и точки, взятой у другого агентства: связь с проектом тоже может ошибаться
+CENTER_M = 30  # точка в самом центре района — геокод его названия
+CROWDED = 4  # столько разных проектов на одной точке не стоит
 STREET_M = 500  # длиннее — не улица, а направление
 STRAY_M = 300  # на столько точка может выйти за границу названного района
 AREA_M = (300, 5000)  # границы разумного радиуса района
 TRUST = 0.65  # точка агентства должна быть хотя бы в полтора раза ближе к месту, чем центр района
 KEEP = 0.8  # кому уже верим, того вычёркиваем только здесь: иначе сотни точек прыгали бы от обхода к обходу
-MIN_PROJECTS = 8  # меньше общих проектов — продавца не проверить, точке не верим
+MIN_PROJECTS = 12  # меньше общих проектов — продавца не проверить, точке не верим
 MIN_AREA = 10  # столько известных мест нужно, чтобы измерить радиус района
 
 
@@ -75,6 +78,11 @@ class Score(NamedTuple):
     def ratio(self) -> float:
         return self.median_m / max(self.center_m, 1)
 
+    @property
+    def reach(self) -> int:
+        """Радиус точки продавца: 90 % расхождений с другими. Шаг крупный, чтобы не менялся каждый день."""
+        return round(self.p90_m / 250) * 250
+
 
 def read(db: sqlite3.Connection, public: Collection[str] | None = None) -> list[Row]:
     """Объявления открытых источников: место из закрытого нельзя переносить на публичный сайт."""
@@ -100,7 +108,7 @@ def read(db: sqlite3.Connection, public: Collection[str] | None = None) -> list[
         )
     project = projects.link(units.values())
     pins = {row["id"]: (f["lat"], f["lng"]) for row, f in raw if f.get("lat") and f.get("lng")}
-    common = shared_points((units[i], p) for i, p in pins.items())
+    common = shared_points(((units[i], p) for i, p in pins.items()), project)
     return [
         Row(
             id=row["id"],
@@ -112,9 +120,10 @@ def read(db: sqlite3.Connection, public: Collection[str] | None = None) -> list[
             project=project[row["id"]],
             pin=pins.get(row["id"]),
             shared=row["id"] in common,
+            # Карточки прочитаны до того, как разбор научился искать место: заголовок сохранён, смотрим и в него.
             complex=f.get("complex") or _named(f),
-            street=f.get("street"),
-            sea_m=f.get("sea_m"),
+            street=f.get("street") or street(f.get("title") or ""),
+            sea_m=f.get("sea_m") or _to_sea(f.get("title") or ""),
         )
         for row, f in raw
     ]
@@ -125,16 +134,26 @@ def _named(f: dict[str, Any]) -> str | None:
     return hit[0] if hit else None
 
 
-def shared_points(pins: Iterable[tuple[projects.Unit, Point]]) -> set[int]:
+def _to_sea(title: str) -> int | None:
+    far = sea(title)
+    return far[0] if far else None
+
+
+def shared_points(pins: Iterable[tuple[projects.Unit, Point]], project: Mapping[int, int]) -> set[int]:
     """Объявления на «общих» точках: столько разных домов в одном месте не стоит, это геокод названия района."""
     cells: dict[Point, list[projects.Unit]] = defaultdict(list)
     for unit, (lat, lng) in pins:
         cells[round(lat, 5), round(lng, 5)].append(unit)
+    centers = [a.center for a in geo.areas().values() if a.center]
     found = set()
-    for units in cells.values():
+    for point, units in cells.items():
         years = {u.year for u in units if u.year}
-        many = len({u.seller for u in units}) >= 3
-        if many or (years and max(years) - min(years) > projects.YEARS):
+        if (
+            len({u.seller for u in units}) >= 3
+            or len({project[u.id] for u in units}) >= CROWDED
+            or (years and max(years) - min(years) > projects.YEARS)
+            or any(geo.distance(*point, *center) <= CENTER_M for center in centers)
+        ):
             found |= {u.id for u in units}
     return found
 
@@ -236,7 +255,9 @@ class Locator:
         seller, (lat, lng) = next(iter(votes.items()))
         own = any(r.pin and not r.shared and r.id not in self.hidden and r.seller == seller for r in rows)
         method: geo.Method = "source" if own else "project"
-        radius = QUARTER_M if own else PROJECT_M
+        radius = max(
+            QUARTER_M if own else PROJECT_M, self.scores[seller].reach if seller in self.scores else 0
+        )
         return Place(lat, lng, "quarter", radius, method, "medium", origin[seller], evidence)
 
 
@@ -245,8 +266,12 @@ def street_radius(site: geo.Site) -> int:
 
 
 def stray(row: Row) -> bool:
-    """Точка далеко за границей района, который названо в том же объявлении: где-то ошибка, не верим."""
-    gap = geo.outside(row.area.id, *row.pin) if row.area and row.pin else None
+    """Точка вне округа или далеко за границей района, названного в том же объявлении: где-то ошибка, не верим."""
+    if row.pin is None:
+        return False
+    if not any(geo.inside(d, *row.pin) for d in geo.DISTRICTS if row.district in (d, None)):
+        return True
+    gap = geo.outside(row.area.id, *row.pin) if row.area else None
     return gap is not None and gap > STRAY_M
 
 

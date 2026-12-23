@@ -196,10 +196,10 @@ def row(ident: int, project: int, seller: str, north: float | None = 0, **more: 
 
 
 def market() -> list[Row]:
-    """Десять проектов у трёх продавцов: точки двух сходятся, третий ставит булавку в километре."""
+    """Пятнадцать проектов у трёх продавцов: точки двух сходятся, третий ставит булавку в километре."""
     return [
         row(project * 10 + n, project, seller, north)
-        for project in range(1, 11)
+        for project in range(1, 16)
         for n, (seller, north) in enumerate((("good", 0.5), ("fine", -0.5), ("wild", 12)))
     ]
 
@@ -208,13 +208,13 @@ def test_only_sellers_better_than_the_area_center_are_trusted() -> None:
     locator = Locator(market())
     assert locator.trusted == {"good", "fine"}
     assert locator.scores["wild"].ratio > 1
-    few = [r for r in market() if r.project <= 5]
+    few = [r for r in market() if r.project <= 11]
     assert not Locator(few).trusted  # проверить не на чем — не верим никому
 
 
 def test_trust_does_not_flap() -> None:
-    known = {p: {"a": (LAT, LNG), "b": (LAT + 3.6 * STEP, LNG)} for p in range(10)}
-    center = dict.fromkeys(range(10), (LAT + 1.8 * STEP, LNG + 0.0051))  # до обеих точек по 500 м
+    known = {p: {"a": (LAT, LNG), "b": (LAT + 3.6 * STEP, LNG)} for p in range(12)}
+    center = dict.fromkeys(range(12), (LAT + 1.8 * STEP, LNG + 0.0051))  # до обеих точек по 500 м
     ratio = locate.calibrate(known, center, {"a", "b"})[1]["b"].ratio
     assert locate.TRUST < ratio < locate.KEEP
     assert locate.calibrate(known, center, {"a", "b"})[0] == {"a", "b"}
@@ -245,6 +245,10 @@ def test_quarrel_and_contradictions_make_the_place_rougher() -> None:
     assert place_of(row(500, 77, "good", 60)).level == "area"  # точка далеко за границей района
     assert place_of(row(500, 77, "good", sea_m=100)).level == "area"  # до моря там больше километра
     assert Locator(market()).place([], None) is None
+    larnaca = row(500, 77, "good", area=None, pin=(34.914, 33.587))
+    assert (
+        Locator([*market(), larnaca]).place([larnaca], None) is None
+    )  # назван Лимассол, а точка в другом округе
 
 
 def test_named_complex_wins_unless_it_is_elsewhere() -> None:
@@ -263,12 +267,17 @@ def test_named_complex_wins_unless_it_is_elsewhere() -> None:
 
 
 def test_common_point_of_many_sellers_is_not_a_house() -> None:
-    point = (LAT, LNG)
+    point = (LAT + 0.004, LNG)
+    one = dict.fromkeys(range(9), 1)
     crowd = [(unit(n, f"s{n}", n * 100, 300_000), point) for n in range(3)]
-    assert locate.shared_points(crowd) == {0, 1, 2}
-    assert not locate.shared_points(crowd[:2])
+    assert locate.shared_points(crowd, one) == {0, 1, 2}
+    assert not locate.shared_points(crowd[:2], one)
     ages = [(unit(n, "a", n, 300_000, year=year), point) for n, year in enumerate((1998, 2026))]
-    assert locate.shared_points(ages) == {0, 1}
+    assert locate.shared_points(ages, one) == {0, 1}
+    same = [(unit(n, "a", n * 100, 300_000), point) for n in range(4)]
+    assert not locate.shared_points(same, one)  # один проект на одной точке — так и должно быть
+    assert locate.shared_points(same, {n: n for n in range(4)}) == {0, 1, 2, 3}
+    assert locate.shared_points([(same[0][0], (LAT, LNG))], one) == {0}  # самый центр района
 
 
 # -- что видит сайт -------------------------------------------------------------------
@@ -302,11 +311,11 @@ def put(db: sqlite3.Connection, source: str, key: str, **fields: Any) -> None:
 
 
 def filled(db: sqlite3.Connection) -> None:
-    """Девять новостроек у двух агентств, у вторички в базе — та же пара точек, закрытый источник в стороне."""
-    for n in range(9):
+    """Тринадцать домов у двух агентств, у вторички в базе — та же пара точек, закрытый источник в стороне."""
+    for n in range(13):
         lat = LAT + n * STEP
         home = {"area_raw": "Germasogeia", "price_eur": 301_700 + 10_000 * n, "covered_m2": 70 + n}
-        state = "resale" if n == 8 else "new"
+        state = "resale" if n == 12 else "new"
         put(db, "vivo", str(100 * n), lat=lat, lng=LNG + 0.008, condition=state, **home)
         put(db, "purple", str(100 * n), lat=lat + STEP, lng=LNG + 0.008, condition=state, **home)
         put(db, "option", str(100 * n), condition=state, **home)
@@ -319,7 +328,7 @@ def test_places_are_stored_once_and_survive_a_failure(
 ) -> None:
     filled(db)
     counts = locate.run(db)
-    assert counts == {"complex": 27, "street": 0, "quarter": 0, "area": 0, "changed": 27}
+    assert counts == {"complex": 39, "street": 0, "quarter": 0, "area": 0, "changed": 39}
     assert locate.run(db)["changed"] == 0
     assert {r["seller"] for r in db.execute("SELECT seller FROM seller_pin WHERE trusted=1")} == {
         "vivo",
