@@ -338,6 +338,34 @@ def test_old_history_goes_only_into_empty_database(db: sqlite3.Connection, tmp_p
         import_history(db, tmp_path / "old.sqlite3")
 
 
+def test_offer_own_number_is_dropped_and_the_card_is_read_again(tmp_path: Path) -> None:
+    db = connect(tmp_path / "x.sqlite3")
+    latest = db.execute("PRAGMA user_version").fetchone()[0]
+    for source, key, number in (
+        ("offer", "852823", "852823"),
+        ("offer", "852824", "85303"),
+        ("kadis", "19", "19"),
+    ):
+        obs = Observation(source=source, key=key, url=f"https://example.org/{key}")
+        obs.add("title", "Квартира")
+        obs.add("price_eur", 300_000)
+        obs.add("refs", [number], number, "detail")
+        Ingest(db, None).observe(obs, now(), detail=True)
+    events = db.execute("SELECT count(*) FROM event").fetchone()[0]
+    db.execute("PRAGMA user_version=15")
+    assert migrate(db) == latest
+    rows = {r["key"]: r for r in db.execute("SELECT key, detail_at, current FROM listing")}
+    assert {k: json.loads(r["current"]).get("refs") for k, r in rows.items()} == {
+        "852823": None,
+        "852824": ["85303"],
+        "19": ["19"],
+    }
+    assert [k for k, r in rows.items() if r["detail_at"].startswith("2026-01-01")] == ["852823"]
+    assert db.execute("SELECT count(*) FROM listing_fact WHERE field='refs'").fetchone()[0] == 2
+    assert db.execute("SELECT count(*) FROM event").fetchone()[0] == events
+    db.close()
+
+
 def test_migrations_apply_once_from_any_version(tmp_path: Path) -> None:
     path = tmp_path / "x.sqlite3"
     db = connect(path)

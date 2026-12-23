@@ -68,7 +68,7 @@ def same_number(a: Card, b: Card) -> bool | None:
     """Совпал ли номер, под которым агентство ведёт объект. None — номера или агентства не знаем."""
     for one, two in ((a, b), (b, a)):
         rule, refs = _NUMBER.get(two.source), one.get("refs")
-        if rule and refs and one.source in BOARDS and _placed_by(one, two.source):
+        if rule and refs and one.key not in refs and one.source in BOARDS and _placed_by(one, two.source):
             return any(rule(two.key, str(ref)) for ref in refs)
     return None
 

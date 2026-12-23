@@ -177,3 +177,10 @@ def test_new_rule_reviews_old_groups_once(db: sqlite3.Connection) -> None:
     found = objects(db)
     assert found[first] == found[third] == kept != found[second]
     assert dedupe.run(db)["split"] == 0
+
+
+def test_own_number_of_the_board_contradicts_nothing(db: sqlite3.Connection) -> None:
+    a = put(db, "vivo", "2185303")
+    b = put(db, "offer", "852823", seller="Vivo Realty Cyprus", refs=["852823"])
+    assert dedupe.run(db)["merged"] == 1
+    assert objects(db)[a] == objects(db)[b]
