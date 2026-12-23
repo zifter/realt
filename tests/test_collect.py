@@ -188,6 +188,19 @@ def test_dead_network_is_not_success(tmp_path: Path, monkeypatch: pytest.MonkeyP
         collector.collect(path, ["shopp"])
 
 
+def test_source_waiting_for_permission_is_never_crawled(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked: list[str] = []
+    monkeypatch.setattr(collector, "_one", lambda _path, _run, name, _limits: asked.append(name) or "ok")
+    collector.collect(tmp_path / "x.sqlite3")
+    assert "olugio" in asked and "buycyprus" not in asked
+    asked.clear()
+    with pytest.raises(StepFailed, match="Ждём разрешения"):
+        collector.collect(tmp_path / "x.sqlite3", ["buycyprus", "olugio"])
+    assert not asked
+
+
 def test_target_prices_are_refreshed_before_neighbours_are_read(db: sqlite3.Connection, shop: Shop) -> None:
     shop.catalog["6"] = 480_000
     crawl(db, shop)

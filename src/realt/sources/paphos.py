@@ -219,10 +219,8 @@ class BuyCyprus(PaphosAgency):
         kind="agency",
         homepage="https://www.buycyprus.com",
         public=False,
-        policy=(
-            "robots.txt разрешает обход, но по условиям объявления — для личного некоммерческого использования. "
-            "Собираем для себя, на публичный сайт объекты не выводим."
-        ),
+        status="manual",
+        policy="Ждём разрешения. До него сайт не обходим.",
         checked_on="2026-12-23",
     )
     hosts = frozenset({"www.buycyprus.com"})

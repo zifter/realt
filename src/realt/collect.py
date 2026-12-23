@@ -21,7 +21,7 @@ from realt.jobs import StepFailed
 from realt.model import Gone, Observation, Segment
 from realt.sources import telegram
 from realt.sources.base import CORE, Source
-from realt.sources.registry import WEB
+from realt.sources.registry import WAITING, WEB
 
 log = logging.getLogger("realt.collect")
 # Так выглядит неожиданная вёрстка внутри адаптера. Ошибки базы и сети сюда не входят.
@@ -51,7 +51,11 @@ def collect(path: Path, only: Iterable[str] | None = None, limits: Limits | None
     wanted = set(only or ())
     if unknown := wanted - {*telegram.GROUPS, *WEB}:
         raise StepFailed(f"нет такого источника: {', '.join(sorted(unknown))}")
-    names = [n for n in (*telegram.GROUPS, *WEB) if not wanted or n in wanted]
+    if waiting := wanted & WAITING:
+        raise StepFailed(
+            f"источник выключен: {', '.join(f'{n} — {WEB[n].meta.policy}' for n in sorted(waiting))}"
+        )
+    names = [n for n in (*telegram.GROUPS, *WEB) if n not in WAITING and (not wanted or n in wanted)]
     db = connect(path)
     try:
         with tx(db):

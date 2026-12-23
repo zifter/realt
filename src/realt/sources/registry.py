@@ -16,6 +16,8 @@ WEB: dict[str, type[Source]] = {
         Kadis, Vivo, Option, Purple, Fox, Offer, Sunshine, Domus, CyprusProperties, BuyCyprus, Olugio,
     )
 }  # fmt: skip
+# Адаптер готов, но обходить пока нельзя: ни по расписанию, ни вручную. Причина — в паспорте источника.
+WAITING = frozenset(name for name, cls in WEB.items() if cls.meta.status != "connected")
 
 
 def _closed(
