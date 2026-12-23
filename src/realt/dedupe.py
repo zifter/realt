@@ -22,10 +22,11 @@ from realt.projects import seller
 from realt.sources.registry import all_meta
 
 # Номер правила. Вырос — прежние склейки один раз проверяются заново по новому правилу.
-RULES = 2
+RULES = 3
 SAME, MAYBE = 8.0, 6.5
 PRICE_WINDOW = 0.03
 ROUND = 5000  # цены квартир, кратные этой сумме, часто совпадают у чужих объявлений
+SAME_M2 = 1.0  # у дублей площадь расходится только на округление
 CROWD = 3  # точка, где стоит больше объявлений, — скорее центр района, чем дом
 # На досках один объект могут разместить несколько агентств; на сайте самого агентства повторов не ждём.
 BOARDS = frozenset(m.id for m in all_meta() if m.kind in ("portal", "telegram"))
@@ -89,6 +90,12 @@ def conflict(a: Card, b: Card) -> str | None:
     if gap is not None and gap > 3000 and a.area != b.area:
         return "location"
     return None
+
+
+def _same_size(a: Card, b: Card) -> bool:
+    """Площадь та же с точностью до округления. Неизвестная ничему не противоречит. У домов её меряют по-разному."""
+    x, y = a.get("covered_m2"), b.get("covered_m2")
+    return "house" in (a.get("kind"), b.get("kind")) or not (x and y) or abs(x - y) <= SAME_M2
 
 
 def _gap(a: Card, b: Card) -> float | None:
@@ -162,7 +169,7 @@ def compare(a: Card, b: Card) -> Verdict | None:
     )
     ca, cb = a.get("covered_m2"), b.get("covered_m2")
     if ca and cb:
-        add(*((3, "площадь совпадает") if abs(ca - cb) <= 1 else (1, "площадь близкая")))
+        add(*((3, "площадь совпадает") if abs(ca - cb) <= SAME_M2 else (1, "площадь близкая")))
     ta, tb = _title(a), _title(b)
     if ta and ta == tb:
         add(2, "заголовок слово в слово")
@@ -192,14 +199,17 @@ def compare(a: Card, b: Card) -> Verdict | None:
             add(plus if close else minus, f"{label}: {'совпадает' if close else 'расходится'}")
     va, vb = a.get("veranda_m2"), b.get("veranda_m2")
     if va and vb:
-        add(*((1.5, "веранда совпадает") if abs(va - vb) <= 0.6 else (-2, "веранда расходится")))
+        far = abs(va - vb)
+        if far <= 0.6:
+            add(1.5, "веранда совпадает")
+        elif far > 1:  # на метр расходится и округление: это ни за, ни против
+            add(-2, "веранда расходится")
     for one, two in ((a, b), (b, a)):
         if two.source not in BOARDS and _placed_by(one, two.source):
             add(2, "на доске разместило то же агентство")
     proven = any(w.startswith(("заголовок", "веранда совп", "участок")) for w in why)
-    if (
-        not proven and not off
-    ):  # близкой цены эти признаки не заменят: соседние квартиры отличаются как раз ценой
+    # Близкой цены или площади эти признаки не заменят: соседние квартиры отличаются как раз ими.
+    if not proven and not off and _same_size(a, b):
         proven = "на доске разместило то же агентство" in why
         if proof := _proof(a, b):
             proven = True
@@ -316,7 +326,7 @@ def run(db: sqlite3.Connection) -> dict[str, int]:
         found = pairs(cards)
         same = decide(cards, found)
         if db.execute("SELECT version FROM dedupe_rules").fetchone()[0] < RULES:
-            split += _recheck(db, members, home, same, at)
+            split += _recheck(db, by_id, members, home, found, same, at)
             db.execute("UPDATE dedupe_rules SET version=?", (RULES,))
         merged = 0
         for a, b in sorted(same, key=lambda p: (-found[p].score, p)):
@@ -358,45 +368,51 @@ def run(db: sqlite3.Connection) -> dict[str, int]:
 
 def _recheck(
     db: sqlite3.Connection,
+    by_id: dict[int, Card],
     members: dict[int, set[int]],
     home: dict[int, int],
+    found: dict[tuple[int, int], Verdict],
     same: set[tuple[int, int]],
     at: str,
 ) -> int:
-    """Правило изменилось: объявления, которые по нему уже не склеились бы, получают свои объекты."""
-    near: dict[int, set[int]] = defaultdict(set)
+    """Правило изменилось: собираем каждый объект заново. Кто по новому правилу не склеился бы, получает свой."""
+    inside: dict[int, list[tuple[int, int]]] = defaultdict(list)
     for a, b in same:
-        near[a].add(b)
-        near[b].add(a)
+        if home[a] == home[b]:
+            inside[home[a]].append((a, b))
     split = 0
     for ident, group in list(members.items()):
-        left, first = set(group), True
-        while left:
-            part, queue = set(), [min(left)]
-            while queue:
-                one = queue.pop()
-                part.add(one)
-                queue += (near[one] & left) - part
-            left -= part
-            if not first:
-                own = _own_object(db, min(part), at)
-                for one in part:
-                    db.execute("UPDATE listing SET object_id=? WHERE id=?", (own, one))
-                    home[one] = own
-                group -= part
-                members[own] = part
-                split += 1
-            first = False
-        assert members[ident]
+        parts = {one: {one} for one in group}
+        for a, b in sorted(inside[ident], key=lambda p: (-found[p].score, p)):
+            x, y = parts[a], parts[b]
+            if x is y or any(_clash(by_id[i], by_id[j], same) for i in x for j in y):
+                continue
+            x |= y
+            for one in y:
+                parts[one] = x
+        first = parts[min(group)]
+        for part in {id(p): p for p in parts.values()}.values():
+            if part is first:
+                continue
+            own = _own_object(db, min(part), at)
+            for one in part:
+                db.execute("UPDATE listing SET object_id=? WHERE id=?", (own, one))
+                home[one] = own
+            members[own] = part
+            split += 1
+        members[ident] = first
     return split
 
 
 def _clash(a: Card, b: Card, same: set[tuple[int, int]]) -> bool:
-    """Мешает ли пара объединить группы: прямое противоречие или два живых объявления одного агентства."""
+    """Мешает ли пара объединить группы: прямое противоречие, разная площадь или два живых объявления одного агентства.
+
+    Без этого две разные квартиры соединило бы третье объявление, похожее на обе.
+    """
     if conflict(a, b):
         return True
     twins = a.source == b.source and "removed" not in (a.status, b.status)
-    return twins and (min(a.id, b.id), max(a.id, b.id)) not in same
+    return (twins or not _same_size(a, b)) and (min(a.id, b.id), max(a.id, b.id)) not in same
 
 
 def _own_object(db: sqlite3.Connection, listing_id: int, at: str) -> int:

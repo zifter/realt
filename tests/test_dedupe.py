@@ -184,3 +184,31 @@ def test_own_number_of_the_board_contradicts_nothing(db: sqlite3.Connection) -> 
     b = put(db, "offer", "852823", seller="Vivo Realty Cyprus", refs=["852823"])
     assert dedupe.run(db)["merged"] == 1
     assert objects(db)[a] == objects(db)[b]
+
+
+def test_close_size_needs_a_firm_match(db: sqlite3.Connection) -> None:
+    """Соседние квартиры дома: цена, год и этаж те же, площадь 75 и 80 м²."""
+    same = {"floor": 3, "year_built": 2028, "price_eur": 449_000}
+    purple = put(db, "purple", "1", covered_m2=75, **same)
+    vivo = put(db, "vivo", "1", covered_m2=80, **same)
+    kadis = put(db, "kadis", "1", covered_m2=75.6, **same)
+    assert dedupe.run(db)["merged"] == 1
+    home = objects(db)
+    assert home[purple] == home[kadis] != home[vivo]
+
+
+def test_third_listing_does_not_join_different_sizes(db: sqlite3.Connection) -> None:
+    same = {"floor": 3, "year_built": 2028, "price_eur": 449_000}
+    ids = [
+        put(db, source, "1", covered_m2=size, **same)
+        for source, size in (("purple", 79), ("vivo", 80), ("kadis", 80.9))
+    ]
+    dedupe.run(db)
+    home = objects(db)
+    assert home[ids[0]] != home[ids[2]]
+    # Склеенные по прежнему правилу расцепляются один раз.
+    db.execute("UPDATE listing SET object_id=?", (home[ids[0]],))
+    db.execute("UPDATE dedupe_rules SET version=2")
+    assert dedupe.run(db)["split"] == 1
+    assert len(set(objects(db).values())) == 2
+    assert dedupe.run(db)["split"] == 0
