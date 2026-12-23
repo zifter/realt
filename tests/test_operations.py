@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 import sqlite3
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -302,6 +303,7 @@ def test_publish_believes_only_the_live_site(tmp_path: Path, monkeypatch: pytest
     (tmp_path / "export").mkdir()
     manifest = {"synthetic": False, "generated_at": "new", "data_at": "today"}
     (tmp_path / "export/manifest.json").write_text(json.dumps(manifest))
+    (tmp_path / "web/dist/assets").mkdir(parents=True)
     commands: list[str] = []
     monkeypatch.setattr(publish, "command", lambda args, **_: commands.append(Path(args[0]).name))
     monkeypatch.setattr(publish.time, "sleep", lambda _: None)
@@ -314,6 +316,33 @@ def test_publish_believes_only_the_live_site(tmp_path: Path, monkeypatch: pytest
     monkeypatch.setattr(publish, "fetch", lambda _: manifest)
     assert "today" in publish.publish(settings, tmp_path)
     assert commands[:2] == ["build.sh", "wrangler"]
+
+
+def test_site_keeps_files_of_the_previous_version_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Старая страница ещё минуту живёт в сети и просит свои файлы."""
+    settings, assets, sent = Settings(tmp_path), tmp_path / "web/dist/assets", []
+    (tmp_path / "export").mkdir()
+    manifest = {"synthetic": False, "generated_at": "new", "data_at": "today"}
+    (tmp_path / "export/manifest.json").write_text(json.dumps(manifest))
+    names: list[str] = []
+
+    def run(args: list[str], **_: object) -> None:
+        if args[0].endswith("build.sh"):  # сборка каждый раз начинает с пустого каталога
+            shutil.rmtree(assets, ignore_errors=True)
+            assets.mkdir(parents=True)
+            for name in names:
+                (assets / name).write_text(name)
+        else:
+            sent.append(sorted(f.name for f in assets.iterdir()))
+
+    monkeypatch.setattr(publish, "command", run)
+    monkeypatch.setattr(publish.time, "sleep", lambda _: None)
+    monkeypatch.setattr(publish, "fetch", lambda _: manifest)
+    for names in (["a.js", "font"], ["b.js", "font"], ["b.js", "font"], ["c.js", "font"]):  # noqa: B007
+        publish.publish(settings, tmp_path)
+    assert sent == [["a.js", "font"], ["a.js", "b.js", "font"], ["b.js", "font"], ["b.js", "c.js", "font"]]
 
 
 def test_old_history_goes_only_into_empty_database(db: sqlite3.Connection, tmp_path: Path) -> None:
