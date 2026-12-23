@@ -42,6 +42,8 @@ def test_one_place_written_differently(one: str, other: str) -> None:
         ("2 Bedroom Apartment in Zakaki, Limassol for Sale", "limassol", "zakaki"),
         ("2 Bedroom Apartment in City Center, Paphos for Sale", "paphos", "paphos-center"),
         ("Apartment in Green Area, Limassol for Sale", "limassol", "germasogeia"),
+        ("House For Sale in Peyia - Coral Bay, Paphos", "paphos", "coral-bay"),
+        ("House in Agia Zoni – Limassol City Centre", "limassol", "agia-zoni"),
         ("Villa in a green area with a garden", "limassol", None),
         ("Villa 5 minutes from Coral Bay", "paphos", None),
         ("2 Bedroom Apartment in Limassol", "limassol", None),

@@ -221,11 +221,11 @@ export default function MapView({ onReady }: { onReady: () => void }) {
     map.on("resize", () => { resized = true; });
     map.once("load", () => { ready.value = true; onReady(); });
 
-    /** Кнопки сверху и шкала снизу не должны закрывать район, на который смотрим. */
+    /** Кнопки и источники карты сверху, шкала снизу не должны закрывать район, на который смотрим. */
     const margins = () => {
       const legend = node.parentElement?.querySelector<HTMLElement>(".price-legend")?.offsetHeight ?? 0;
       const side = narrow.matches ? 40 : 100;
-      return node.clientHeight < legend + 330 || node.clientWidth < side * 3 ? 20 : { top: 70, bottom: legend + (narrow.matches ? 90 : 30), left: side, right: side };
+      return node.clientHeight < legend + 330 || node.clientWidth < side * 3 ? 20 : { top: narrow.matches ? 104 : 70, bottom: legend + (narrow.matches ? 90 : 30), left: side, right: side };
     };
     const move = (target: Box, animate = !calm()) => {
       silent = true;

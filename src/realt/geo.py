@@ -260,12 +260,22 @@ _TAIL = re.compile(
 )
 
 
+# «Kato Paphos - Universal», «Peyia - Sea Caves»: после крупного района доски через тире называют его часть.
+_WIDE = frozenset({"kato-paphos", "peyia", "limassol-center"})
+_DETAIL = re.compile(r"\s+[-–]\s+(?P<place>[^,]+)")
+
+
 def titled(title: str | None, district: str | None) -> Area | None:
     """Район из заголовка. Доски часто пишут в адресе только «Limassol», а район — в заголовке."""
     if not title:
         return None
     if hit := find_area(title, district):
-        return None if is_landmark(title, title.find(hit.raw)) else hit.area
+        start = title.find(hit.raw)
+        if is_landmark(title, start):
+            return None
+        rest = _DETAIL.match(title, start + len(hit.raw)) if hit.area.id in _WIDE else None
+        closer = find_area(rest["place"], district) if rest else None
+        return closer.area if closer and rest and rest["place"].startswith(closer.raw) else hit.area
     tail = _TAIL.search(title)
     key = _norm(tail["place"]) if tail else ""
     return _exact().get((district, key)) if district and key not in TOO_BROAD else None
