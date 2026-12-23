@@ -237,8 +237,14 @@ export function synthetic({ count = 420, now = new Date(), stale = false } = {})
             `Обычная цена такого объекта — около ${expected.toLocaleString("ru-RU")} €.`,
           ],
           warnings: [...(o.vat === "extra" ? ["vat_extra"] : o.vat == null ? ["vat_unknown"] : []), ...(o.geo?.precision === "area" ? ["approx_location"] : [])],
-          refusal: null,
+          twins: null, refusal: null,
         };
+        // Каждая четвёртая дешёвая цена в придуманном районе обычна: рядом такое же за те же деньги.
+        if (v.verdict === "below") {
+          v.twins = { same: o.id % 4 ? 0 : 6, all: 20 };
+          if (!v.twins.same) v.reasons.push("Без поправок: дешевле нет ни одного из 20 таких же или более просторных в районе.");
+          else Object.assign(v, { verdict: "near", confidence: confidence === "high" ? "medium" : confidence, warnings: [...v.warnings, "usual_price"], reasons: [...v.reasons, "Почти за те же деньги рядом продают такое же или просторнее: 6 из 20. Значит, цена обычная, а не выгодная."] });
+        }
       }
     }
     card.valuation = v;
@@ -330,7 +336,7 @@ export function synthetic({ count = 420, now = new Date(), stale = false } = {})
         .map((card) => {
           const o = card.object;
           chosen.set(o.id, card);
-          const price = below(o) ? `на ${Math.abs(Math.round(o.valuation.diff_pct))} % дешевле ${o.valuation.n} похожих` : o.valuation.confidence === "low" ? "сравнение цены неточное" : `цена как у ${o.valuation.n} похожих`;
+          const price = below(o) ? `на ${Math.abs(Math.round(o.valuation.diff_pct))} % дешевле ${o.valuation.n} похожих` : o.valuation.confidence === "low" ? "сравнение цены неточное" : card.valuation.warnings.includes("usual_price") ? "цена обычная для района" : `цена как у ${o.valuation.n} похожих`;
           return { id: o.id, why: [code === "below" ? null : names[code], price].filter(Boolean).join(", ").replace(/^./, (x) => x.toUpperCase()) };
         }),
     })).filter((g) => g.items.length);
@@ -397,7 +403,7 @@ export function synthetic({ count = 420, now = new Date(), stale = false } = {})
     }),
   };
   return {
-    manifest: { contract: 1, revision: 3, vat: VAT, synthetic: true, generated_at: iso(now.getTime()), data_at: iso(dataAt.getTime()), stale_after_hours: 36, geo_source: "OpenStreetMap contributors, ODbL 1.0" },
+    manifest: { contract: 1, revision: 4, vat: VAT, synthetic: true, generated_at: iso(now.getTime()), data_at: iso(dataAt.getTime()), stale_after_hours: 36, geo_source: "OpenStreetMap contributors, ODbL 1.0" },
     objects: { objects: live.map((c) => c.object), aliases: { 900001: live[0].object.id } },
     areas: { areas, quality_weights: Object.fromEntries(QUALITY.map(([code, , , w]) => [code, w])) },
     market: { rows }, heat: { grid, price_eur: [120_000, 700_000], layers }, feed, trends: { series }, official, method, sources,

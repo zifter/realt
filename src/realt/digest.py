@@ -86,13 +86,19 @@ def where(item: Item) -> str:
 def known(db: sqlite3.Connection, moment: datetime) -> Analysis:
     """Всё, что известно об объектах: группа закрытая, поэтому факты берём и из источников, скрытых на сайте.
 
-    Иначе карточка пишет «НДС не указан», хотя у второго объявления того же объекта он назван.
+    Иначе карточка пишет «НДС не указан», хотя у второго объявления того же объекта он назван. Но оценка цены у
+    объекта одна: если он есть на сайте, берём ту, что там.
     """
     from realt.analytics import Analysis, analyse
 
-    site = analyse(db, moment).items
+    open_ = analyse(db, moment)
+    shown = {i for i, x in open_.items.items() if x.public}
     full = analyse(db, moment, [m.id for m in all_meta()]).items
-    return Analysis({i: replace(x, public=i in site and site[i].public) for i, x in full.items()}, moment)
+    return Analysis(
+        {i: replace(x, public=i in shown) for i, x in full.items()},
+        moment,
+        {i: v for i, v in open_.valuations.items() if i in shown},
+    )
 
 
 def tax_note(item: Item, pick: Pick) -> str:

@@ -249,6 +249,12 @@ def shares_wall(title: str) -> bool:
     return re.search(pattern, title, re.I) is not None
 
 
+def bedrooms_before_plus(title: str) -> int | None:
+    """«1+1», «2 + 1 Bedroom»: спальни и ещё одна комната без окна или кабинет. Число спален — до плюса."""
+    match = re.search(r"(?<![\d+/.])(\d)\s*\+\s*1(?![\d.])", title)
+    return int(match.group(1)) if match else None
+
+
 _BED_WORDS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6}
 
 

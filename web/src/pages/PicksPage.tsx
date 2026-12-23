@@ -120,12 +120,16 @@ function Pick({ item, card }: { item: FeedItem; card: FeedCard | undefined }) {
   );
 }
 
-function heldBack({ held: { cheap, unsure, usual, stale } }: FeedSlice): string {
+function heldBack({ held: { cheap, unsure, stale } }: FeedSlice): string {
   return [
     cheap ? `${num(cheap)} — слишком дёшево` : null, unsure ? `${num(unsure)} — сравнение неточное` : null,
-    usual ? `${num(usual)} — рядом есть такое же за те же деньги` : null, stale ? `${num(stale)} — давно не проверяли` : null,
+    stale ? `${num(stale)} — давно не проверяли` : null,
   ].filter(Boolean).join(", ");
 }
+
+/** У этих и в карточке вывод «как у похожих», поэтому среди «дешевле похожих» их нет. */
+const usualHere = ({ held: { usual } }: FeedSlice) =>
+  usual ? `Ещё ${count(usual, "вариант стоит", "варианта стоят", "вариантов стоят")} ниже середины похожих, но рядом почти за те же деньги есть такое же жильё. Это обычная цена, а не выгодная.` : null;
 
 function Rules({ file, district, slice }: { file: FeedFile; district: District; slice: FeedSlice | undefined }) {
   const held = slice && heldBack(slice);
@@ -134,6 +138,7 @@ function Rules({ file, district, slice }: { file: FeedFile; district: District; 
       <summary>Как отбираем</summary>
       <ul>{file.rules.map((rule) => <li key={rule}>{rule}</li>)}</ul>
       {slice && held ? <p>Выглядят дешевле похожих, но выгодными не названы: {held}. Они есть в <a href={listHref(district, slice, true)}>общем списке</a>.</p> : null}
+      {slice && usualHere(slice) ? <p>{usualHere(slice)}</p> : null}
     </details>
   );
 }
@@ -150,6 +155,7 @@ function Empty({ file, district, choice, slice }: { file: FeedFile; district: Di
       )}>
         <p>{slice?.checked ? `${DISTRICT[district]}: проверили ${checked(slice)}, отбор никто не прошёл.` : `${DISTRICT[district]}: такого жилья в продаже нет.`}</p>
         {held ? <p>Выглядят дешевле похожих, но выгодными не названы: {held}.</p> : null}
+        {slice && usualHere(slice) ? <p>{usualHere(slice)}</p> : null}
       </Notice>
       <Rules file={file} district={district} slice={undefined} />
     </>

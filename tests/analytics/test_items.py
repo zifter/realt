@@ -221,3 +221,12 @@ def test_tax_doubts_concern_only_new_homes(fields: dict[str, Any], likely: bool,
 def test_previous_price_carries_the_same_tax() -> None:
     assert item(1, price_eur=300_000, price_from=310_000, vat="extra").full_from == 368_900
     assert item(1, price_eur=300_000, price_from=310_000, vat=None).full_from == 310_000
+
+
+@pytest.mark.parametrize(
+    ("title", "said", "beds"),
+    [("1+1 Apartment", 2, 1), ("1+1 Apartment", 1, 1), ("1+1 Apartment", 3, 3), ("Apartment", 2, 2)],
+)
+def test_one_plus_one_is_one_bedroom(db: sqlite3.Connection, title: str, said: int, beds: int) -> None:
+    see(db, "offer", "a", D1, title=title, bedrooms=said)
+    assert only(db).bedrooms == beds

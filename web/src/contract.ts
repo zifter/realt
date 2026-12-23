@@ -86,7 +86,7 @@ export interface Export {
 export interface Manifest {
   contract: 1;
   /**
-   * Дополнение внутри версии: растёт, когда появляются необязательные поля. 1 — полная цена с НДС, 2 — карта цен, 3 — рекомендации. Нет поля — выгрузка без дополнений.
+   * Дополнение внутри версии: растёт, когда появляются необязательные поля. 1 — полная цена с НДС, 2 — карта цен, 3 — рекомендации, 4 — обычная цена и большая площадь в оценке. Нет поля — выгрузка без дополнений.
    */
   revision?: number;
   /**
@@ -375,8 +375,23 @@ export interface Valuation {
    */
   reasons: Text[];
   warnings: (
-    "vat_unknown" | "vat_extra" | "area_ambiguous" | "size_ambiguous" | "approx_location" | "size_missing" | "outlier"
+    | "vat_unknown"
+    | "vat_extra"
+    | "area_ambiguous"
+    | "size_ambiguous"
+    | "size_large"
+    | "usual_price"
+    | "approx_location"
+    | "size_missing"
+    | "outlier"
   )[];
+  /**
+   * Такое же или более просторное жильё того же района, без поправок: сколько всего (all) и сколько стоит почти столько же или меньше (same). Считается, когда цена выглядит низкой.
+   */
+  twins?: {
+    same: Count;
+    all: Count;
+  } | null;
   /**
    * Почему оценки нет. Заполнено только при verdict = insufficient.
    */

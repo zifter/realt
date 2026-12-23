@@ -21,7 +21,7 @@ def view(diff: float | None = -15, confidence: str = "high", **changes: Any) -> 
     verdict = "insufficient" if diff is None else "below" if diff < -7 else "above" if diff > 7 else "near"
     return {
         "verdict": verdict, "confidence": None if diff is None else confidence, "diff_pct": diff,
-        "n": 14, "refusal": "few_peers" if diff is None else None,
+        "n": 14, "refusal": "few_peers" if diff is None else None, "warnings": [], "twins": None,
     } | changes  # fmt: skip
 
 
@@ -105,6 +105,20 @@ def test_confidence_and_suspicion() -> None:
     assert sure > unsure
     assert choose((fresh(1), view(None, refusal="outlier"))) == []
     assert "почему так дёшево" in choose((fresh(1), view(-28)))[0].clarify
+
+
+def test_usual_price_earns_nothing_extra() -> None:
+    usual, near, below = (
+        choose((fresh(1), view(d, **more)))[0]
+        for d, more in ((-22, {"verdict": "near", "warnings": ["usual_price"]}), (-7, {}), (-22, {}))
+    )
+    assert usual.parts["price"] == near.parts["price"] < below.parts["price"]
+    assert "цена обычная для района" in usual.why.lower() and "дешевле" not in usual.why
+
+
+def test_large_area_is_a_question_to_the_seller() -> None:
+    (pick,) = choose((fresh(1), view(-15, warnings=["size_large"])))
+    assert "какая площадь без веранд" in pick.clarify
 
 
 def test_why_is_one_short_line() -> None:

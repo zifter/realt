@@ -176,8 +176,8 @@ function Worth({ v, o }: { v: Valuation; o: RealtObject }) {
     return () => { peers.value = new Set(); };
   }, [v]);
   const enough = v.verdict !== "insufficient";
-  // О налоге карточка уже сказала выше, второй раз не предупреждаем.
-  const warnings = v.warnings.filter((w) => !(w === "vat_extra" && taxed(o)) && !(w === "vat_unknown" && o.vat_likely));
+  // О налоге карточка уже сказала выше, об обычной цене — в пояснении: второй раз не предупреждаем.
+  const warnings = v.warnings.filter((w) => w !== "usual_price" && !(w === "vat_extra" && taxed(o)) && !(w === "vat_unknown" && o.vat_likely));
   return (
     <section class="block" aria-labelledby="h-worth">
       <h2 id="h-worth">{verdictText(v.verdict, v.diff_pct)}</h2>
