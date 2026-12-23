@@ -1,0 +1,260 @@
+from __future__ import annotations
+
+import math
+import random
+from dataclasses import replace
+
+import pytest
+
+from analytics.helpers import item, town
+from realt.analytics import value as v
+from realt.analytics.items import Item
+
+YEAR = 2026
+
+
+def judge(subject: Item, market: list[Item], noise: v.Noise | None = None) -> dict[str, object]:
+    return v.value(subject, v.Pool(market, YEAR), noise)
+
+
+@pytest.fixture(scope="module")
+def market() -> list[Item]:
+    return town()
+
+
+def typical(ident: int = 9001, **changes: object) -> Item:
+    """Новая квартира 80 м² по обычной для придуманного рынка цене: 4000 × 0,8^-0,25 × 80."""
+    return item(ident, **({"price_eur": 338_000} | changes))
+
+
+def test_model_recovers_known_rules(market: list[Item]) -> None:
+    model = v.fit(market, "apartment", YEAR)
+    assert model is not None
+    # Площадь и число спален растут вместе, поэтому проверяем их общий вклад.
+    small, large = (v.features(typical(covered_m2=m, bedrooms=b), YEAR) for m, b in ((60, 1), (110, 3)))
+    effect = sum(model.beta[k] * (large[k] - small[k]) for k in ("size", "beds"))
+    assert effect == pytest.approx(-0.25 * math.log(110 / 60), abs=0.05)
+    gap = model.areas["zakaki"] - model.areas["germasogeia"]
+    assert gap == pytest.approx(-0.223, abs=0.04)
+
+
+def test_usual_cheap_and_dear(market: list[Item]) -> None:
+    near = judge(typical(), market)
+    assert near["verdict"] == "near"
+    assert near["expected_eur"] == pytest.approx(338_000, rel=0.05)
+    assert near["level"] == "area"
+    cheap = judge(replace(typical(), price_eur=260_000), market)
+    dear = judge(replace(typical(), price_eur=430_000), market)
+    assert (cheap["verdict"], dear["verdict"]) == ("below", "above")
+    assert float(str(cheap["diff_pct"])) < -15
+
+
+def test_area_level_is_not_mistaken_for_a_bargain(market: list[Item]) -> None:
+    """Обычная цена дешёвого района — это «как у похожих», а не выгода."""
+    ordinary = replace(typical(), area_id="zakaki", price_eur=270_000)
+    assert judge(ordinary, market)["verdict"] == "near"
+
+
+@pytest.mark.parametrize(
+    ("changes", "code"),
+    [
+        ({"price_eur": None}, "no_price"),
+        ({"covered_m2": None}, "no_size"),
+        ({"kind": None}, "no_size"),
+        ({"area_id": None, "zone": None}, "no_area"),
+        ({"covered_m2": 1200}, "outlier"),
+        ({"price_eur": 900_000}, "outlier"),
+        ({"covered_m2": 260, "price_eur": 700_000}, "few_peers"),
+        ({"kind": "house"}, "few_peers"),
+    ],
+)
+def test_refusals(market: list[Item], changes: dict[str, object], code: str) -> None:
+    answer = judge(replace(typical(), **changes), market)  # type: ignore[arg-type]
+    assert answer["refusal"] == code
+    assert answer["verdict"] == "insufficient"
+    assert answer["diff_pct"] is None and answer["expected_eur"] is None and answer["confidence"] is None
+    assert answer["reasons"]
+
+
+def test_wide_spread_is_refused() -> None:
+    dice = random.Random(1)
+    market = [
+        item(k, price_eur=int(80 * dice.choice([1500, 2500, 4500, 8000]) * dice.uniform(0.9, 1.1)))
+        for k in range(1, 160)
+    ]
+    assert judge(typical(), market)["refusal"] == "wide_spread"
+
+
+def test_small_market_has_no_model() -> None:
+    assert v.fit(town(30), "apartment", YEAR) is None
+    assert judge(typical(), town(30))["refusal"] == "few_peers"
+
+
+def test_twins_and_project_clones_are_not_evidence(market: list[Item]) -> None:
+    """Сотня копий того же объекта и сотня одинаковых соседних квартир не меняют оценку."""
+    subject = replace(typical(), price_eur=260_000)
+    alone = judge(subject, market)
+    copies = [replace(subject, id=20_000 + k) for k in range(100)]
+    twins = judge(subject, [*market, *copies])
+    assert twins["verdict"] == alone["verdict"] == "below"
+    clones = [item(30_000 + k, price_eur=250_000, covered_m2=84, year_built=2026) for k in range(100)]
+    peers = v.Pool([*market, *clones], YEAR).similar(subject, v.fit(market, "apartment", YEAR))[1]  # type: ignore[arg-type]
+    assert sum(p.item.id >= 30_000 for p in peers) <= 1
+
+
+def test_closed_source_counts_but_is_not_shown(market: list[Item]) -> None:
+    closed = [replace(i, public=False) for i in market]
+    answer = judge(typical(), closed)
+    assert answer["n"] and not answer["peers"]
+    assert judge(typical(), market)["expected_eur"] == answer["expected_eur"]
+
+
+def test_subject_never_compared_with_itself(market: list[Item]) -> None:
+    answer = judge(market[0], market)
+    assert market[0].id not in {p["id"] for p in answer["peers"]}  # type: ignore[union-attr,index]
+
+
+def test_result_does_not_depend_on_order(market: list[Item]) -> None:
+    mixed = list(market)
+    random.Random(3).shuffle(mixed)
+    one, two = v.value_all(market, YEAR), v.value_all(mixed, YEAR)
+    for ident, answer in one.items():
+        assert two[ident]["verdict"] == answer["verdict"]
+        assert two[ident]["diff_pct"] == pytest.approx(answer["diff_pct"], abs=0.11)
+
+
+def test_removed_objects_are_neither_valued_nor_compared(market: list[Item]) -> None:
+    gone = [replace(i, id=i.id + 5000, status="removed", price_eur=(i.price_eur or 0) // 2) for i in market]
+    both = v.value_all([*market, *gone], YEAR)
+    assert both == v.value_all(market, YEAR)
+
+
+def test_noisy_segment_needs_a_bigger_gap(market: list[Item]) -> None:
+    subject = replace(typical(), price_eur=285_000)
+    assert judge(subject, market)["verdict"] == "below"
+    unsure = judge(subject, market, noise=v.Noise(22.0, 0.0, 22.0))
+    assert (unsure["verdict"], unsure["confidence"]) == ("near", "low")
+    assert any("ошибается" in str(line) for line in unsure["reasons"])  # type: ignore[union-attr]
+
+
+def test_missing_facts_lower_confidence(market: list[Item]) -> None:
+    full = judge(typical(), market)
+    blank = judge(typical(vat=None, condition=None, year_built=None), market)
+    order = ["low", "medium", "high"]
+    assert order.index(str(blank["confidence"])) < order.index(str(full["confidence"]))
+    assert "vat_unknown" in blank["warnings"]  # type: ignore[operator]
+
+
+def test_source_with_wider_area_definition_is_corrected() -> None:
+    """Источник, который пишет площадь с верандами, не должен выглядеть дешёвым."""
+    market = town(300)
+    wide = [
+        replace(i, id=i.id + 1000, covered_m2=round((i.covered_m2 or 0) * 1.3, 1), size_source="option")
+        for i in town(120, seed=11)
+    ]
+    subject = typical(covered_m2=104, size_source="option")
+    answer = judge(subject, [*market, *wide])
+    assert answer["verdict"] == "near"
+    assert "area_ambiguous" in answer["warnings"]  # type: ignore[operator]
+    assert any("с верандами" in str(line) for line in answer["reasons"])  # type: ignore[union-attr]
+
+
+def test_cheap_source_is_not_mistaken_for_wide_areas() -> None:
+    """Площадь обычная, а цены всего источника ниже на 20 %: площадь не трогаем и не объявляем всё выгодным."""
+    market = town(300)
+    cheap = [
+        replace(i, id=i.id + 1000, price_eur=round((i.price_eur or 0) * 0.8), size_source="option")
+        for i in town(120, seed=11)
+    ]
+    assert v.inflation([*market, *cheap]) == {}
+    usual = judge(typical(price_eur=270_000, size_source="option"), [*market, *cheap])
+    assert usual["verdict"] == "near"
+    assert "area_ambiguous" not in usual["warnings"]  # type: ignore[operator]
+    assert any("Цены у этого источника" in str(line) for line in usual["reasons"])  # type: ignore[union-attr]
+    assert judge(typical(price_eur=215_000, size_source="option"), [*market, *cheap])["verdict"] == "below"
+
+
+def test_size_correction_disappears_with_its_cause() -> None:
+    """Источник начал писать площадь без веранд: оценка та же, поправки и пояснения больше нет."""
+    market, other = town(300), [replace(i, id=i.id + 1000, size_source="option") for i in town(120, seed=11)]
+    wide = [replace(i, covered_m2=round((i.covered_m2 or 0) * 1.3, 1)) for i in other]
+    before = judge(typical(covered_m2=104, size_source="option"), [*market, *wide])
+    after = judge(typical(covered_m2=80, size_source="option"), [*market, *other])
+    assert after["expected_eur"] == pytest.approx(before["expected_eur"], rel=0.05)
+    assert "area_ambiguous" in before["warnings"] and "area_ambiguous" not in after["warnings"]  # type: ignore[operator]
+
+
+def test_holdout_error_is_close_to_the_noise_we_added(market: list[Item]) -> None:
+    misses = v.holdout(market, YEAR)
+    rows = {(r["district"], r["kind"]): r for r in v.check(misses)}
+    assert 2 < rows[None, None]["median_ape"] < 6  # шум 5 %, его половина — около 3,4 %
+    assert rows["paphos", None]["median_ape"] is None and rows["paphos", None]["refused_share"] is None
+    assert v.noise_by(misses).keys() == {("limassol", "apartment")}
+
+
+def test_holdout_only_checks_the_target_range(market: list[Item]) -> None:
+    assert all(m.item.in_range for m in v.holdout(market, YEAR))
+
+
+def test_no_comparison_across_the_whole_district(market: list[Item]) -> None:
+    """В поясе похожих нет, зато в округе полно: отказ, а не сравнение деревни с городом."""
+    answer = judge(typical(area_id="omodos", zone="mountains"), market)
+    assert (answer["refusal"], answer["n"]) == ("few_peers", 0)
+
+
+def test_big_adjustments_lower_confidence(market: list[Item]) -> None:
+    near = v.Peer(market[0], 1.0, 4000, (0.02, -0.03))
+    far = v.Peer(market[1], 1.0, 4000, (0.30, -0.20))
+    subject = typical()
+    assert v.stretch([near]) == pytest.approx(0.05)
+    assert v.confidence(subject, "area", [near] * 15, 0.1) == "high"
+    assert v.confidence(subject, "area", [near, near, far] * 5, 0.1) == "medium"
+    assert v.confidence(subject, "area", [far] * 15, 0.1) == "low"
+
+
+def test_resale_against_new_builds_is_marked() -> None:
+    market = [replace(i, condition="new", year_built=2026, vat="extra") for i in town()]
+    answer = judge(typical(condition="resale", year_built=2024, vat="none"), market)
+    assert answer["confidence"] == "low"
+    assert any("сравнение неточное" in str(line) for line in answer["reasons"])  # type: ignore[union-attr]
+
+
+def test_huge_gap_is_never_high_confidence(market: list[Item]) -> None:
+    close, huge = (judge(replace(typical(), price_eur=p), market) for p in (290_000, 215_000))
+    assert (close["verdict"], close["confidence"]) == ("below", "high")
+    assert (huge["verdict"], huge["confidence"]) == ("below", "medium")
+    assert any("Отличие большое" in str(line) for line in huge["reasons"])  # type: ignore[union-attr]
+
+
+def test_text_matches_the_range(market: list[Item]) -> None:
+    """Цена вышла за диапазон меньше чем на ошибку сравнения: вывод «как у похожих», но диапазон не приписываем."""
+    answer = judge(replace(typical(), price_eur=375_000), market, noise=v.Noise(15.0, 0.0, 15.0))
+    assert answer["verdict"] == "near" and answer["range_eur"][1] < 375_000  # type: ignore[index]
+    assert any("немного за пределами" in str(line) for line in answer["reasons"])  # type: ignore[union-attr]
+    assert "Цена в обычном диапазоне похожих." in judge(typical(), market)["reasons"]  # type: ignore[operator]
+
+
+def test_usual_shift_is_not_a_bargain(market: list[Item]) -> None:
+    """Если в группе ожидаемая цена обычно завышена на 25 %, то минус 20 % — это норма, а не выгода."""
+    assert v.gates(None) == (-v.MIN_GAP, v.MIN_GAP)
+    floor, ceiling = v.gates(v.Noise(26.0, 25.0, 10.0))
+    assert floor == pytest.approx(-0.30) and ceiling == v.MIN_GAP
+    subject = replace(typical(), price_eur=270_000)
+    assert judge(subject, market)["verdict"] == "below"
+    answer = judge(subject, market, noise=v.Noise(26.0, 25.0, 10.0))
+    assert answer["verdict"] == "near"
+    assert any("обычно завышена" in str(line) for line in answer["reasons"])  # type: ignore[union-attr]
+
+
+def test_noise_separates_shift_from_spread() -> None:
+    errors = [0.20 + 0.01 * (k % 5 - 2) for k in range(25)]
+    noise = v.noise_by([v.Miss(item(k), e, "low") for k, e in enumerate(errors)])["limassol", "apartment"]
+    assert noise.error == pytest.approx(20) and noise.shift == pytest.approx(20)
+    assert noise.spread == pytest.approx(100 * 0.01 / 1.2, abs=0.01)
+    assert v.noise_by([v.Miss(item(k), 0.1, "low") for k in range(5)]) == {}
+
+
+def test_money_looks_like_on_the_site(market: list[Item]) -> None:
+    assert v.money(365_000) == "365\u202f000\u00a0€"
+    texts = " ".join(map(str, judge(typical(), market)["reasons"]))  # type: ignore[call-overload]
+    assert "338\u202f000\u00a0€" in texts and "€3" not in texts

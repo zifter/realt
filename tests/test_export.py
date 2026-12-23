@@ -1,0 +1,138 @@
+"""Выгрузка целиком: база → аналитика → файлы контракта. Нужны ветки аналитики и сайта."""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+import pytest
+from conftest import crawled
+
+from realt import dedupe
+from realt.ingest import Ingest
+from realt.jobs import StepFailed
+from realt.model import Gone, Observation
+
+analytics = pytest.importorskip("realt.analytics")
+from realt.export import Exporter  # noqa: E402
+
+SCHEMA = Path(__file__).resolve().parents[1] / "contracts/export.schema.json"
+T1, T2 = "2026-01-01T07:00:00+00:00", "2026-01-02T07:00:00+00:00"
+NOW = datetime(2026, 1, 3, 7, tzinfo=UTC)
+FLAT: dict[str, Any] = {
+    "title": "Секретный заголовок про квартиру у моря", "seller": "Агентство Имя", "photo_url": "https://example.org/photo.jpg",
+    "district": "paphos", "kind": "apartment", "bedrooms": 2, "price_eur": 300_000, "covered_m2": 85, "area_raw": "Tala",
+}  # fmt: skip
+
+
+def put(db: sqlite3.Connection, source: str, key: str, at: str = T1, **fields: Any) -> int:
+    obs = Observation(source=source, key=key, url=f"https://example.org/{source}/{key}")
+    for name, value in (FLAT | fields).items():
+        obs.add(name, value)
+    return Ingest(db, None).observe(obs, at)
+
+
+def export(db: sqlite3.Connection, folder: Path) -> dict[str, Any]:
+    if not db.execute("SELECT 1 FROM run WHERE kind='collect'").fetchone():
+        crawled(db, T1, T2)
+        # Прогон без обхода каталогов свежести не добавляет.
+        db.execute(
+            "INSERT INTO run(kind, started_at, finished_at, status) VALUES ('collect', ?, '2099', 'ok')",
+            (T2,),
+        )
+    dedupe.run(db)
+    Exporter(db, analytics.analyse(db, NOW), NOW).write(folder)
+    data: dict[str, Any] = {p.stem: json.loads(p.read_text()) for p in folder.glob("*.json")}
+    data["files"] = {int(p.stem): json.loads(p.read_text()) for p in (folder / "objects").glob("*.json")}
+    return data
+
+
+def test_history_and_sources_reach_the_card(db: sqlite3.Connection, tmp_path: Path) -> None:
+    put(db, "vivo", "1")
+    put(db, "offer", "9")
+    dedupe.run(db)  # склеены до изменения цены и остаются вместе после него
+    put(db, "vivo", "1", T2, price_eur=290_000)
+    data = export(db, tmp_path / "out")
+    [brief] = data["objects"]["objects"]
+    assert (brief["price_eur"], brief["sources"], brief["listed_at"]) == (290_000, ["offer", "vivo"], None)
+    card = data["files"][brief["id"]]
+    assert [p["price_eur"] for p in card["prices"]] == [300_000, 300_000, 290_000]
+    assert [e["kind"] for e in card["events"]] == ["new", "new", "price_down"]
+    assert data["manifest"]["data_at"] == T2
+    assert brief["geo"]["precision"] == "area"
+    price = next(f for f in card["facts"] if f["field"] == "price_eur")
+    assert (price["value"], price["others"]) == (290_000, [{"source": "offer", "value": 300_000}])
+
+
+def test_closed_source_and_private_fields_never_leak(db: sqlite3.Connection, tmp_path: Path) -> None:
+    put(db, "vivo", "1")
+    put(db, "fox", "hidden-1", price_eur=300_000)
+    put(db, "fox", "hidden-2", price_eur=222_000, covered_m2=60)
+    data = export(db, tmp_path / "out")
+    dump = "".join(p.read_text() for p in (tmp_path / "out").rglob("*.json"))
+    for word in ("example.org/fox", "hidden-", "Секретный", "Агентство Имя", "photo.jpg", "222000"):
+        assert word not in dump
+    assert len(data["files"]) == 1
+
+
+def test_removed_object_keeps_its_page(db: sqlite3.Connection, tmp_path: Path) -> None:
+    put(db, "vivo", "1")
+    gone = put(db, "kadis", "2", bedrooms=3)
+    Ingest(db, None).gone(gone, Gone(reason="sold"), T2)
+    data = export(db, tmp_path / "out")
+    assert len(data["objects"]["objects"]) == 1
+    [page] = [f for f in data["files"].values() if f["object"]["status"] == "removed"]
+    assert page["valuation"]["refusal"] == "removed"
+    assert page["events"][-1]["kind"] == "removed"
+
+
+def test_live_object_outside_the_list_has_no_page(db: sqlite3.Connection, tmp_path: Path) -> None:
+    """Контракт: страница без места в списке бывает только у снятых."""
+    put(db, "vivo", "1")
+    put(db, "vivo", "2", bedrooms=3)
+    put(db, "vivo", "2", T2, bedrooms=3, price_eur=470_000)
+    lost = put(db, "vivo", "3", "2025-11-01T07:00:00+00:00", bedrooms=1)
+    Ingest(db, None).unconfirmed(lost, T1, "HTTP 503")
+    data = export(db, tmp_path / "out")
+    assert [o["id"] for o in data["objects"]["objects"]] == list(data["files"])
+    assert len(data["files"]) == 1
+
+
+def test_merged_number_becomes_alias(db: sqlite3.Connection, tmp_path: Path) -> None:
+    put(db, "vivo", "1")
+    put(db, "offer", "9")
+    data = export(db, tmp_path / "out")
+    [[old, new]] = data["objects"]["aliases"].items()
+    assert int(old) not in data["files"] and new in data["files"]
+
+
+def test_empty_result_does_not_replace_previous(db: sqlite3.Connection, tmp_path: Path) -> None:
+    put(db, "vivo", "1")
+    export(db, tmp_path / "out")
+    db.execute("UPDATE listing SET status='removed'")
+    with pytest.raises(StepFailed):
+        export(db, tmp_path / "out")
+    assert json.loads((tmp_path / "out/objects.json").read_text())["objects"]
+
+
+@pytest.mark.skipif(not SCHEMA.exists(), reason="контракт лежит в ветке сайта")
+def test_files_match_contract(db: sqlite3.Connection, tmp_path: Path) -> None:
+    from jsonschema import Draft202012Validator
+
+    for n in range(30):
+        put(db, "vivo", str(n), price_eur=250_000 + 3_000 * n, covered_m2=70 + n, area_raw="Tala")
+    put(db, "offer", "1", kind="house", plot_m2=300, lat=34.837, lng=32.43)
+    Ingest(db, None).gone(put(db, "kadis", "2", bedrooms=3), Gone(reason="sold"), T2)
+    data = export(db, tmp_path / "out")
+    schema = json.loads(SCHEMA.read_text())
+    files = {k: v for k, v in data.items() if k != "files"}
+    for name, content in [*files.items(), *(("object", f) for f in data["files"].values())]:
+        rule = {"$defs": schema["$defs"], **schema["properties"][name]}
+        errors = [
+            f"{name}: {list(e.path)}: {e.message}"[:300]
+            for e in Draft202012Validator(rule).iter_errors(content)
+        ]
+        assert not errors, errors[:3]

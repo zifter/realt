@@ -1,0 +1,188 @@
+"""Когда пропажа из каталога считается пропажей: придуманный источник вместо сети."""
+
+from __future__ import annotations
+
+import sqlite3
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import httpx
+import pytest
+
+from realt import collect as collector
+from realt.collect import Crawl, Limits
+from realt.db import connect
+from realt.http import Client, FetchError
+from realt.ingest import Ingest
+from realt.jobs import StepFailed
+from realt.model import Gone, ListPage, Observation, Segment, SourceMeta
+from realt.sources.base import Source
+
+
+class Shop(Source):
+    meta = SourceMeta(
+        id="shop", name="Shop", kind="agency", homepage="https://shop.test", public=True, policy="-", checked_on="2026-01-01"
+    )  # fmt: skip
+    hosts = frozenset({"shop.test"})
+    with_context = False
+    detail_budget = 100
+
+    def __init__(self) -> None:
+        self.catalog: dict[str, int] = {}
+        self.details: dict[str, Observation | Gone | Exception] = {}
+        self.broken = False
+        self.total: int | None = None
+        self.opened: list[str] = []
+
+    def segments(self) -> list[Segment]:
+        return [self._segment("paphos", "apartment", 200_000, 450_000, every_hours=0)]
+
+    def card(self, key: str, price: int) -> Observation:
+        obs = Observation(source="shop", key=key, url=f"https://shop.test/{key}")
+        for name, value in {"price_eur": price, "bedrooms": 2, "district": "paphos"}.items():
+            obs.add(name, value)
+        return obs
+
+    def scan(self, client: Client, segment: Segment) -> Iterator[ListPage]:
+        cards = [self.card(k, p) for k, p in self.catalog.items()]
+        yield ListPage(observations=cards[:20], total=self.total or len(cards), cards=len(cards[:20]))
+        if self.broken:
+            raise FetchError("HTTP 502")
+        yield ListPage(observations=cards[20:], cards=len(cards[20:]))
+
+    def detail(self, client: Client, key: str, url: str) -> Observation | Gone:
+        self.opened.append(key)
+        answer = self.details.get(key, self.card(key, self.catalog.get(key, 300_000)))
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+
+@pytest.fixture
+def shop() -> Shop:
+    source = Shop()
+    source.catalog = {str(n): 300_000 for n in range(12)}
+    return source
+
+
+def crawl(db: sqlite3.Connection, shop: Shop) -> Ingest:
+    run = db.execute("INSERT INTO run(kind, started_at) VALUES ('collect', 'x')").lastrowid
+    ingest = Ingest(db, run)
+    transport = httpx.MockTransport(lambda _: httpx.Response(404))
+    client = Client(db, "shop", shop.hosts, transport=transport, sleep=lambda _: None)
+    db.execute("UPDATE listing SET last_seen='2020-01-01T00:00:00+00:00', next_check_at=NULL")
+    shop.opened.clear()
+    Crawl(db, shop, ingest, Limits(), client).run()
+    return ingest
+
+
+def status(db: sqlite3.Connection, key: str) -> str:
+    return str(db.execute("SELECT status FROM listing WHERE key=?", (key,)).fetchone()[0])
+
+
+def test_second_run_finds_nothing_new(db: sqlite3.Connection, shop: Shop) -> None:
+    crawl(db, shop)
+    before = db.execute("SELECT COUNT(*) FROM event").fetchone()[0]
+    again = crawl(db, shop)
+    assert (again.count.new, again.count.changed, again.count.details) == (0, 0, 0)
+    assert db.execute("SELECT COUNT(*) FROM event").fetchone()[0] == before
+
+
+def test_vanished_card_is_asked_before_removal(db: sqlite3.Connection, shop: Shop) -> None:
+    crawl(db, shop)
+    for key in ("0", "1", "2"):
+        del shop.catalog[key]
+    shop.details = {"0": Gone(reason="http_410"), "1": FetchError("HTTP 503")}
+    crawl(db, shop)
+    assert [status(db, k) for k in ("0", "1", "2", "3")] == ["removed", "missing", "active", "active"]
+
+
+def test_removed_card_is_not_asked_again(db: sqlite3.Connection, shop: Shop) -> None:
+    crawl(db, shop)
+    del shop.catalog["0"]
+    shop.details = {"0": Gone(reason="http_404")}
+    crawl(db, shop)
+    crawl(db, shop)
+    assert shop.opened == []
+
+
+@pytest.mark.parametrize("failure", ["broken", "short"])
+def test_incomplete_catalog_proves_nothing(db: sqlite3.Connection, shop: Shop, failure: str) -> None:
+    crawl(db, shop)
+    del shop.catalog["0"]
+    shop.details = {"0": Gone(reason="http_404")}
+    if failure == "broken":
+        shop.broken = True
+    else:
+        shop.total = 100
+    with pytest.raises(FetchError):  # обойти не удалось ничего — это сбой прогона, а не успех
+        crawl(db, shop)
+    assert status(db, "0") == "active"
+
+
+def test_sudden_shrink_is_a_failure_until_confirmed(db: sqlite3.Connection, shop: Shop) -> None:
+    crawl(db, shop)
+    shop.catalog = {"11": 300_000}
+    shop.details = {str(n): Gone(reason="http_404") for n in range(11)}
+    with pytest.raises(FetchError, match="сократился"):
+        crawl(db, shop)
+    assert status(db, "0") == "active"
+    crawl(db, shop)
+    assert status(db, "0") == "removed"
+
+
+def test_price_outside_segment_is_not_stored(db: sqlite3.Connection, shop: Shop) -> None:
+    shop.catalog["99"] = 900_000
+    crawl(db, shop)
+    assert db.execute("SELECT 1 FROM listing WHERE key='99'").fetchone() is None
+
+
+def test_unreadable_cards_do_not_loop_forever(db: sqlite3.Connection, shop: Shop) -> None:
+    shop.details = {k: FetchError("разбор") for k in shop.catalog}
+    ingest: Any = crawl(db, shop)
+    assert len(shop.opened) == 8
+    assert ingest.count.errors
+
+
+def test_card_shown_by_catalog_is_not_removed(db: sqlite3.Connection, shop: Shop) -> None:
+    """Каталог показывает, карточка говорит «снято»: верим каталогу и спросим ещё раз позже."""
+    shop.details = {"3": Gone(reason="redirect_to_catalog")}
+    crawl(db, shop)
+    crawl(db, shop)
+    assert status(db, "3") == "active"
+    assert db.execute("SELECT COUNT(*) FROM event WHERE kind IN ('removed','returned')").fetchone()[0] == 0
+
+
+def test_site_that_denies_everything_removes_nothing(db: sqlite3.Connection, shop: Shop) -> None:
+    shop.catalog = {str(n): 300_000 for n in range(30)}
+    crawl(db, shop)
+    for n in range(10):
+        del shop.catalog[str(n)]
+    shop.details = {str(n): Gone(reason="http_404") for n in range(30)}
+    ingest = crawl(db, shop)
+    assert ingest.count.removed == 0
+    assert any("подряд" in e for e in ingest.count.errors)
+    # Контрольная карточка открывается — значит, десять снятых настоящие.
+    shop.details = {str(n): Gone(reason="http_404") for n in range(10)}
+    assert crawl(db, shop).count.removed == 10
+
+
+def test_bug_in_one_card_does_not_stop_the_source(db: sqlite3.Connection, shop: Shop) -> None:
+    shop.details = {"5": AttributeError("новая вёрстка")}
+    ingest = crawl(db, shop)
+    assert (ingest.count.details, ingest.count.detail_errors) == (11, 1)
+    assert db.execute("SELECT detail_attempts FROM listing WHERE key='5'").fetchone()[0] == 1
+
+
+def test_dead_network_is_not_success(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, shop: Shop) -> None:
+    path = tmp_path / "x.sqlite3"
+    monkeypatch.setattr(collector, "WEB", {"shop": lambda: shop})
+    monkeypatch.setattr(shop, "scan", lambda *_: (_ for _ in ()).throw(FetchError("ConnectError")))
+    assert collector.collect(path, ["shop"])["status"] == "failed"
+    db = connect(path)
+    row = db.execute("SELECT last_ok_at, last_error FROM source_state WHERE source='shop'").fetchone()
+    assert row["last_ok_at"] is None and "ConnectError" in row["last_error"]
+    db.close()
+    with pytest.raises(StepFailed, match="нет такого источника"):
+        collector.collect(path, ["shopp"])
