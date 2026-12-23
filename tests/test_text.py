@@ -86,3 +86,34 @@ def test_distance_to_sea_is_plausible() -> None:
 def test_bedrooms(raw: str, value: int | None) -> None:
     hit = text.bedrooms(raw)
     assert (hit.value if hit else None) == value
+
+
+@pytest.mark.parametrize(
+    ("title", "kind", "shared"),
+    [
+        ("3 Bed Semi- Detached House", "semi_detached", True),
+        ("Three bedroom semi - detached villa", "semi_detached", True),
+        ("Link-detached house", "semi_detached", True),
+        ("Modern Townhouse", "townhouse", True),
+        ("3 Bed Detached Villa with pool", "villa", False),
+        ("Detached house", "detached", False),
+    ],
+)
+def test_house_with_a_shared_wall(title: str, kind: str, shared: bool) -> None:
+    found = text.subtype(title, "house")
+    assert found is not None and found.value == kind
+    assert text.shares_wall(title) is shared
+
+
+@pytest.mark.parametrize(
+    ("title", "area"),
+    [
+        ("House in Koloni, Geroskipou", "koloni"),
+        ("Apartment near Coral Bay", None),  # ориентир, а не место
+        ("Two bedroom apartment for sale", None),
+        (None, None),
+    ],
+)
+def test_area_named_in_a_title(title: str | None, area: str | None) -> None:
+    found = geo.titled(title, "paphos")
+    assert (found and found.id) == area

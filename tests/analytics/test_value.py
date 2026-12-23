@@ -155,7 +155,7 @@ def test_source_with_wider_area_definition_is_corrected() -> None:
     subject = typical(covered_m2=104, size_source="option")
     answer = judge(subject, [*market, *wide])
     assert answer["verdict"] == "near"
-    assert "area_ambiguous" in answer["warnings"]  # type: ignore[operator]
+    assert "size_ambiguous" in answer["warnings"]  # type: ignore[operator]
     assert any("с верандами" in str(line) for line in answer["reasons"])  # type: ignore[union-attr]
 
 
@@ -169,7 +169,7 @@ def test_cheap_source_is_not_mistaken_for_wide_areas() -> None:
     assert v.inflation([*market, *cheap]) == {}
     usual = judge(typical(price_eur=270_000, size_source="option"), [*market, *cheap])
     assert usual["verdict"] == "near"
-    assert "area_ambiguous" not in usual["warnings"]  # type: ignore[operator]
+    assert "size_ambiguous" not in usual["warnings"]  # type: ignore[operator]
     assert any("Цены у этого источника" in str(line) for line in usual["reasons"])  # type: ignore[union-attr]
     assert judge(typical(price_eur=215_000, size_source="option"), [*market, *cheap])["verdict"] == "below"
 
@@ -181,7 +181,7 @@ def test_size_correction_disappears_with_its_cause() -> None:
     before = judge(typical(covered_m2=104, size_source="option"), [*market, *wide])
     after = judge(typical(covered_m2=80, size_source="option"), [*market, *other])
     assert after["expected_eur"] == pytest.approx(before["expected_eur"], rel=0.05)
-    assert "area_ambiguous" in before["warnings"] and "area_ambiguous" not in after["warnings"]  # type: ignore[operator]
+    assert "size_ambiguous" in before["warnings"] and "size_ambiguous" not in after["warnings"]  # type: ignore[operator]
 
 
 def test_holdout_error_is_close_to_the_noise_we_added(market: list[Item]) -> None:
@@ -326,3 +326,45 @@ def test_never_more_reasons_than_the_contract_allows(market: list[Item]) -> None
     subject = typical(price_eur=230_000, vat=None, condition=None, year_built=None, area_conflict=True)
     answer = judge(subject, market, noise=v.Noise(15.0, 12.0, 2.0))
     assert len(answer["reasons"]) <= v.MAX_REASONS  # type: ignore[arg-type]
+
+
+def test_half_a_house_is_not_compared_with_detached_houses() -> None:
+    home = {"kind": "house", "covered_m2": 150, "bedrooms": 3, "plot_m2": 300}
+    whole = item(1, subtype="detached", **home)
+    half = item(2, subtype="semi_detached", **home)
+    said = item(3, subtype="villa", shares_wall=True, **home)  # «Semi-detached villa»
+    plain = item(4, subtype=None, **home)
+    assert v.other_walls(whole, half) and v.other_walls(whole, said)
+    assert not v.other_walls(half, said) and not v.other_walls(plain, half), "вид не назван — не судим"
+    assert item(5).attached is None, "квартиру домом не меряем"
+
+
+def test_houses_get_peers_with_the_same_walls() -> None:
+    whole = [
+        replace(
+            i, id=i.id + 10_000, kind="house", subtype="detached", covered_m2=150, plot_m2=300, price_eur=p
+        )
+        for i, p in ((i, 480_000 + 1_000 * (i.id % 40)) for i in town())
+    ]
+    halves = [
+        replace(i, id=i.id + 10_000, subtype="semi_detached", price_eur=(i.price_eur or 0) - 150_000)
+        for i in whole[::2]
+    ]
+    market = [*whole, *halves]
+    answer = judge(replace(halves[0], id=1), market)
+    peers = {p["id"] for p in answer["peers"]}  # type: ignore[attr-defined]
+    assert peers and peers <= {i.id for i in halves}
+    assert answer["verdict"] == "near", "рядом с отдельными домами половина выглядела бы выгодной"
+
+
+def test_another_area_in_the_title_lowers_confidence(market: list[Item]) -> None:
+    """Цена обычна для Закаки, где дешевле, но в поле района стоит Гермасойя."""
+    subject = typical(area_id="germasogeia", price_eur=275_000)
+    plain = judge(subject, market)
+    assert plain["verdict"] == "below" and plain["confidence"] != "low"
+    named = judge(replace(subject, named_areas=("zakaki",)), market)
+    assert named["confidence"] == "low" and "area_ambiguous" in named["warnings"]  # type: ignore[operator]
+    assert any("В заголовке назван другой район" in line for line in named["reasons"])  # type: ignore[attr-defined]
+    # Вывод одинаков с любым из районов — сомневаться не в чем.
+    cheap = replace(subject, price_eur=338_000, area_id="zakaki", named_areas=("zakaki",))
+    assert judge(cheap, market)["confidence"] != "low"

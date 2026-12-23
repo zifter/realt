@@ -24,6 +24,7 @@ from realt import geo, vat
 from realt.model import ORIGIN_RANK
 from realt.sources.base import CORE
 from realt.sources.registry import public_ids
+from realt.sources.text import shares_wall
 
 ALIVE = {"active": 2, "missing": 1, "removed": 0}
 # Площадь у разных источников расходится сильнее — вероятно, где-то крытая, а где-то общая.
@@ -78,6 +79,8 @@ class Item:
     returned_at: str | None
     area_conflict: bool
     public: bool
+    shares_wall: bool = False  # так сказано в заголовке; вид дома — в attached
+    named_areas: tuple[str, ...] = ()  # другие районы, названные в заголовках объявлений
     seller: str | None = None  # кто разместил: нужно для разнообразия подборки, в выгрузку не идёт
     tracks: tuple[Track, ...] = field(repr=False, default=())
 
@@ -110,6 +113,15 @@ class Item:
         с «+ НДС» у других источников при той же цене, а цены таких объектов стоят на уровне цен без налога.
         """
         return self.vat == "included" and self.new_build is True
+
+    @property
+    def attached(self) -> bool | None:
+        """Дом с общей стеной. None — не сказано или это квартира."""
+        if self.kind != "house":
+            return None
+        if self.shares_wall or self.subtype in ("maisonette", "townhouse", "semi_detached"):
+            return True
+        return False if self.subtype in ("detached", "villa", "bungalow") else None
 
     @property
     def in_range(self) -> bool:
@@ -215,6 +227,8 @@ def merge(
     district, area = place({name: get(name) for name in ("area_raw", "district", "lat", "lng")})
     if district is None:
         return None
+    titles = [str(v) for r in rows for name, _, v, _ in facts.get(r["id"], ()) if name == "title"]
+    named = {hit.id for title in titles if area and (hit := geo.titled(title, area.district))}
     seen = [_appeared(r, facts.get(r["id"], ()), baseline) for r in rows]
     alive = [r for r in rows if r["status"] != "removed"]
     return Item(
@@ -246,6 +260,8 @@ def merge(
         returned_at=max((returned[r["id"]] for r in rows if r["id"] in returned), default=None),
         area_conflict=bool(sizes) and max(sizes) > min(sizes) * (1 + AREA_CONFLICT),
         public=rows[0]["source"] in public,
+        shares_wall=any(map(shares_wall, titles)),
+        named_areas=tuple(sorted(named - {area.id})) if area else (),
         seller=get("seller"),
         tracks=tuple(
             Track(r["id"], r["source"], r["status"], r["first_seen"], r["last_seen"], tuple(prices[r["id"]]))

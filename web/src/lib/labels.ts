@@ -32,7 +32,8 @@ export const FACTOR: Record<Valuation["factors"][number]["code"], string> = {
 export const WARNING: Record<Valuation["warnings"][number], string> = {
   vat_unknown: "Неизвестно, входит ли НДС в цену. С НДС объект может оказаться дороже.",
   vat_extra: "НДС не входит в цену из объявления.",
-  area_ambiguous: "Район назван неточно, сравнение могло взять соседний.",
+  area_ambiguous: "В поле района и в заголовке названы разные места.",
+  size_ambiguous: "Источники понимают площадь по-разному, цена м² может быть неточной.",
   approx_location: "Точного места нет, сравнение идёт по району.",
   size_missing: "Площадь неизвестна.",
   outlier: "Цена сильно выбивается. Возможно, в объявлении ошибка.",

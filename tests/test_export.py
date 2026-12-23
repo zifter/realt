@@ -127,9 +127,13 @@ def test_feed_links_to_the_offer_with_the_shown_price(db: sqlite3.Connection, tm
     put(db, "offer", "good", T1, **good | {"price_eur": 270_000})
     data = export(db, tmp_path / "out")
     paphos, limassol = data["feed"]["cities"]
-    assert limassol["groups"] == [] and paphos["checked"] == len(data["objects"]["objects"])
-    items = [i for group in paphos["groups"] for i in group["items"]]
-    choice = next(i for i in items if i["object"]["price_eur"] == 262_000)
+    assert all(s["groups"] == [] for s in limassol["slices"])
+    common = paphos["slices"][0]
+    assert (common["kind"], common["beds"]) == (None, None)
+    assert common["checked"] == len(data["objects"]["objects"])
+    choice = next(c for c in data["feed"]["cards"] if c["object"]["price_eur"] == 262_000)
+    shown = {i["id"] for s in paphos["slices"] for group in s["groups"] for i in group["items"]}
+    assert shown == {c["object"]["id"] for c in data["feed"]["cards"]}
     assert (choice["source"], choice["url"]) == ("vivo", "https://example.org/vivo/good")
     assert choice["object"] in data["objects"]["objects"]
     assert "Агентство" not in json.dumps(data["feed"], ensure_ascii=False)

@@ -1,6 +1,10 @@
 /* Лента «Рекомендации» */
 .segments a { display: inline-flex; align-items: center; min-height: 32px; padding: 4px 14px; border-radius: 7px; color: var(--ink-2); text-decoration: none; }
 .segments a[aria-current] { background: var(--surface); color: var(--ink); font-weight: 560; box-shadow: 0 1px 2px rgb(21 33 30 / 0.16); }
+.picks-choice { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; margin-bottom: 14px; }
+.picks-beds { display: flex; align-items: center; gap: 10px; min-width: 0; font-size: 14px; }
+.picks-choice [data-empty] { color: var(--ink-3); font-weight: 400; }
+.picks-none { max-width: 64ch; margin-top: 18px; color: var(--ink-2); }
 .picks-lead { max-width: 64ch; }
 .picks-rules { margin: 10px 0 0; font-size: 14px; }
 .picks-rules summary { width: fit-content; min-height: 28px; color: var(--ink-2); text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 0.2em; }

@@ -101,15 +101,23 @@ export function validateExport(dir, { allowSynthetic = false } = {}) {
   for (const [old, id] of Object.entries(data.objects.aliases)) if (!present.has(id)) errors.push(`objects.json: замена ${old} → ${id} ведёт в никуда`);
   for (const row of data.market.rows) if (row.area_id && !areas.has(row.area_id)) errors.push(`market.json: района ${row.area_id} нет в areas.json`);
   for (const { kind, areas: rows } of data.heat?.layers ?? []) for (const row of rows) if (!areas.has(row.area_id)) errors.push(`heat.json, ${kind}: района ${row.area_id} нет в areas.json`);
-  const recommended = (data.feed?.cities ?? []).flatMap((c) => c.groups.flatMap((g) => g.items.map((i) => ({ ...i, city: c.district }))));
-  const twice = new Set();
-  for (const { object, source, city } of recommended) {
+  const picks = new Map((data.feed?.cards ?? []).map((card) => [card.object.id, card]));
+  for (const { object, source } of picks.values()) {
     if (!ids.has(object.id)) errors.push(`feed.json: объекта ${object.id} нет в objects.json`);
-    if (object.status !== "active" || object.district !== city) errors.push(`feed.json: объекту ${object.id} не место в ленте ${city}`);
+    if (object.status !== "active") errors.push(`feed.json: объект ${object.id} не продаётся`);
     if (!sources.has(source)) errors.push(`feed.json: источника ${source} нет в sources.json`);
-    if (twice.has(object.id)) errors.push(`feed.json: объект ${object.id} повторяется`);
-    twice.add(object.id);
   }
+  for (const { district, slices } of data.feed?.cities ?? [])
+    for (const { kind, beds, groups } of slices) {
+      const name = `feed.json, ${district}, ${kind ?? "всё"}, спален ${beds ?? "любое число"}`;
+      const items = groups.flatMap((g) => g.items);
+      if (new Set(items.map((i) => i.id)).size !== items.length) errors.push(`${name}: объект повторяется`);
+      for (const { id } of items) {
+        const o = picks.get(id)?.object;
+        if (!o) errors.push(`${name}: объекта ${id} нет в cards`);
+        else if (o.district !== district || (kind && o.kind !== kind) || (beds && Math.min(Math.max(o.bedrooms ?? 0, 1), 4) !== beds)) errors.push(`${name}: объекту ${id} здесь не место`);
+      }
+    }
   data.cards = cards;
   return { errors, data };
 }

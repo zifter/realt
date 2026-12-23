@@ -194,6 +194,37 @@ def count_within(kind: str, lat: float, lng: float, meters: float) -> int:
     )
 
 
+# «Близко к марине», «5 минут до Корал-Бэй» — это ориентир, а не место самого жилья.
+_NEARBY = re.compile(
+    r"(?:\b(?:near(?:by)?|close|closer|next|opposite|walk|walking|minutes?|mins?|km|metres?|meters?|from|before|"
+    r"towards?|proximity|via|access|behind|overlooking|views? (?:of|to)|klose|kloser|opposit|valk|valking)\b"
+    r"|\d\s*m\b)[^.,;|–-]{0,30}$",
+    re.I,
+)
+
+
+def is_landmark(text: str, start: int) -> bool:
+    return bool(_NEARBY.search(text[:start]))
+
+
+# «2 Bedroom Apartment in City Center, Paphos for Sale»: место стоит в конце, перед городом.
+_TAIL = re.compile(
+    r"\bin (?:the )?(?P<place>[^,()]{4,40}?)(?:[\s,(]+(?:paphos|pafos|limassol|lemesos)\b[)\s]*)*(?:for sale)?\W*$",
+    re.I,
+)
+
+
+def titled(title: str | None, district: str | None) -> Area | None:
+    """Район из заголовка. Доски часто пишут в адресе только «Limassol», а район — в заголовке."""
+    if not title:
+        return None
+    if hit := find_area(title, district):
+        return None if is_landmark(title, title.find(hit.raw)) else hit.area
+    tail = _TAIL.search(title)
+    key = _norm(tail["place"]) if tail else ""
+    return _exact().get((district, key)) if district and key not in TOO_BROAD else None
+
+
 def locate(fields: dict[str, Any]) -> Area | None:
     """Район объявления: по адресу источника, а если адрес слишком общий — по точке на карте."""
     district = fields.get("district")

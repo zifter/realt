@@ -361,7 +361,9 @@ export interface Valuation {
    * @maxItems 8
    */
   reasons: Text[];
-  warnings: ("vat_unknown" | "vat_extra" | "area_ambiguous" | "approx_location" | "size_missing" | "outlier")[];
+  warnings: (
+    "vat_unknown" | "vat_extra" | "area_ambiguous" | "size_ambiguous" | "approx_location" | "size_missing" | "outlier"
+  )[];
   /**
    * Почему оценки нет. Заполнено только при verdict = insufficient.
    */
@@ -583,7 +585,7 @@ export interface HeatArea {
   cells: [number, number][];
 }
 /**
- * Лента «Рекомендации»: отбор по общим правилам, без личных условий. Объект стоит в ленте один раз.
+ * Лента «Рекомендации»: отбор по общим правилам, без личных условий. В одном срезе объект стоит один раз.
  */
 export interface FeedFile {
   /**
@@ -592,21 +594,58 @@ export interface FeedFile {
    * @minItems 1
    */
   rules: [string, ...string[]];
+  cards: FeedCard[];
   cities: FeedCity[];
 }
+/**
+ * Рекомендованный объект и что спросить у продавца.
+ */
+export interface FeedCard {
+  object: RealtObject;
+  /**
+   * @maxItems 12
+   */
+  ask: string[];
+  /**
+   * Источник объявления, из которого взята цена.
+   */
+  source: string;
+  url: Url;
+}
+/**
+ * Срезы города: каждый вид жилья с каждым числом спален, включая «любые».
+ */
 export interface FeedCity {
   district: District;
+  /**
+   * @minItems 1
+   */
+  slices: [FeedSlice, ...FeedSlice[]];
+}
+/**
+ * Лента для одного выбора. Отбор идёт внутри среза, поэтому это не часть общей ленты.
+ */
+export interface FeedSlice {
+  /**
+   * null — и квартиры, и дома.
+   */
+  kind: "apartment" | "house" | null;
+  /**
+   * 1 — студия или одна спальня, 4 — четыре и больше, null — любое число.
+   */
+  beds: 1 | 2 | 3 | 4 | null;
   /**
    * Из скольких вариантов выбирали.
    */
   checked: number;
   /**
-   * Выглядят дешевле похожих, но в ленту не взяты: stale — давно не проверяли, cheap — слишком дёшево, unsure — сравнение неточное.
+   * Выглядят дешевле похожих, но выгодными не названы: stale — давно не проверяли, cheap — слишком дёшево, unsure — сравнение неточное, usual — рядом такие же по той же цене.
    */
   held: {
     stale: Count;
     cheap: Count;
     unsure: Count;
+    usual: Count;
   };
   groups: FeedGroup[];
 }
@@ -621,20 +660,11 @@ export interface FeedGroup {
   items: [FeedItem, ...FeedItem[]];
 }
 /**
- * Рекомендация: сам объект, почему он здесь и что спросить у продавца.
+ * Место в ленте: номер объекта из cards и почему он здесь.
  */
 export interface FeedItem {
-  object: RealtObject;
+  id: number;
   why: string;
-  /**
-   * @maxItems 10
-   */
-  ask: string[];
-  /**
-   * Источник объявления, из которого взята цена.
-   */
-  source: string;
-  url: Url;
 }
 export interface TrendsFile {
   series: TrendSeries[];

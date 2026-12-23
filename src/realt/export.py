@@ -264,28 +264,35 @@ class Exporter:
     # -- рекомендации -------------------------------------------------------------
 
     def feed(self, cities: list[City], objects: dict[int, dict[str, Any]]) -> dict[str, Any]:
-        """Отбор делает analytics/feed.py; здесь к нему добавляются сами объекты и ссылки на источник."""
+        """Отбор делает analytics/feed.py; здесь к нему добавляются сами объекты и ссылки на источник.
+
+        Один объект бывает в нескольких срезах, поэтому сами карточки лежат отдельно, а в срезах — их номера.
+        """
+        cards = {
+            c.item.id: {"object": objects[c.item.id], "ask": list(c.ask), **self.offer(c.item)}
+            for city in cities
+            for part in city.slices
+            for _, choices in part.groups
+            for c in choices
+        }
         return {
             "rules": rules(),
+            "cards": [cards[ident] for ident in sorted(cards)],
             "cities": [
                 {
                     "district": city.district,
-                    "checked": city.checked,
-                    "held": city.held,
-                    "groups": [
+                    "slices": [
                         {
-                            "code": code,
-                            "items": [
-                                {
-                                    "object": objects[c.item.id],
-                                    "why": c.why,
-                                    "ask": list(c.ask),
-                                    **self.offer(c.item),
-                                }
-                                for c in choices
+                            "kind": part.kind,
+                            "beds": part.beds,
+                            "checked": part.checked,
+                            "held": part.held,
+                            "groups": [
+                                {"code": code, "items": [{"id": c.item.id, "why": c.why} for c in choices]}
+                                for code, choices in part.groups
                             ],
                         }
-                        for code, choices in city.groups
+                        for part in city.slices
                     ],
                 }
                 for city in cities

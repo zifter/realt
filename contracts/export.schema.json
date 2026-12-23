@@ -294,7 +294,7 @@
         "reasons": { "description": "Готовые предложения по-русски, без разметки.", "type": "array", "maxItems": 8, "items": { "$ref": "#/$defs/Text" } },
         "warnings": {
           "type": "array",
-          "items": { "enum": ["vat_unknown", "vat_extra", "area_ambiguous", "approx_location", "size_missing", "outlier"] }
+          "items": { "enum": ["vat_unknown", "vat_extra", "area_ambiguous", "size_ambiguous", "approx_location", "size_missing", "outlier"] }
         },
         "refusal": {
           "description": "Почему оценки нет. Заполнено только при verdict = insufficient.",
@@ -555,17 +555,26 @@
       }
     },
 
-    "FeedItem": {
-      "description": "Рекомендация: сам объект, почему он здесь и что спросить у продавца.",
+    "FeedCard": {
+      "description": "Рекомендованный объект и что спросить у продавца.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["object", "why", "ask", "source", "url"],
+      "required": ["object", "ask", "source", "url"],
       "properties": {
         "object": { "$ref": "#/$defs/RealtObject" },
-        "why": { "type": "string", "minLength": 1, "maxLength": 200 },
-        "ask": { "type": "array", "maxItems": 10, "items": { "type": "string", "maxLength": 80 } },
+        "ask": { "type": "array", "maxItems": 12, "items": { "type": "string", "maxLength": 160 } },
         "source": { "description": "Источник объявления, из которого взята цена.", "$ref": "#/$defs/Slug" },
         "url": { "$ref": "#/$defs/Url" }
+      }
+    },
+    "FeedItem": {
+      "description": "Место в ленте: номер объекта из cards и почему он здесь.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "why"],
+      "properties": {
+        "id": { "type": "integer" },
+        "why": { "type": "string", "minLength": 1, "maxLength": 200 }
       }
     },
     "FeedGroup": {
@@ -578,30 +587,43 @@
         "items": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/FeedItem" } }
       }
     },
-    "FeedCity": {
+    "FeedSlice": {
+      "description": "Лента для одного выбора. Отбор идёт внутри среза, поэтому это не часть общей ленты.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["district", "checked", "held", "groups"],
+      "required": ["kind", "beds", "checked", "held", "groups"],
       "properties": {
-        "district": { "$ref": "#/$defs/District" },
+        "kind": { "description": "null — и квартиры, и дома.", "enum": ["apartment", "house", null] },
+        "beds": { "description": "1 — студия или одна спальня, 4 — четыре и больше, null — любое число.", "enum": [1, 2, 3, 4, null] },
         "checked": { "description": "Из скольких вариантов выбирали.", "$ref": "#/$defs/Count" },
         "held": {
-          "description": "Выглядят дешевле похожих, но в ленту не взяты: stale — давно не проверяли, cheap — слишком дёшево, unsure — сравнение неточное.",
+          "description": "Выглядят дешевле похожих, но выгодными не названы: stale — давно не проверяли, cheap — слишком дёшево, unsure — сравнение неточное, usual — рядом такие же по той же цене.",
           "type": "object",
           "additionalProperties": false,
-          "required": ["stale", "cheap", "unsure"],
-          "properties": { "stale": { "$ref": "#/$defs/Count" }, "cheap": { "$ref": "#/$defs/Count" }, "unsure": { "$ref": "#/$defs/Count" } }
+          "required": ["stale", "cheap", "unsure", "usual"],
+          "properties": { "stale": { "$ref": "#/$defs/Count" }, "cheap": { "$ref": "#/$defs/Count" }, "unsure": { "$ref": "#/$defs/Count" }, "usual": { "$ref": "#/$defs/Count" } }
         },
         "groups": { "type": "array", "items": { "$ref": "#/$defs/FeedGroup" } }
       }
     },
-    "FeedFile": {
-      "description": "Лента «Рекомендации»: отбор по общим правилам, без личных условий. Объект стоит в ленте один раз.",
+    "FeedCity": {
+      "description": "Срезы города: каждый вид жилья с каждым числом спален, включая «любые».",
       "type": "object",
       "additionalProperties": false,
-      "required": ["rules", "cities"],
+      "required": ["district", "slices"],
+      "properties": {
+        "district": { "$ref": "#/$defs/District" },
+        "slices": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/FeedSlice" } }
+      }
+    },
+    "FeedFile": {
+      "description": "Лента «Рекомендации»: отбор по общим правилам, без личных условий. В одном срезе объект стоит один раз.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["rules", "cards", "cities"],
       "properties": {
         "rules": { "description": "Правила отбора словами, числа взяты из кода.", "type": "array", "minItems": 1, "items": { "type": "string" } },
+        "cards": { "type": "array", "items": { "$ref": "#/$defs/FeedCard" } },
         "cities": { "type": "array", "items": { "$ref": "#/$defs/FeedCity" } }
       }
     },
