@@ -20,12 +20,12 @@ from realt.db import last_crawl
 from realt.jobs import StepFailed
 from realt.model import ORIGIN_RANK
 from realt.sources.base import CORE
-from realt.sources.registry import all_meta, public_ids
+from realt.sources.registry import all_meta, newcomers, public_ids
 
 if TYPE_CHECKING:
     from realt.analytics import Analysis, Item
 
-CONTRACT, REVISION = 1, 5  # revision растёт, когда появляются необязательные поля
+CONTRACT, REVISION = 1, 6  # revision растёт, когда появляются необязательные поля
 STALE_HOURS = 30
 KEEP_REMOVED_DAYS = 180
 ACTIVITY_DAYS = 90
@@ -353,7 +353,10 @@ class Exporter:
         return result
 
     def activity(self) -> list[dict[str, Any]]:
-        """События по дням. Первый обход каталога — не новинки, поэтому его «new» не считаем."""
+        """События по дням. Первый обход каталога — не новинки, поэтому его «new» не считаем.
+
+        Источник, которого в начале окна не было, пропускаем целиком: дни сравнивают между собой.
+        """
         since = (self.moment - timedelta(days=ACTIVITY_DAYS)).date().isoformat()
         days: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
         for row in self.db.execute(
@@ -361,9 +364,10 @@ class Exporter:
                LEFT JOIN (SELECT source, segment, MIN(finished_at) AS at FROM segment_scan WHERE complete=1
                           GROUP BY source, segment) b ON b.source=l.source AND b.segment=l.segment
                WHERE e.at>=? AND e.kind IN ('new','price_down','price_up','removed','returned')
+                 AND l.source NOT IN (SELECT value FROM json_each(?))
                  AND (e.kind<>'new' OR l.source LIKE 'tg\\_%' ESCAPE '\\' OR e.at>b.at)
                GROUP BY 1, 2""",
-            (since,),
+            (since, json.dumps(sorted(newcomers(since)))),
         ):
             days[row["day"]][row["kind"]] = row["n"]
         kinds = ("new", "price_down", "price_up", "removed", "returned")

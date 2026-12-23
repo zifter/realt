@@ -26,7 +26,7 @@ from realt.jobs import Skipped, StepFailed
 from realt.publish import SITE, live_object
 from realt.settings import Settings
 from realt.sources.base import CORE
-from realt.sources.registry import all_meta
+from realt.sources.registry import CHANGE, all_meta
 from realt.telegram_bot import Bot, enqueue, flush
 
 if TYPE_CHECKING:
@@ -274,6 +274,7 @@ def weekly(db: sqlite3.Connection, analysis: Analysis, moment: datetime) -> str 
         f"<b>Обзор недели · {date(moment)}</b>",
         f"В продаже от 200 до 450 тыс. €: {len(alive)}. Новых за неделю: {fresh}, подешевели: {len(cheaper)}, сняты: {gone}.",
         f"Вместе с НДС дороже 450 тыс. €: {over}.",
+        *([CHANGE.text] if since[:10] <= CHANGE.day.isoformat() <= moment.date().isoformat() else []),
         "",
     ]
     for district, name in DISTRICTS.items():

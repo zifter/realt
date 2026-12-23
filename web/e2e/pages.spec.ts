@@ -67,3 +67,9 @@ test("хостинг просит поисковики не индексиров
   expect(response.headers()["x-robots-tag"]).toBe("noindex");
   expect(await response.text()).toContain('name="robots" content="noindex"');
 });
+
+test("«Рынок» объясняет, что медиану сдвинули новые источники, а не цены", async ({ page }) => {
+  await page.goto("/market");
+  await expect(page.getByText("поэтому медиана стала выше. Цены при этом не росли")).toBeVisible();
+  await expect(page.getByText(/Историю считаем с \d+ [а-я]+: в этот день добавились новые источники/)).toBeVisible();
+});

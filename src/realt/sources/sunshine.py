@@ -54,6 +54,7 @@ class Sunshine(Source):
         homepage=BASE,
         public=True,
         repeats=True,
+        since="2026-12-24",
         policy=(
             "robots.txt ничего не запрещает и сам указывает карту сайта со всеми объектами. "
             "Условий использования с запретом сбора на сайте нет."

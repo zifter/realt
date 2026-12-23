@@ -23,6 +23,7 @@ from realt.jobs import Skipped, StepFailed, step
 from realt.legacy import import_history
 from realt.model import Observation
 from realt.settings import Settings
+from realt.sources.registry import CHANGE
 from realt.telegram_bot import Bot, Reply
 
 _NOW = datetime.now(digest.CYPRUS)
@@ -240,6 +241,9 @@ def test_week_in_review_counts_only_the_chosen_prices(db: sqlite3.Connection) ->
     assert text and "450 тыс. €: 12. Новых за неделю: 1, подешевели: 1, сняты: 1." in text
     assert "Вместе с НДС дороже 450 тыс. €: 1." in text  # 400 000 € «+ НДС» — это 476 000 €
     assert "(12 объявл.)" in text
+    for days, told in ((-1, False), (3, True), (10, False)):  # объясняем скачок один раз
+        moment = datetime.combine(CHANGE.day + timedelta(days=days), MORNING.timetz())
+        assert (CHANGE.text in (digest.weekly(db, analysis, moment) or "")) is told
 
 
 def test_health_sees_stale_and_broken_steps(db: sqlite3.Connection, tmp_path: Path) -> None:

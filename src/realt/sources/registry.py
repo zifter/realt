@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from datetime import date
+from typing import NamedTuple
+
 from realt.model import SourceMeta
 from realt.sources.base import Source
 from realt.sources.estatebud import CyprusProperties, Domus, Fox, Kadis, Option, Purple, Vivo
@@ -18,6 +21,20 @@ WEB: dict[str, type[Source]] = {
 }  # fmt: skip
 # Адаптер готов, но обходить пока нельзя: ни по расписанию, ни вручную. Причина — в паспорте источника.
 WAITING = frozenset(name for name, cls in WEB.items() if cls.meta.status != "connected")
+
+
+class Change(NamedTuple):
+    day: date
+    text: str
+
+
+# Последнее расширение источников. Медиана от него сдвигается, а цены нет, поэтому сравнения начинаются с этого дня:
+# ряд в trends.json — заново, а события по дням новых источников не считаем, пока они не займут всё окно.
+CHANGE = Change(
+    date(2026, 12, 24),
+    "24 декабря добавились два агентства, Sunshine Luxury Villas и Cyprus Domus. У них больше дорогих новостроек, "
+    "поэтому медиана цены за м² стала выше. Цены при этом не росли.",
+)
 
 
 def _closed(
@@ -136,3 +153,8 @@ def all_meta() -> list[SourceMeta]:
 
 def public_ids() -> set[str]:
     return {m.id for m in all_meta() if m.public and m.status == "connected"}
+
+
+def newcomers(since: str) -> set[str]:
+    """Источники, которых в этот день ещё не было: в сравнении дней они выглядели бы как рост рынка."""
+    return {m.id for m in all_meta() if m.since and m.since > since}

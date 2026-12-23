@@ -157,6 +157,7 @@ class SourceMeta(BaseModel):
     public: bool
     # Во многом повторяет другие источники: объект с вероятным двойником не показываем и не считаем второй раз.
     repeats: bool = False
+    since: str | None = None  # с какого дня учитываем, если источник добавлен позже остальных
     status: Literal["connected", "closed", "manual"] = "connected"
     policy: str
     checked_on: str

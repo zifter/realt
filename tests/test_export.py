@@ -15,6 +15,7 @@ from realt import dedupe, digest, locate
 from realt.ingest import Ingest
 from realt.jobs import StepFailed
 from realt.model import Gone, Observation
+from realt.sources.registry import CHANGE, all_meta, newcomers
 
 analytics = pytest.importorskip("realt.analytics")
 from realt.export import Exporter  # noqa: E402
@@ -205,7 +206,7 @@ def test_site_gets_the_rules_and_the_revision(db: sqlite3.Connection, tmp_path: 
     put(db, "offer", "1", vat="extra")
     put(db, "offer", "1", T2, vat="extra", price_eur=290_000)
     data = export(db, tmp_path / "out")
-    assert (data["manifest"]["contract"], data["manifest"]["revision"]) == (1, 5)
+    assert (data["manifest"]["contract"], data["manifest"]["revision"]) == (1, 6)
     assert data["manifest"]["vat"]["standard_pct"] == 19
     [brief] = data["objects"]["objects"]
     assert brief["price_change"]["from_full_eur"] == 357_000 and brief["full_eur"] == 345_100
@@ -253,3 +254,21 @@ def test_other_veranda_is_not_a_twin(db: sqlite3.Connection) -> None:
     put(db, "kadis", "1", veranda_m2=19)
     put(db, "sunshine", "7", veranda_m2=14)
     assert (result := dedupe.run(db))["twins"] == 0 and result["merged"] == 0
+
+
+def test_new_source_does_not_look_like_market_growth(db: sqlite3.Connection, tmp_path: Path) -> None:
+    """Агентства добавились 24 декабря: дни до и после сравниваем только по прежним источникам."""
+    put(db, "offer", "1")
+    put(db, "domus", "7", title="Дом", kind="house", price_eur=400_000)
+    put(db, "domus", "7", T2, title="Дом", kind="house", price_eur=395_000)
+    put(db, "offer", "1", T2, price_eur=290_000)
+    data = export(db, tmp_path / "out")
+    assert len(data["objects"]["objects"]) == 2
+    assert sum(d["price_down"] for d in data["sources"]["activity"]) == 1
+    assert data["market"]["change"] is None  # этот день ещё не наступил
+
+
+def test_change_is_the_latest_newcomer() -> None:
+    assert max(m.since for m in all_meta() if m.since) == CHANGE.day.isoformat()
+    assert newcomers("2026-01-01") == {"sunshine", "domus", "cyprusproperties", "olugio"}
+    assert newcomers("2026-12-24") == set()
