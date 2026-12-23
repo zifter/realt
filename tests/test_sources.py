@@ -56,6 +56,20 @@ def test_offer_detail_keeps_facts_but_not_private_seller() -> None:
     assert "Частное" not in obs.model_dump_json()
 
 
+@pytest.mark.parametrize(
+    ("rows", "refs"),
+    [
+        ({"Listing ID": "852823", "Ref. ID": "85303"}, ["85303"]),
+        ({"Listing ID": "33286"}, ["33286"]),  # так страница выглядела до 23 декабря 2026
+        ({"Listing ID": "852823"}, None),  # собственный номер Offer — не номер агентства
+    ],
+)
+def test_offer_own_number_is_not_the_agency_number(rows: dict[str, str], refs: list[str] | None) -> None:
+    table = "".join(f"<tr><td>{k}:</td><td><strong>{v}</strong></td></tr>" for k, v in rows.items())
+    page = (OFFER_DETAIL % json.dumps(LD)).replace("</table>", f"{table}</table>")
+    assert offer.parse_detail(page, "852823", "https://www.offer.com.cy/en/x/21-852823/").get("refs") == refs
+
+
 def test_offer_price_note_and_plot() -> None:
     page = """<script type="application/ld+json">%s</script>
     <p class="ad_price">Price: €430.000 <small>(VAT excluded)</small></p><table class="tmp_list">

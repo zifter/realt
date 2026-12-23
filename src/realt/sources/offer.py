@@ -161,12 +161,16 @@ def parse_detail(html: str, key: str, url: str) -> Observation:
             "Floor",
             "Condition",
             "Listing ID",
+            "Ref. ID",
         ),
     )
     obs.add("pool", _POOL.get(table.get("pool", "").lower()), table.get("pool"), "detail")
     obs.add("furnished", _YES_NO.get(table.get("furnished", "").lower()), table.get("furnished"), "detail")
     obs.add("plot_m2", text.square(table.get("plot area (sqm)")), table.get("plot area (sqm)"), "detail")
-    if number := table.get("listing id"):  # номер, под которым продавец ведёт объект у себя
+    # Номер, под которым продавец ведёт объект у себя. До вечера 23 декабря 2026 он стоял в «Listing ID», теперь там
+    # собственный номер Offer: принятый за чужой, он расцепляет верные пары.
+    number = table.get("ref. id") or table.get("listing id")
+    if number and number != obs.key:
         obs.add("refs", [number[:20]], number, "detail")
     if re.fullmatch(r"[A-G]\+?", energy := table.get("energy efficiency", "")):
         obs.add("energy", energy, origin="detail")
