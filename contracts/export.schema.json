@@ -12,6 +12,7 @@
     "object": { "$ref": "#/$defs/ObjectFile" },
     "areas": { "$ref": "#/$defs/AreasFile" },
     "market": { "$ref": "#/$defs/MarketFile" },
+    "heat": { "$ref": "#/$defs/HeatFile" },
     "trends": { "$ref": "#/$defs/TrendsFile" },
     "official": { "$ref": "#/$defs/OfficialFile" },
     "method": { "$ref": "#/$defs/MethodFile" },
@@ -53,7 +54,7 @@
       "required": ["contract", "synthetic", "generated_at", "data_at", "stale_after_hours", "geo_source"],
       "properties": {
         "contract": { "const": 1 },
-        "revision": { "description": "Дополнение внутри версии: растёт, когда появляются необязательные поля. 1 — полная цена с НДС. Нет поля — выгрузка без дополнений.", "type": "integer", "minimum": 0 },
+        "revision": { "description": "Дополнение внутри версии: растёт, когда появляются необязательные поля. 1 — полная цена с НДС, 2 — карта цен. Нет поля — выгрузка без дополнений.", "type": "integer", "minimum": 0 },
         "synthetic": { "description": "true только у тестового набора. Сборка сайта для публикации такой набор отвергает.", "type": "boolean" },
         "generated_at": { "$ref": "#/$defs/Time" },
         "data_at": { "description": "Конец последнего успешного обхода: от него считается свежесть.", "$ref": "#/$defs/Time" },
@@ -478,6 +479,86 @@
       "additionalProperties": false,
       "required": ["rows"],
       "properties": { "rows": { "type": "array", "items": { "$ref": "#/$defs/MarketRow" } } }
+    },
+
+    "HeatArea": {
+      "description": "Район на карте цен. Уровень есть только при status = ok.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["area_id", "n", "status", "reason", "ppm2", "half", "diff_pct", "rough", "one_spot", "capped", "cells"],
+      "properties": {
+        "area_id": { "$ref": "#/$defs/Slug" },
+        "n": { "description": "Сколько разных объявлений учтено: одинаковые квартиры одного проекта считаются за одну.", "$ref": "#/$defs/Count" },
+        "status": { "$ref": "#/$defs/SampleStatus" },
+        "reason": { "description": "few — объявлений мало; spread — цены слишком разные, середина ничего не говорит.", "enum": ["few", "spread", null] },
+        "ppm2": { "description": "Медиана цены м², приведённой к образцу layer.home, €.", "$ref": "#/$defs/EuroOrNull" },
+        "half": {
+          "description": "[низ, верх]: между ними половина приведённых цен района.",
+          "anyOf": [
+            { "type": "array", "items": { "$ref": "#/$defs/Euro" }, "minItems": 2, "maxItems": 2 },
+            { "type": "null" }
+          ]
+        },
+        "diff_pct": { "description": "Отличие от медианы своего округа, %.", "$ref": "#/$defs/NumberOrNull" },
+        "rough": { "description": "Число примерное: объявлений меньше 20 или больше половины в одной точке.", "type": "boolean" },
+        "one_spot": { "description": "Больше половины объявлений в одной точке: возможно, это один проект.", "type": "boolean" },
+        "capped": { "description": "Многие объявления стоят у верхней границы сбора: настоящий уровень выше.", "type": "boolean" },
+        "cells": {
+          "description": "Ячейки сетки grid, где стоят объявления района: осевые координаты [q, r] шестиугольников вершиной вверх. Пусто, если своей точки нет ни у одного.",
+          "type": "array",
+          "items": { "type": "array", "items": { "type": "integer" }, "minItems": 2, "maxItems": 2 }
+        }
+      }
+    },
+    "HeatLayer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "home", "size_m2", "vat_assumed", "breaks", "districts", "areas"],
+      "properties": {
+        "kind": { "$ref": "#/$defs/Kind" },
+        "home": {
+          "description": "Образец, к которому приведены цены: новое жильё, цена с НДС.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["covered_m2", "bedrooms", "plot_m2", "vat_pct"],
+          "properties": {
+            "covered_m2": { "type": "number" },
+            "bedrooms": { "$ref": "#/$defs/Count" },
+            "plot_m2": { "$ref": "#/$defs/NumberOrNull" },
+            "vat_pct": { "type": "number" }
+          }
+        },
+        "size_m2": { "description": "[от, до]: жильё другой площади не учитываем.", "type": "array", "items": { "$ref": "#/$defs/Count" }, "minItems": 2, "maxItems": 2 },
+        "vat_assumed": { "description": "У какой доли новостроек НДС не указан или пометка сомнительна, поэтому он предположен.", "$ref": "#/$defs/ShareOrNull" },
+        "breaks": { "description": "Границы ступеней шкалы, €/м², по возрастанию. Ступеней на одну больше.", "type": "array", "maxItems": 8, "items": { "$ref": "#/$defs/Euro" } },
+        "districts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["district", "n", "ppm2"],
+            "properties": { "district": { "$ref": "#/$defs/District" }, "n": { "$ref": "#/$defs/Count" }, "ppm2": { "$ref": "#/$defs/EuroOrNull" } }
+          }
+        },
+        "areas": { "description": "От дорогих к дешёвым, затем районы без уровня.", "type": "array", "items": { "$ref": "#/$defs/HeatArea" } }
+      }
+    },
+    "HeatFile": {
+      "description": "Карта цен: сколько просят за м² одинакового жилья. Учтены все собранные цены price_eur, а не только показанные на сайте.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["grid", "price_eur", "layers"],
+      "properties": {
+        "grid": {
+          "description": "Начало шестиугольной сетки и радиус ячейки.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["lat", "lng", "radius_m"],
+          "properties": { "lat": { "type": "number" }, "lng": { "type": "number" }, "radius_m": { "type": "integer", "minimum": 1 } }
+        },
+        "price_eur": { "type": "array", "items": { "$ref": "#/$defs/Euro" }, "minItems": 2, "maxItems": 2 },
+        "layers": { "type": "array", "items": { "$ref": "#/$defs/HeatLayer" } }
+      }
     },
 
     "TrendSeries": {

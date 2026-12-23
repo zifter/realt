@@ -177,7 +177,7 @@
 .events li { display: grid; grid-template-columns: 104px 1fr; gap: 10px; font-size: 14px; }
 .events time { color: var(--ink-3); }
 
-.switch { position: fixed; left: 50%; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); z-index: 15; min-height: 46px; padding: 0 20px; border: 0; border-radius: 23px; background: var(--ink); color: var(--surface); font-weight: 560; box-shadow: var(--shadow); transform: translateX(-50%); }
+.switch { position: fixed; left: 50%; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); z-index: 15; min-height: 46px; padding: 0 20px; border: 0; border-radius: 23px; background: var(--ink); color: var(--surface); font-weight: 560; white-space: nowrap; box-shadow: var(--shadow); transform: translateX(-50%); }
 .peek { position: absolute; left: 10px; right: 10px; bottom: calc(76px + env(safe-area-inset-bottom, 0px)); z-index: 8; display: none; border-radius: 12px; background: var(--surface); box-shadow: var(--shadow); }
 .peek-link { flex: 1; display: grid; gap: 2px; padding: 12px 0 12px 14px; text-decoration: none; min-width: 0; }
 .peek-worth { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; margin-top: 4px; }

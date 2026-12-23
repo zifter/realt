@@ -278,6 +278,38 @@ export function synthetic({ count = 420, now = new Date(), stale = false } = {})
     }
   }
 
+  // Карта цен: проще настоящей (уровень района известен генератору), но с теми же случаями — мало данных, примерно, у предела.
+  const grid = { lat: 34.75, lng: 32.75, radius_m: 400 };
+  const cell = ({ lat, lng }) => {
+    const x = ((lng - grid.lng) * Math.cos((grid.lat * Math.PI) / 180) * 111_195) / grid.radius_m;
+    const y = ((lat - grid.lat) * 111_195) / grid.radius_m;
+    const [q, r] = [(x * Math.sqrt(3)) / 3 - y / 3, (y * 2) / 3];
+    let [a, b, c] = [Math.round(q), Math.round(r), Math.round(-q - r)];
+    const [da, db, dc] = [Math.abs(a - q), Math.abs(b - r), Math.abs(c + q + r)];
+    if (da > db && da > dc) a = -b - c;
+    else if (db > dc) b = -a - c;
+    return [a + 0, b + 0];
+  };
+  const layers = ["apartment", "house"].map((kind) => {
+    const base = 2650 * 1.18 * 1.19 * (kind === "house" ? 0.88 : 1);
+    const middle = { paphos: Math.round(base / 10) * 10, limassol: Math.round((base * 1.25) / 10) * 10 };
+    const rows = AREAS.map((a) => {
+      const items = live.map((c) => c.object).filter((o) => o.area_id === a.id && o.kind === kind && o.ppm2);
+      const level = Math.round((base * a.level) / 10) * 10;
+      const ok = items.length >= MIN_SAMPLE;
+      const own = items.filter((o) => o.geo?.precision === "approx").map((o) => cell(o.geo));
+      return {
+        area_id: a.id, n: items.length, status: ok ? "ok" : "insufficient", reason: ok ? null : "few", ppm2: ok ? level : null, half: ok ? [Math.round(level * 0.09) * 10, Math.round(level * 0.112) * 10] : null,
+        diff_pct: ok ? +((level / middle[a.district] - 1) * 100).toFixed(1) : null, rough: ok && items.length < 10, one_spot: false, capped: ok && a.level >= 1.45, cells: [...new Map(own.map((c) => [c.join(), c])).values()],
+      };
+    }).filter((r) => r.n).sort((x, y) => (y.ppm2 ?? 0) - (x.ppm2 ?? 0) || y.n - x.n);
+    const total = (d) => rows.filter((r) => AREAS.find((a) => a.id === r.area_id).district === d).reduce((s, r) => s + r.n, 0);
+    return {
+      kind, home: { covered_m2: kind === "house" ? 150 : 85, bedrooms: kind === "house" ? 3 : 2, plot_m2: kind === "house" ? 300 : null, vat_pct: 19 }, size_m2: kind === "house" ? [96, 235] : [54, 133], vat_assumed: 0.3,
+      breaks: kind === "house" ? [2800, 3200, 3600, 4000, 4400] : [3250, 3750, 4250, 4750, 5250], districts: ["paphos", "limassol"].map((district) => ({ district, n: total(district), ppm2: middle[district] })), areas: rows,
+    };
+  });
+
   const areas = AREAS.map((a) => {
     const items = live.map((c) => c.object).filter((o) => o.area_id === a.id);
     const by = (c) => items.filter((o) => o.condition === c).length;
@@ -329,10 +361,10 @@ export function synthetic({ count = 420, now = new Date(), stale = false } = {})
     }),
   };
   return {
-    manifest: { contract: 1, revision: 1, vat: VAT, synthetic: true, generated_at: iso(now.getTime()), data_at: iso(dataAt.getTime()), stale_after_hours: 36, geo_source: "OpenStreetMap contributors, ODbL 1.0" },
+    manifest: { contract: 1, revision: 2, vat: VAT, synthetic: true, generated_at: iso(now.getTime()), data_at: iso(dataAt.getTime()), stale_after_hours: 36, geo_source: "OpenStreetMap contributors, ODbL 1.0" },
     objects: { objects: live.map((c) => c.object), aliases: { 900001: live[0].object.id } },
     areas: { areas, quality_weights: Object.fromEntries(QUALITY.map(([code, , , w]) => [code, w])) },
-    market: { rows }, trends: { series }, official, method, sources,
+    market: { rows }, heat: { grid, price_eur: [120_000, 700_000], layers }, trends: { series }, official, method, sources,
     cards: cards.map(({ object, listings, prices, events, facts, valuation, places }) => ({ object, reduced: eased(object), listings, prices, events, facts, valuation, places })),
   };
 }

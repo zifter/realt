@@ -36,6 +36,7 @@ export function mapStyle(theme: "light" | "dark"): StyleSpecification {
         type: "vector", tiles: ["gz://tiles/{z}/{x}/{y}"], minzoom: 6, maxzoom: 14, bounds: [32.24, 34.54, 33.42, 35.19],
         attribution: '<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a>, <a href="https://protomaps.com" target="_blank" rel="noopener">Protomaps</a>',
       },
+      prices: { type: "geojson", data: { type: "FeatureCollection", features: [] } },
       spot: { type: "geojson", data: { type: "FeatureCollection", features: [] } },
     },
     layers: [
@@ -44,6 +45,10 @@ export function mapStyle(theme: "light" | "dark"): StyleSpecification {
       landuse("green", ["park", "forest", "wood", "golf_course", "recreation_ground", "cemetery", "zoo"], c.green),
       landuse("urban", ["residential", "industrial", "commercial", "hospital", "school", "university", "aerodrome"], c.urban),
       landuse("sand", ["beach", "sand"], c.sand),
+      // Цвет района лежит под водой и дорогами: ячейка у берега не закрашивает море.
+      { id: "prices-fill", type: "fill", source: "prices", filter: ["==", ["geometry-type"], "Polygon"], paint: { "fill-color": ["get", "color"], "fill-opacity": ["get", "opacity"], "fill-antialias": false } },
+      { id: "prices-edge", type: "line", source: "prices", filter: ["all", ["==", ["geometry-type"], "LineString"], ["!", ["get", "none"]]], layout: { "line-cap": "round" }, paint: { "line-color": ["get", "color"], "line-width": 1 } },
+      { id: "prices-none", type: "line", source: "prices", filter: ["all", ["==", ["geometry-type"], "LineString"], ["get", "none"]], paint: { "line-color": ["get", "color"], "line-width": 1, "line-dasharray": [2, 2] } },
       { id: "water", type: "fill", source: "base", "source-layer": "water", filter: ["==", ["geometry-type"], "Polygon"], paint: { "fill-color": c.water } },
       { id: "buildings", type: "fill", source: "base", "source-layer": "buildings", minzoom: 14, paint: { "fill-color": c.building } },
       road("minor-casing", "minor_road", c.casing, [13, 1, 16, 9], 13),
@@ -52,6 +57,8 @@ export function mapStyle(theme: "light" | "dark"): StyleSpecification {
       road("motorway-casing", "highway", c.motorwayCasing, [7, 1.4, 16, 18], 7),
       road("major", "major_road", c.main, [8, 0.6, 16, 11], 8),
       road("motorway", "highway", c.motorway, [7, 0.8, 16, 14], 7),
+      // Контур выбранного района — поверх дорог, иначе они рвут его на куски.
+      { id: "prices-chosen", type: "line", source: "prices", filter: ["all", ["==", ["geometry-type"], "LineString"], ["get", "chosen"]], layout: { "line-cap": "round" }, paint: { "line-color": theme === "dark" ? "#7fb0ff" : "#1c64c8", "line-width": 3 } },
       { id: "spot-fill", type: "fill", source: "spot", paint: { "fill-color": theme === "dark" ? "#6fa8ff" : "#1c64c8", "fill-opacity": 0.12 } },
       { id: "spot-line", type: "line", source: "spot", paint: { "line-color": theme === "dark" ? "#6fa8ff" : "#1c64c8", "line-width": 1.5, "line-dasharray": [2, 2] } },
       {

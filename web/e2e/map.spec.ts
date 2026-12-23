@@ -94,3 +94,37 @@ test("округ двигает карту, фильтры оставляют т
   await open(page, "/?d=paphos&kind=house");
   expect(await pinsTotal(page)).toBe(data.objects.objects.filter((o) => o.geo && o.district === "paphos" && o.kind === "house").length);
 });
+
+test("слой цен: подписи по районам, объектов нет, выбор открывает карточку и попадает в адрес", async ({ page }) => {
+  const known = data.heat.layers[0]!.areas.filter((r) => r.ppm2 != null && data.areas.areas.find((a) => a.id === r.area_id)?.district === "paphos");
+  await page.goto(`/?layer=prices&d=paphos${isPhone(page) ? "&view=map" : ""}`);
+  const pins = page.locator(".price-pin:not(.price-pin-none)");
+  await expect(pins.first()).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator(".map-wait")).toHaveCount(0, { timeout: 20_000 });
+  await expect(page.locator(".pin")).toHaveCount(0);
+  // Чужого округа на карте нет.
+  const names = known.map((r) => data.areas.areas.find((a) => a.id === r.area_id)!.name);
+  for (const title of await pins.evaluateAll((all) => all.map((e) => (e as HTMLElement).title))) expect(names).toContain(title);
+  const { violations } = await new AxeBuilder({ page }).include(".map-slot").withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
+  expect(violations.map((v) => `${v.id}: ${v.nodes.slice(0, 3).map((n) => `${n.target.join(" ")} ${n.any[0]?.message ?? ""}`).join(" | ")}`)).toEqual([]);
+  // Подписи не накрывают друг друга.
+  const boxes = await page.locator(".price-pin").evaluateAll((all) => all.map((e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom] as const; }));
+  const overlap = boxes.some((a, i) => boxes.slice(i + 1).some((b) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]));
+  expect(overlap).toBe(false);
+  await pins.first().click();
+  await expect(page).toHaveURL(/focus=[a-z0-9-]+/);
+  await expect(page.locator(".price-card")).toContainText("€/м²");
+  await expect(page.locator(".price-pin[data-chosen]")).toHaveCount(1);
+  await expect(page).toHaveURL(/box=/);
+  await page.locator(".layer-switch.on-map").getByRole("button", { name: "Объекты" }).click();
+  await expect(page.locator(".pin").first()).toBeVisible();
+  await expect(page.locator(".price-pin")).toHaveCount(0);
+});
+
+test("тёмная тема не теряет слой цен", async ({ page }) => {
+  await page.goto(`/?layer=prices${isPhone(page) ? "&view=map" : ""}`);
+  await expect(page.locator(".price-pin").first()).toBeVisible({ timeout: 20_000 });
+  const before = await page.locator(".price-pin:not(.price-pin-none)").first().evaluate((e) => e.style.background);
+  await page.getByRole("button", { name: /тему|тема/i }).click();
+  await expect.poll(() => page.locator(".price-pin:not(.price-pin-none)").first().evaluate((e) => e.style.background)).not.toBe(before);
+});

@@ -76,6 +76,7 @@ export interface Export {
   object: ObjectFile;
   areas: AreasFile;
   market: MarketFile;
+  heat?: HeatFile;
   trends: TrendsFile;
   official: OfficialFile;
   method: MethodFile;
@@ -84,7 +85,7 @@ export interface Export {
 export interface Manifest {
   contract: 1;
   /**
-   * Дополнение внутри версии: растёт, когда появляются необязательные поля. 1 — полная цена с НДС. Нет поля — выгрузка без дополнений.
+   * Дополнение внутри версии: растёт, когда появляются необязательные поля. 1 — полная цена с НДС, 2 — карта цен. Нет поля — выгрузка без дополнений.
    */
   revision?: number;
   /**
@@ -492,6 +493,106 @@ export interface Quantiles {
   median: NumberOrNull;
   p75: NumberOrNull;
   p90: NumberOrNull;
+}
+/**
+ * Карта цен: сколько просят за м² одинакового жилья. Учтены все собранные цены price_eur, а не только показанные на сайте.
+ */
+export interface HeatFile {
+  /**
+   * Начало шестиугольной сетки и радиус ячейки.
+   */
+  grid: {
+    lat: number;
+    lng: number;
+    radius_m: number;
+  };
+  /**
+   * @minItems 2
+   * @maxItems 2
+   */
+  price_eur: [Euro, Euro];
+  layers: HeatLayer[];
+}
+export interface HeatLayer {
+  kind: Kind;
+  /**
+   * Образец, к которому приведены цены: новое жильё, цена с НДС.
+   */
+  home: {
+    covered_m2: number;
+    bedrooms: Count;
+    plot_m2: NumberOrNull;
+    vat_pct: number;
+  };
+  /**
+   * [от, до]: жильё другой площади не учитываем.
+   *
+   * @minItems 2
+   * @maxItems 2
+   */
+  size_m2: [Count, Count];
+  /**
+   * У какой доли новостроек НДС не указан или пометка сомнительна, поэтому он предположен.
+   */
+  vat_assumed: number | null;
+  /**
+   * Границы ступеней шкалы, €/м², по возрастанию. Ступеней на одну больше.
+   *
+   * @maxItems 8
+   */
+  breaks: Euro[];
+  districts: {
+    district: District;
+    n: Count;
+    ppm2: EuroOrNull;
+  }[];
+  /**
+   * От дорогих к дешёвым, затем районы без уровня.
+   */
+  areas: HeatArea[];
+}
+/**
+ * Район на карте цен. Уровень есть только при status = ok.
+ */
+export interface HeatArea {
+  area_id: Slug;
+  /**
+   * Сколько разных объявлений учтено: одинаковые квартиры одного проекта считаются за одну.
+   */
+  n: number;
+  status: SampleStatus;
+  /**
+   * few — объявлений мало; spread — цены слишком разные, середина ничего не говорит.
+   */
+  reason: "few" | "spread" | null;
+  /**
+   * Медиана цены м², приведённой к образцу layer.home, €.
+   */
+  ppm2: number | null;
+  /**
+   * [низ, верх]: между ними половина приведённых цен района.
+   */
+  half: [Euro, Euro] | null;
+  /**
+   * Отличие от медианы своего округа, %.
+   */
+  diff_pct: number | null;
+  /**
+   * Число примерное: объявлений меньше 20 или больше половины в одной точке.
+   */
+  rough: boolean;
+  /**
+   * Больше половины объявлений в одной точке: возможно, это один проект.
+   */
+  one_spot: boolean;
+  /**
+   * Многие объявления стоят у верхней границы сбора: настоящий уровень выше.
+   */
+  capped: boolean;
+  /**
+   * Ячейки сетки grid, где стоят объявления района: осевые координаты [q, r] шестиугольников вершиной вверх. Пусто, если своей точки нет ни у одного.
+   */
+  cells: [number, number][];
 }
 export interface TrendsFile {
   series: TrendSeries[];

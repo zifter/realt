@@ -3,7 +3,8 @@ import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import Ajv from "ajv/dist/2020.js";
 
-const FILES = ["manifest", "objects", "areas", "market", "trends", "official", "method", "sources"];
+const FILES = ["manifest", "objects", "areas", "market", "heat", "trends", "official", "method", "sources"];
+const SINCE = { heat: 2 }; // файл появился в этом дополнении контракта, в прежней выгрузке его может не быть
 const EMAIL = /[\w.+-]+@[\w-]+\.[a-z]{2,}/i;
 // Кипрские и международные номера. Адреса страниц проверяем отдельно: в них встречаются длинные номера объявлений.
 const PHONE = /(?:\+|\b00)\d[\d\s().-]{7,}\d|\b(?:357[\s-]?)?(?:9[4-9]|2[2-6])[\s-]?\d{3}[\s-]?\d{3}\b/;
@@ -61,6 +62,7 @@ export function validateExport(dir, { allowSynthetic = false } = {}) {
   };
 
   for (const name of FILES) {
+    if (SINCE[name] > (data.manifest?.revision ?? 0) && !existsSync(join(dir, `${name}.json`))) continue;
     const value = read(`${name}.json`, join(dir, `${name}.json`));
     if (value !== undefined && check(name, `${name}.json`, value)) data[name] = value;
   }
@@ -98,6 +100,7 @@ export function validateExport(dir, { allowSynthetic = false } = {}) {
   }
   for (const [old, id] of Object.entries(data.objects.aliases)) if (!present.has(id)) errors.push(`objects.json: замена ${old} → ${id} ведёт в никуда`);
   for (const row of data.market.rows) if (row.area_id && !areas.has(row.area_id)) errors.push(`market.json: района ${row.area_id} нет в areas.json`);
+  for (const { kind, areas: rows } of data.heat?.layers ?? []) for (const row of rows) if (!areas.has(row.area_id)) errors.push(`heat.json, ${kind}: района ${row.area_id} нет в areas.json`);
   data.cards = cards;
   return { errors, data };
 }

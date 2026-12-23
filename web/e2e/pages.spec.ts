@@ -3,11 +3,15 @@ import { data, expect, test } from "./base";
 
 const first = data.objects.objects[0]!;
 const [a, b] = data.areas.areas;
+const level = data.heat.layers[0]!.areas.find((r) => r.ppm2 != null)!;
 const PAGES: [string, string, RegExp][] = [
   ["список", "/", /объект/],
   ["объект", `/o/${first.id}`, /История/],
   ["районы со сравнением", `/areas?compare=${a!.id},${b!.id}`, /Сравнение/],
   ["район", `/areas/${a!.id}`, /Что рядом/],
+  ["районы от дорогих к дешёвым", "/areas?view=prices", /отличие от медианы своего города/],
+  ["цены рядом с картой", `/?layer=prices&focus=${level.area_id}`, /Где дороже, где дешевле/],
+  ["цены на карте телефона", `/?layer=prices&view=map&focus=${level.area_id}`, /к медиане|как медиана/],
   ["рынок", "/market", /Официальная статистика/],
   ["о данных", "/about", /Как считаем/],
   ["нет страницы", "/nowhere", /Такой страницы нет/],
