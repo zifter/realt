@@ -1,5 +1,5 @@
 import "maplibre-gl/dist/maplibre-gl.css";
-import { effect, signal } from "@preact/signals";
+import { computed, effect, signal, untracked } from "@preact/signals";
 import { addProtocol, AttributionControl, LngLat, Map as MapLibre, Marker, setWorkerUrl, type GeoJSONSource, type LngLatBoundsLike, type TransformConstrainFunction } from "maplibre-gl";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import { useEffect, useRef } from "preact/hooks";
@@ -7,12 +7,17 @@ import type { RealtObject } from "../contract";
 import type { Box } from "../lib/filters";
 import { euro, num, objects as objectsWord, shortEuro } from "../lib/format";
 import { title, verdictText } from "../lib/labels";
+import { heatFile } from "../lib/data";
+import { boundsOf, layerOf } from "../lib/heat";
 import { type Basis, priceOf, priceText, taxed, withVat } from "../lib/price";
-import { filters, go, objectHref, page, setFilters } from "../lib/route";
-import { areaName, basis, byId, hot, matched, setHot, vatRules } from "../lib/state";
+import { filters, focus, go, mapLayer, objectHref, page, setFilters, setFocus } from "../lib/route";
+import { narrow } from "../lib/screen";
+import { area, areaName, basis, byId, hot, matched, setHot, vatRules } from "../lib/state";
 import { theme } from "../lib/theme";
 import { peers } from "../lib/peers";
+import { PriceLegend } from "../ui/Prices";
 import { circle, Clusters, DEEPEST, type Pin, spread } from "./clusters";
+import { PriceLayer } from "./prices";
 import { mapStyle } from "./style";
 
 setWorkerUrl(workerUrl);
@@ -105,11 +110,12 @@ export default function MapView({ onReady }: { onReady: () => void }) {
 
   useEffect(() => {
     const start = filters.peek().box;
+    const node = holder.current!;
     const map = new MapLibre({
-      container: holder.current!,
+      container: node,
       style: mapStyle(theme.peek()),
       bounds: toBounds(start ?? REGION),
-      transformConstrain: constrain(() => ({ width: holder.current?.clientWidth || 600, height: holder.current?.clientHeight || 600 })),
+      transformConstrain: constrain(() => ({ width: node.clientWidth || 600, height: node.clientHeight || 600 })),
       maxZoom: DEEPEST,
       attributionControl: false,
       dragRotate: false,
@@ -123,9 +129,11 @@ export default function MapView({ onReady }: { onReady: () => void }) {
     map.addControl(new AttributionControl({ compact: true }), "bottom-right");
 
     let clusters = new Clusters([]);
+    const prices = new PriceLayer(map, setFocus);
     const markers = new Map<string, { marker: Marker; button: HTMLButtonElement; pin: Pin }>();
     const ready = signal(false);
     let silent = false; // карту двигает код, а не человек: адрес не трогаем
+    let resized = false;
     let zoomLevel = NaN;
 
     const box = (): Box => {
@@ -154,7 +162,7 @@ export default function MapView({ onReady }: { onReady: () => void }) {
         button.toggleAttribute("data-chosen", chosen != null && pin.ids.includes(chosen));
         button.toggleAttribute("data-peer", near.size > 0 && pin.ids.some((id) => near.has(id)));
       }
-      holder.current?.toggleAttribute("data-dim", chosen != null);
+      node.toggleAttribute("data-dim", chosen != null);
     };
 
     const render = () => {
@@ -192,17 +200,31 @@ export default function MapView({ onReady }: { onReady: () => void }) {
       highlight();
     };
 
-    map.on("zoom", () => Math.floor(map.getZoom()) !== zoomLevel && render());
+    map.on("zoom", () => {
+      if (Math.floor(map.getZoom()) === zoomLevel) return;
+      render();
+      prices.label();
+    });
     map.on("moveend", () => {
       render();
-      if (silent) silent = false;
-      else setFilters({ box: box().map((v) => +v.toFixed(4)) as unknown as Box, at: null });
+      prices.label();
+      // Экран поменял размер: выбранная область остаётся точной, но сама по себе не появляется.
+      const skip = silent || (resized && !filters.peek().box);
+      silent = resized = false;
+      if (!skip) setFilters({ box: box().map((v) => +v.toFixed(4)) as unknown as Box, at: null });
     });
+    map.on("resize", () => { resized = true; });
     map.once("load", () => { ready.value = true; onReady(); });
 
-    const move = (target: Box, maxZoom = 15) => {
+    /** Кнопки сверху и шкала снизу не должны закрывать район, на который смотрим. */
+    const margins = () => {
+      const legend = node.parentElement?.querySelector<HTMLElement>(".price-legend")?.offsetHeight ?? 0;
+      const side = narrow.matches ? 40 : 100;
+      return node.clientHeight < legend + 330 || node.clientWidth < side * 3 ? 20 : { top: 70, bottom: legend + (narrow.matches ? 90 : 30), left: side, right: side };
+    };
+    const move = (target: Box, animate = !calm()) => {
       silent = true;
-      map.fitBounds(toBounds(target), { padding: 48, maxZoom, animate: !calm(), duration: 500 });
+      map.fitBounds(toBounds(target), { padding: mapLayer.peek() === "prices" ? margins() : 48, maxZoom: 15, animate, duration: 500 });
     };
 
     const spot = (o: RealtObject | null) => {
@@ -213,10 +235,29 @@ export default function MapView({ onReady }: { onReady: () => void }) {
       });
     };
 
+    // Отдельно от остальных фильтров: область карты в адресе меняется при каждом движении, а слой — нет.
+    const kind = computed(() => filters.value.kind);
+    const district = computed(() => filters.value.district);
+    const heat = () => {
+      const state = heatFile.signal.value;
+      const layer = mapLayer.value === "prices" && state.state === "ready" ? layerOf(state.value, kind.value) : null;
+      if (!layer || state.state !== "ready") return null;
+      const areas = layer.areas.filter((r) => !district.value || area(r.area_id)?.district === district.value);
+      return { file: state.value, layer: { ...layer, areas } };
+    };
+    /** Всё, что сейчас на карте: подходящие объекты или районы с ценами. */
+    const everything = (): Box | null => {
+      const shown = heat();
+      return shown ? boundsOf(shown.layer.areas, area, district.value, shown.file.grid) : boxOf(matched.value);
+    };
+
+    let shownFocus: string | null = null;
     let shownScope = `${filters.peek().district}|${filters.peek().areas}`;
     let shownObject: number | null = null;
     let shownTheme = theme.peek();
     let shownBasis = basis.peek();
+    // Ссылка с округом или районом, но без области карты: открываемся сразу на нём.
+    let settled = Boolean(start) || !(filters.peek().district || filters.peek().areas.length);
     const stop = [
       effect(() => {
         // Готовые метки живут, пока состав тот же. Сменилась главная цена — рисуем их заново.
@@ -225,8 +266,25 @@ export default function MapView({ onReady }: { onReady: () => void }) {
           for (const { marker } of markers.values()) marker.remove();
           markers.clear();
         }
-        clusters = new Clusters(matched.value, basis.value);
+        clusters = new Clusters(mapLayer.value === "prices" ? [] : matched.value, basis.value);
         render();
+      }),
+      effect(() => {
+        const shown = heat();
+        if (!ready.value) return;
+        const chosen = shown && focus.value;
+        prices.show(shown && { ...shown, theme: theme.value, chosen, area });
+        const center = chosen && chosen !== shownFocus ? area(chosen)?.center : null;
+        shownFocus = chosen;
+        // Область попадает в адрес: переключив слой на объекты, человек увидит те, что рядом с этим районом.
+        if (center && (map.getZoom() < 11 || !map.getBounds().contains([center[1], center[0]])))
+          map.easeTo({ center: [center[1], center[0]], zoom: Math.max(map.getZoom(), 12), animate: !calm(), duration: 500 });
+      }),
+      effect(() => {
+        const target = settled || !ready.value ? null : everything();
+        if (!target) return;
+        settled = true;
+        if (!focus.peek() && page.peek().name !== "object") move(target, false);
       }),
       effect(() => { void hot.value; void peers.value; void page.value; highlight(); }),
       // Выбор округа или района — единственный фильтр, который сам двигает карту.
@@ -235,12 +293,12 @@ export default function MapView({ onReady }: { onReady: () => void }) {
         const scope = `${f.district}|${f.areas}`;
         if (scope === shownScope) return;
         shownScope = scope;
-        const target = f.district || f.areas.length ? boxOf(matched.peek()) : REGION;
+        const target = f.district || f.areas.length ? untracked(everything) : REGION;
         if (target) move(target);
       }),
       effect(() => {
         if (!showAll.value) return;
-        const target = boxOf(matched.peek());
+        const target = untracked(everything);
         if (target) move(target);
       }),
       effect(() => {
@@ -260,14 +318,13 @@ export default function MapView({ onReady }: { onReady: () => void }) {
         if (theme.value === shownTheme) return;
         shownTheme = theme.value;
         map.setStyle(mapStyle(shownTheme));
-        map.once("styledata", () => { const p = page.peek(); spot(p.name === "object" ? (byId.peek().get(p.id) ?? null) : null); });
+        map.once("styledata", () => { const p = page.peek(); spot(p.name === "object" ? (byId.peek().get(p.id) ?? null) : null); prices.paint(); });
       }),
     ];
     const zoom = (event: Event) => {
       const step = (event as CustomEvent<number>).detail;
       map.easeTo({ zoom: map.getZoom() + step, duration: 200, animate: !calm() });
     };
-    const node = holder.current!;
     node.addEventListener("realt:zoom", zoom);
     return () => {
       node.removeEventListener("realt:zoom", zoom);
@@ -285,7 +342,7 @@ export default function MapView({ onReady }: { onReady: () => void }) {
         <button type="button" class="tool" aria-label="Отдалить" onClick={() => holder.current?.dispatchEvent(new CustomEvent("realt:zoom", { detail: -1 }))}>−</button>
         <button type="button" class="tool tool-wide" onClick={() => (setFilters({ ...filters.peek(), box: null, at: null }), showAll.value++)}>Показать всё</button>
       </div>
-      <Legend />
+      {mapLayer.value === "prices" ? <PriceLegend /> : <Legend />}
     </div>
   );
 }

@@ -33,6 +33,11 @@ export const filters = computed(() => parse(place.value.search));
 /** На телефоне экран показывает либо список, либо карту. */
 export const mobileView = computed<"list" | "map">(() => (query.value.get("view") === "map" ? "map" : "list"));
 
+/** Что показывает карта: объекты или цены по районам. У открытой карточки слой всегда с объектами. */
+export const mapLayer = computed<"objects" | "prices">(() => (page.value.name === "map" && query.value.get("layer") === "prices" ? "prices" : "objects"));
+/** Район, выбранный на карте цен. */
+export const focus = computed(() => (/^[a-z0-9_-]+$/.exec(query.value.get("focus") ?? "")?.[0] ?? null));
+
 interface Entry { y?: number; fromList?: boolean }
 const entry = () => (history.state ?? {}) as Entry;
 /** Прокрутка окна, которую нужно поставить после смены страницы. */
@@ -57,7 +62,11 @@ export function closeObject(): void {
   else go(`/${window.location.search}`);
 }
 
-const extras = () => ({ view: query.value.get("view") });
+type View = { view: "map" | null; layer: "prices" | null; focus: string | null };
+const extras = (): View => {
+  const layer = query.value.get("layer") === "prices" ? "prices" : null;
+  return { view: query.value.get("view") === "map" ? "map" : null, layer, focus: layer && focus.value };
+};
 export const hrefFor = (f: Filters, path = "/") => `${path}${format(f, extras())}`;
 export const objectHref = (id: number) => `/o/${id}${search.value}`;
 
@@ -66,10 +75,12 @@ export function setFilters(patch: Partial<Filters>): void {
   go(hrefFor({ ...filters.value, ...patch }, window.location.pathname), { replace: true });
 }
 
-export function setMobileView(view: "list" | "map", { push = false } = {}): void {
-  const path = window.location.pathname;
-  go(`${path}${format(filters.value, { view: view === "map" ? "map" : null })}`, { replace: !push });
-}
+const setView = (patch: Partial<View>, filter: Partial<Filters> = {}, push = false) =>
+  go(`${window.location.pathname}${format({ ...filters.value, ...filter }, { ...extras(), ...patch })}`, { replace: !push });
+
+export const setMobileView = (view: "list" | "map", { push = false } = {}) => setView({ view: view === "map" ? "map" : null }, {}, push);
+export const setMapLayer = (layer: "objects" | "prices") => setView({ layer: layer === "prices" ? "prices" : null, focus: null }, { at: null });
+export const setFocus = (id: string | null, patch: Partial<{ view: "map" }> = {}) => setView({ focus: id, ...patch });
 
 export function startRouter(): void {
   history.scrollRestoration = "manual";

@@ -1,5 +1,5 @@
 import { signal, type ReadonlySignal } from "@preact/signals";
-import type { AreasFile, Export, Manifest, MarketFile, MethodFile, ObjectFile, ObjectsFile, OfficialFile, SourcesFile, TrendsFile } from "../contract";
+import type { AreasFile, Export, HeatFile, Manifest, MarketFile, MethodFile, ObjectFile, ObjectsFile, OfficialFile, SourcesFile, TrendsFile } from "../contract";
 
 export type Loaded<T> = { state: "loading" } | { state: "ready"; value: T } | { state: "missing" } | { state: "error" };
 export interface Resource<T> { signal: ReadonlySignal<Loaded<T>>; load(): void; retry(): void }
@@ -45,6 +45,7 @@ export const manifest = resource<Manifest>("manifest.json");
 export const objectsFile = resource<ObjectsFile>("objects.json");
 export const areasFile = resource<AreasFile>("areas.json");
 export const marketFile = resource<MarketFile>("market.json");
+export const heatFile = resource<HeatFile>("heat.json");
 export const trendsFile = resource<TrendsFile>("trends.json");
 export const officialFile = resource<OfficialFile>("official.json");
 export const methodFile = resource<MethodFile>("method.json");

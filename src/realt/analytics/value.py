@@ -318,10 +318,12 @@ def _distinct(peers: Iterable[Peer]) -> list[Peer]:
     """Десять одинаковых квартир одного проекта — одно мнение о цене, а не десять."""
     kept: dict[tuple[Any, ...], Peer] = {}
     for peer in sorted(peers, key=lambda p: p.item.id):
-        i = peer.item
-        key = (i.area_id, i.bedrooms, round((i.covered_m2 or 0) / 3), round((i.price_eur or 0) / 5000))
-        kept.setdefault(key, peer)
+        kept.setdefault(offer_key(peer.item), peer)
     return list(kept.values())
+
+
+def offer_key(i: Item) -> tuple[Any, ...]:
+    return i.area_id, i.bedrooms, round((i.covered_m2 or 0) / 3), round((i.price_eur or 0) / 5000)
 
 
 def refuse(code: str, text: str, warnings: Sequence[str] = (), n: int = 0) -> dict[str, Any]:

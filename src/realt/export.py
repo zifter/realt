@@ -24,7 +24,7 @@ from realt.sources.registry import all_meta, public_ids
 if TYPE_CHECKING:
     from realt.analytics import Analysis, Item
 
-CONTRACT, REVISION = 1, 1  # revision растёт, когда появляются необязательные поля
+CONTRACT, REVISION = 1, 2  # revision растёт, когда появляются необязательные поля
 STALE_HOURS = 30
 KEEP_REMOVED_DAYS = 180
 ACTIVITY_DAYS = 90
@@ -110,7 +110,7 @@ class Exporter:
             if r["new_id"] in written
         }
         dump(building / "objects.json", {"objects": objects, "aliases": aliases})
-        for name in ("areas", "market", "trends", "official", "method"):
+        for name in ("areas", "market", "heat", "trends", "official", "method"):
             dump(building / f"{name}.json", getattr(self.analysis, name))
         dump(building / "sources.json", {"sources": self.sources(), "activity": self.activity()})
         dump(building / "manifest.json", self.manifest())

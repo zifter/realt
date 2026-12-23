@@ -2,7 +2,7 @@
 
     from realt.analytics import analyse, load_criteria, pick_top
     a = analyse(db, now)
-    a.market, a.areas, a.trends, a.official, a.method   # содержимое одноимённых файлов
+    a.market, a.areas, a.heat, a.trends, a.official, a.method   # содержимое одноимённых файлов
     a.valuations[id], a.brief(id), a.places(id)         # части карточки объекта
     pick_top(a, shown, criteria, since)                 # до трёх карточек дня
 
@@ -22,7 +22,7 @@ from importlib import resources
 from typing import Any
 
 from realt import geo
-from realt.analytics import market, method, picks, quality, trends, value
+from realt.analytics import heat, market, method, picks, quality, trends, value
 from realt.analytics.items import Item, load
 from realt.analytics.picks import Criteria, Pick, Shown, load_criteria
 
@@ -85,6 +85,10 @@ class Analysis:
             ],
             "quality_weights": dict(quality.WEIGHTS),
         }
+
+    @cached_property
+    def heat(self) -> dict[str, Any]:
+        return heat.build(self.on_sale, self.now.year)
 
     @cached_property
     def trends(self) -> dict[str, Any]:

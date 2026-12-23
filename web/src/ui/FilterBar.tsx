@@ -12,7 +12,7 @@ import { Icon } from "./bits";
 
 const set = (patch: Partial<Filters>) => setFilters(patch);
 
-function Choice<T extends string>({ label, value, options, onChange }: { label: string; value: T | null; options: [T | null, string][]; onChange: (v: T | null) => void }) {
+export function Choice<T extends string>({ label, value, options, onChange }: { label: string; value: T | null; options: [T | null, string][]; onChange: (v: T | null) => void }) {
   return (
     <div class="segments" role="group" aria-label={label}>
       {options.map(([v, text]) => <button type="button" key={text} aria-pressed={value === v} onClick={() => onChange(v)}>{text}</button>)}
