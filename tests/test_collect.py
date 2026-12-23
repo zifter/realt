@@ -186,3 +186,13 @@ def test_dead_network_is_not_success(tmp_path: Path, monkeypatch: pytest.MonkeyP
     db.close()
     with pytest.raises(StepFailed, match="нет такого источника"):
         collector.collect(path, ["shopp"])
+
+
+def test_target_prices_are_refreshed_before_neighbours_are_read(db: sqlite3.Connection, shop: Shop) -> None:
+    shop.catalog["6"] = 480_000
+    crawl(db, shop)
+    db.execute("UPDATE listing SET detail_at=NULL WHERE key='6'")
+    db.execute("UPDATE listing SET detail_at='2020-01-01' WHERE key='5'")
+    shop.detail_budget = 1
+    crawl(db, shop)
+    assert shop.opened == ["5"]
