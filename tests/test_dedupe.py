@@ -107,6 +107,14 @@ def test_agency_number_on_board_beats_everything(db: sqlite3.Connection) -> None
     assert found[board] == found[mine] != found[twin]
 
 
+def test_agency_number_is_read_the_way_each_agency_writes_it(db: sqlite3.Connection) -> None:
+    board = put(db, "offer", "9", seller="CYPRUS DOMUS", refs=["8716"], price_eur=320_000, bedrooms=3)
+    mine, longer = put(db, "domus", "8716"), put(db, "domus", "18716", price_eur=320_000, bedrooms=3)
+    dedupe.run(db)
+    found = objects(db)
+    assert found[board] == found[mine] != found[longer]
+
+
 def test_agency_number_splits_a_wrong_pair(db: sqlite3.Connection) -> None:
     board, twin = put(db, "offer", "9", seller="FOX Smart Estate"), put(db, "fox", "35557")
     assert dedupe.run(db)["merged"] == 1

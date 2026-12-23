@@ -18,17 +18,18 @@ from typing import Any
 
 from realt import geo
 from realt.db import now, tx
+from realt.projects import seller
 from realt.sources.registry import all_meta
 
 SAME, MAYBE = 8.0, 6.5
 PRICE_WINDOW = 0.03
 # На досках один объект могут разместить несколько агентств; на сайте самого агентства повторов не ждём.
 BOARDS = frozenset(m.id for m in all_meta() if m.kind in ("portal", "telegram"))
-_AGENCY = {m.id: m.name.split()[0].lower() for m in all_meta() if m.kind == "agency"}
 # Агентство пишет на доске номер объявления со своего сайта. У Vivo на сайте перед ним стоят ещё цифры.
 _NUMBER: dict[str, Callable[[str, str], bool]] = {
     "fox": lambda key, ref: key.split("-")[-1] == ref.split("-")[-1],
     "vivo": lambda key, ref: len(ref) == 5 and key.endswith(f"1{ref}"),
+    "domus": lambda key, ref: key == ref,
 }
 
 
@@ -52,16 +53,17 @@ class Verdict:
     reasons: tuple[str, ...]
 
 
+def _placed_by(card: Card, agency: str) -> bool:
+    """Объявление на доске разместило это агентство."""
+    name = card.get("seller")
+    return bool(name) and seller(card.source, str(name)) == agency
+
+
 def same_number(a: Card, b: Card) -> bool | None:
     """Совпал ли номер, под которым агентство ведёт объект. None — номера или агентства не знаем."""
     for one, two in ((a, b), (b, a)):
         rule, refs = _NUMBER.get(two.source), one.get("refs")
-        if (
-            rule
-            and refs
-            and one.source in BOARDS
-            and _AGENCY[two.source] in str(one.get("seller") or "").lower()
-        ):
+        if rule and refs and one.source in BOARDS and _placed_by(one, two.source):
             return any(rule(two.key, str(ref)) for ref in refs)
     return None
 
@@ -163,8 +165,7 @@ def compare(a: Card, b: Card) -> Verdict | None:
     if va and vb:
         add(*((1.5, "веранда совпадает") if abs(va - vb) <= 0.6 else (-2, "веранда расходится")))
     for one, two in ((a, b), (b, a)):
-        agency = _AGENCY.get(two.source)
-        if agency and agency in str(one.get("seller") or "").lower():
+        if two.source not in BOARDS and _placed_by(one, two.source):
             add(2, "на доске разместило то же агентство")
     if off and not any(w.startswith(("заголовок", "веранда совп", "участок")) for w in why):
         score = min(score, SAME - 0.5)  # соседние квартиры отличаются как раз ценой: одной площади мало
