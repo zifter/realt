@@ -200,13 +200,15 @@ function Worth({ v, o }: { v: Valuation; o: RealtObject }) {
 
 function Peers({ v, o }: { v: Valuation; o: RealtObject }) {
   const mixed = v.peers.some((p) => p.area_id !== o.area_id);
-  const by = basis.value;
+  // Если полной ожидаемой цены нет, шкала выше в ценах из объявлений: таблица — в тех же.
+  const by = v.expected_full_eur == null ? "listing" : basis.value;
   const show = (x: { price_eur: number | null; full_eur?: number | null; vat?: RealtObject["vat"] }) => {
     const price = priceOf({ price_eur: x.price_eur, full_eur: x.full_eur }, by);
     return price == null ? "—" : euro(price);
   };
-  // В ценах из объявлений налог у одних внутри, у других нет: без пометки их не сравнить.
-  const mark = (vat: RealtObject["vat"] | undefined) => (by === "listing" && vat === "extra" ? <span class="muted"> + НДС</span> : null);
+  // Налог у одних внутри, у других нет, у третьих о нём молчат: без пометки цены не сравнить.
+  const mark = (x: { vat?: RealtObject["vat"]; vat_likely?: boolean }) => (x.vat_likely ? <span class="muted"> НДС?</span> : by === "listing" && x.vat === "extra" ? <span class="muted"> + НДС</span> : null);
+  const silent = o.vat_likely || v.peers.some((p) => p.vat_likely);
   const meter = (x: { ppm2: number | null; full_ppm2?: number | null }) => { const value = meterOf(x, by); return value == null ? "—" : num(value); };
   return (
     <div class="table-scroll" tabIndex={0} role="group" aria-label="Похожие объекты">
@@ -214,10 +216,10 @@ function Peers({ v, o }: { v: Valuation; o: RealtObject }) {
         <caption>Самые похожие, цены {by === "full" ? "с НДС" : "из объявлений"}</caption>
         <thead><tr><th scope="col">Цена</th><th scope="col">За м²</th><th scope="col">Объект</th>{mixed ? <th scope="col">Район</th> : null}</tr></thead>
         <tbody>
-          <tr class="peer-self"><th scope="row">{show(o)}{mark(o.vat)}</th><td>{meter(o)}</td><td>этот объект</td>{mixed ? <td>{areaName(o.area_id) ?? "—"}</td> : null}</tr>
+          <tr class="peer-self"><th scope="row">{show(o)}{mark(o)}</th><td>{meter(o)}</td><td>этот объект</td>{mixed ? <td>{areaName(o.area_id) ?? "—"}</td> : null}</tr>
           {v.peers.map((p) => (
             <tr key={p.id} onPointerEnter={() => setHot([p.id])} onPointerLeave={() => setHot([])}>
-              <th scope="row">{byId.value.has(p.id) ? <a href={objectHref(p.id)}>{show(p)}</a> : show(p)}{mark(p.vat)}</th>
+              <th scope="row">{byId.value.has(p.id) ? <a href={objectHref(p.id)}>{show(p)}</a> : show(p)}{mark(p)}</th>
               <td>{meter(p)}</td>
               <td>{[p.bedrooms == null ? null : beds(p.bedrooms), p.covered_m2 == null ? null : m2(p.covered_m2), p.year_built].filter(Boolean).join(", ") || "—"}</td>
               {mixed ? <td>{areaName(p.area_id) ?? "—"}</td> : null}
@@ -225,6 +227,7 @@ function Peers({ v, o }: { v: Valuation; o: RealtObject }) {
           ))}
         </tbody>
       </table>
+      {silent ? <p class="hint">«НДС?» — о налоге в объявлении не сказано. Здесь цена как в объявлении, а в сравнении мы считаем, что налог добавится.</p> : null}
     </div>
   );
 }

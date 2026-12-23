@@ -230,15 +230,18 @@ export function synthetic({ count = 420, now = new Date(), stale = false } = {})
           verdict: diff <= -7 ? "below" : diff >= 7 ? "above" : "near", confidence, diff_pct: diff, expected_eur: expected,
           range_eur: [Math.round(expected * 0.88), Math.round(expected * 1.12)],
           expected_full_eur: withTax(expected, o.vat), range_full_eur: [withTax(Math.round(expected * 0.88), o.vat), withTax(Math.round(expected * 1.12), o.vat)], n: near.length, level,
-          peers: near.slice(0, 8).map(({ object: p }) => ({ id: p.id, price_eur: p.price_eur, ppm2: p.ppm2, bedrooms: p.bedrooms, covered_m2: p.covered_m2, year_built: p.year_built, area_id: p.area_id, vat: p.vat, full_eur: p.full_eur, full_ppm2: p.full_ppm2 })),
+          peers: near.slice(0, 8).map(({ object: p }) => ({ id: p.id, price_eur: p.price_eur, ppm2: p.ppm2, bedrooms: p.bedrooms, covered_m2: p.covered_m2, year_built: p.year_built, area_id: p.area_id, vat: p.vat, full_eur: p.full_eur, full_ppm2: p.full_ppm2, vat_likely: p.vat_likely })),
           factors: [{ code: "size", pct: o.covered_m2 > 120 ? -7 : 2.4 }, { code: "age", pct: +((o.year_built ?? 2010) > 2020 ? 6.5 : -8.1) }],
           reasons: [
             `Сравнили с ${near.length} похожими ${where}: тот же тип, спален столько же или на одну больше или меньше.`,
-            `Обычная цена такого объекта — около ${expected.toLocaleString("ru-RU")} €.`,
+            `Обычная цена такого объекта — около ${expected.toLocaleString("ru-RU")} €${o.vat_likely ? " без НДС" : ""}.`,
+            ...(o.vat_likely ? ["НДС не указан, а жильё новое: налог, скорее всего, добавится. Поэтому и цены похожих взяли до налога."] : []),
           ],
           warnings: [...(o.vat === "extra" ? ["vat_extra"] : o.vat == null ? ["vat_unknown"] : []), ...(o.geo?.precision === "area" ? ["approx_location"] : [])],
           twins: null, refusal: null,
         };
+        // Налог прибавлен только для сравнения: полной цены у объекта нет, и ожидаемой тоже.
+        if (o.vat_likely) Object.assign(v, { expected_full_eur: null, range_full_eur: null });
         // Каждая четвёртая дешёвая цена в придуманном районе обычна: рядом такое же за те же деньги.
         if (v.verdict === "below") {
           v.twins = { same: o.id % 4 ? 0 : 6, all: 20 };
@@ -336,7 +339,7 @@ export function synthetic({ count = 420, now = new Date(), stale = false } = {})
         .map((card) => {
           const o = card.object;
           chosen.set(o.id, card);
-          const price = below(o) ? `на ${Math.abs(Math.round(o.valuation.diff_pct))} % дешевле ${o.valuation.n} похожих` : o.valuation.confidence === "low" ? "сравнение цены неточное" : card.valuation.warnings.includes("usual_price") ? "цена обычная для района" : `цена как у ${o.valuation.n} похожих`;
+          const price = below(o) ? `на ${Math.abs(Math.round(o.valuation.diff_pct))} % дешевле ${o.valuation.n} похожих${o.vat_likely ? ", даже если НДС добавится" : ""}` : o.valuation.confidence === "low" ? "сравнение цены неточное" : card.valuation.warnings.includes("usual_price") ? "цена обычная для района" : `цена как у ${o.valuation.n} похожих`;
           return { id: o.id, why: [code === "below" ? null : names[code], price].filter(Boolean).join(", ").replace(/^./, (x) => x.toUpperCase()) };
         }),
     })).filter((g) => g.items.length);
@@ -403,7 +406,7 @@ export function synthetic({ count = 420, now = new Date(), stale = false } = {})
     }),
   };
   return {
-    manifest: { contract: 1, revision: 4, vat: VAT, synthetic: true, generated_at: iso(now.getTime()), data_at: iso(dataAt.getTime()), stale_after_hours: 36, geo_source: "OpenStreetMap contributors, ODbL 1.0" },
+    manifest: { contract: 1, revision: 5, vat: VAT, synthetic: true, generated_at: iso(now.getTime()), data_at: iso(dataAt.getTime()), stale_after_hours: 36, geo_source: "OpenStreetMap contributors, ODbL 1.0" },
     objects: { objects: live.map((c) => c.object), aliases: { 900001: live[0].object.id } },
     areas: { areas, quality_weights: Object.fromEntries(QUALITY.map(([code, , , w]) => [code, w])) },
     market: { rows }, heat: { grid, price_eur: [120_000, 700_000], layers }, feed, trends: { series }, official, method, sources,

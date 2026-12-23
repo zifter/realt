@@ -11,7 +11,7 @@ import pytest
 
 from analytics.helpers import item, town
 from realt import geo
-from realt.analytics import heat
+from realt.analytics import heat, value
 from realt.analytics.items import Item
 
 SEA_SIDE, INLAND = "germasogeia", "zakaki"
@@ -82,6 +82,17 @@ def test_tax_is_counted_the_same_way() -> None:
         prices[3] == prices[2]
     )  # «НДС включён» у новостройки — почти всегда ошибка, считаем его неназванным
     assert 0.2 < layer(items)["vat_assumed"] < 0.4
+
+
+def test_card_and_map_treat_an_unnamed_tax_alike() -> None:
+    """Карта прибавляет к молчащей новостройке налог — значит, и карточка не вправе сравнивать её без него."""
+    items = [replace(i, vat=None) if i.id % 3 == 0 and i.vat == "extra" else i for i in town()]
+    pool = value.Pool(items, 2026)
+    for price in range(200_000, 420_000, 20_000):
+        silent, named = (item(9000, vat=vat, price_eur=price) for vat in (None, "extra"))
+        on_map = heat.alike([silent, named], heat.HOMES[0], pool.models["apartment"])
+        assert on_map[silent.id] == on_map[named.id]
+        assert value.value(silent, pool)["verdict"] == value.value(named, pool)["verdict"]
 
 
 def test_few_listings_get_no_number() -> None:

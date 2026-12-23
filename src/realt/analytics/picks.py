@@ -241,7 +241,7 @@ def _why(item: Item, reason: Reason, fall: float, valuation: Mapping[str, Any], 
     diff = valuation["diff_pct"]
     if valuation["verdict"] == "below":
         note = ", но сравнение неточное" if valuation["confidence"] == "low" else ""
-        facts.append(f"на {abs(diff):.0f} % дешевле {valuation['n']} похожих{note}")
+        facts.append(cheaper(item, valuation) + note)
     elif "usual_price" in valuation["warnings"]:
         facts.append("цена обычная для района")
     elif diff is not None:
@@ -254,6 +254,12 @@ def _why(item: Item, reason: Reason, fall: float, valuation: Mapping[str, Any], 
         facts.append(f"{item.year_built} год")
     text = ", ".join(facts[:4]) or "подходит под ваши условия"
     return text[0].upper() + text[1:]
+
+
+def cheaper(item: Item, valuation: Mapping[str, Any]) -> str:
+    """Главный довод словами. НДС не назван — говорим, что вывод от него не зависит: иначе его здесь и не было бы."""
+    tax = ", даже если НДС добавится" if item.vat_open else ""
+    return f"на {abs(valuation['diff_pct']):.0f} % дешевле {valuation['n']} похожих{tax}"
 
 
 def questions(item: Item, valuation: Mapping[str, Any]) -> list[str]:

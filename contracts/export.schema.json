@@ -55,7 +55,7 @@
       "required": ["contract", "synthetic", "generated_at", "data_at", "stale_after_hours", "geo_source"],
       "properties": {
         "contract": { "const": 1 },
-        "revision": { "description": "Дополнение внутри версии: растёт, когда появляются необязательные поля. 1 — полная цена с НДС, 2 — карта цен, 3 — рекомендации, 4 — обычная цена и большая площадь в оценке. Нет поля — выгрузка без дополнений.", "type": "integer", "minimum": 0 },
+        "revision": { "description": "Дополнение внутри версии: растёт, когда появляются необязательные поля. 1 — полная цена с НДС, 2 — карта цен, 3 — рекомендации, 4 — обычная цена и большая площадь в оценке, 5 — неназванный НДС у похожих. Нет поля — выгрузка без дополнений.", "type": "integer", "minimum": 0 },
         "synthetic": { "description": "true только у тестового набора. Сборка сайта для публикации такой набор отвергает.", "type": "boolean" },
         "generated_at": { "$ref": "#/$defs/Time" },
         "data_at": { "description": "Конец последнего успешного обхода: от него считается свежесть.", "$ref": "#/$defs/Time" },
@@ -256,7 +256,8 @@
         "area_id": { "anyOf": [{ "$ref": "#/$defs/Slug" }, { "type": "null" }] },
         "vat": { "$ref": "#/$defs/Vat" },
         "full_eur": { "$ref": "#/$defs/EuroOrNull" },
-        "full_ppm2": { "$ref": "#/$defs/EuroOrNull" }
+        "full_ppm2": { "$ref": "#/$defs/EuroOrNull" },
+        "vat_likely": { "description": "НДС не назван, а жильё новое. full_eur здесь без налога, но в сравнении он учтён.", "type": "boolean" }
       }
     },
     "Valuation": {
@@ -268,9 +269,9 @@
         "confidence": { "$ref": "#/$defs/Confidence" },
         "diff_pct": { "$ref": "#/$defs/NumberOrNull" },
         "expected_eur": { "description": "Ожидаемая цена в тех же условиях, что price_eur: если там НДС сверху, то и здесь без него.", "$ref": "#/$defs/EuroOrNull" },
-        "expected_full_eur": { "description": "Ожидаемая полная цена. Сравнение идёт по полным ценам.", "$ref": "#/$defs/EuroOrNull" },
+        "expected_full_eur": { "description": "Ожидаемая полная цена. Сравнение идёт по полным ценам. null и при готовой оценке: НДС не назван, его прибавили только для сравнения, и полной цены у объекта нет. Тогда смотрите expected_eur: она без НДС.", "$ref": "#/$defs/EuroOrNull" },
         "range_full_eur": {
-          "description": "[низ, верх] обычной полной цены похожих.",
+          "description": "[низ, верх] обычной полной цены похожих. null — как у expected_full_eur.",
           "anyOf": [
             { "type": "array", "items": { "$ref": "#/$defs/Euro" }, "minItems": 2, "maxItems": 2 },
             { "type": "null" }

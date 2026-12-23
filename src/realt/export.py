@@ -25,7 +25,7 @@ from realt.sources.registry import all_meta, public_ids
 if TYPE_CHECKING:
     from realt.analytics import Analysis, Item
 
-CONTRACT, REVISION = 1, 4  # revision растёт, когда появляются необязательные поля
+CONTRACT, REVISION = 1, 5  # revision растёт, когда появляются необязательные поля
 STALE_HOURS = 30
 KEEP_REMOVED_DAYS = 180
 ACTIVITY_DAYS = 90

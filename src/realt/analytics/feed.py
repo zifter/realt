@@ -14,7 +14,7 @@ from typing import Any, Literal
 from realt import geo
 from realt.analytics.items import Item, moment
 from realt.analytics.market import DROP_DAYS
-from realt.analytics.picks import IMPORTANT, price_points, questions
+from realt.analytics.picks import IMPORTANT, cheaper, price_points, questions
 from realt.analytics.value import USUAL, same_offer
 
 Group = Literal["below", "new", "dropped"]
@@ -275,11 +275,11 @@ def why(
 ) -> str:
     """Одна строка «почему здесь». Повод группы — первым, затем всё, что ещё говорит за этот вариант."""
     fall = _fall(item, now)
-    n, diff = valuation["n"], abs(valuation["diff_pct"] or 0)
+    n = valuation["n"]
     if not _sure(valuation):
         price = "сравнение цены неточное"
     elif valuation["verdict"] == "below":
-        price = f"на {diff:.0f} % дешевле {n} похожих"
+        price = cheaper(item, valuation)
     elif "usual_price" in valuation["warnings"]:
         price = "цена обычная для района"
     else:
@@ -301,8 +301,10 @@ def rules() -> list[str]:
     return [
         f"Берём варианты, которые источник подтвердил за последние {CHECKED_DAYS} дня. Снятые и давно не "
         "проверенные не показываем.",
-        "Сравниваем полные цены, с НДС. Дороже похожих не советуем. Если сравнить не с чем, вариант тоже не "
-        "попадает в ленту. Половину дома с отдельными домами не сравниваем. Если "
+        "Сравниваем полные цены, с НДС. Если о налоге не сказано, а жильё новое или может быть новым, «дешевле "
+        "похожих» пишем, только когда цена ниже и с налогом.",
+        "Дороже похожих не советуем. Если сравнить не с чем, вариант тоже не попадает в ленту. Половину дома с "
+        "отдельными домами не сравниваем. Если "
         "такой же дом рядом назван половиной, сравнение считаем неточным.",
         "«Дешевле похожих» — только если сравнение надёжное. Когда оно неточное, выгодой это не называем. Вторичное "
         "жильё без года постройки тоже: оно может быть дешевле просто из-за возраста.",
