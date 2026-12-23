@@ -215,6 +215,13 @@ def test_resale_is_not_asked_about_vat() -> None:
     assert not any("НДС" in question for question in choice.ask)
 
 
+def test_unnamed_tax_is_mentioned_next_to_the_discount() -> None:
+    city = limassol([apart(1, vat=None), apart(2), apart(3, vat=None, condition="resale", year_built=2010)])
+    lines = {c.item.id: c.why for _, choices in city.groups for c in choices}
+    assert lines[1] == "На 15 % дешевле 20 похожих, даже если НДС добавится"
+    assert lines[2] == lines[3] == "На 15 % дешевле 20 похожих"
+
+
 def test_whole_chain_on_a_made_up_market() -> None:
     items = [
         *town(),

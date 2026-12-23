@@ -218,6 +218,22 @@ def test_tax_doubts_concern_only_new_homes(fields: dict[str, Any], likely: bool,
     assert (found.vat_likely, found.vat_doubtful) == (likely, doubtful)
 
 
+@pytest.mark.parametrize(
+    ("fields", "unsettled"),
+    [
+        ({"vat": None, "condition": "off_plan"}, True),
+        ({"vat": None, "condition": None, "year_built": None}, True),  # может оказаться и новостройкой
+        ({"vat": "included"}, True),
+        ({"vat": None, "condition": "resale"}, False),
+        ({"vat": "included", "condition": "resale"}, False),
+        ({"vat": "extra"}, False),
+        ({"vat": "none"}, False),
+    ],
+)
+def test_tax_is_unsettled_until_the_listing_settles_it(fields: dict[str, Any], unsettled: bool) -> None:
+    assert item(1, **fields).vat_open is unsettled
+
+
 def test_previous_price_carries_the_same_tax() -> None:
     assert item(1, price_eur=300_000, price_from=310_000, vat="extra").full_from == 368_900
     assert item(1, price_eur=300_000, price_from=310_000, vat=None).full_from == 310_000

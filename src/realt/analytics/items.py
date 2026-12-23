@@ -118,6 +118,11 @@ class Item:
         return self.vat == "included" and self.new_build is True
 
     @property
+    def vat_open(self) -> bool:
+        """Неясно, добавится ли к цене НДС: о нём не сказано, а жильё не заведомо вторичное, или пометка сомнительна."""
+        return self.vat_doubtful or (self.vat is None and self.new_build is not False)
+
+    @property
     def attached(self) -> bool | None:
         """Дом с общей стеной. None — не сказано или это квартира."""
         if self.kind != "house":

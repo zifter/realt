@@ -116,6 +116,12 @@ def test_usual_price_earns_nothing_extra() -> None:
     assert "цена обычная для района" in usual.why.lower() and "дешевле" not in usual.why
 
 
+def test_cheap_with_an_unnamed_tax_is_said_to_hold_with_it() -> None:
+    (silent,), (named,) = (choose((fresh(1, vat=mark), view(-15))) for mark in (None, "extra"))
+    assert "дешевле 14 похожих, даже если НДС добавится" in silent.why
+    assert "дешевле 14 похожих" in named.why and "НДС" not in named.why
+
+
 def test_large_area_is_a_question_to_the_seller() -> None:
     (pick,) = choose((fresh(1), view(-15, warnings=["size_large"])))
     assert "какая площадь без веранд" in pick.clarify

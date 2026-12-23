@@ -84,6 +84,19 @@ test("НДС сверху: обе цены в строке и в карточк�
   await expect(page).toHaveTitle(/с\sНДС/);
 });
 
+test("НДС не указан: сравниваем цены до налога и помечаем их", async ({ page }) => {
+  const card = data.cards().find((c) => c.object.vat_likely && c.valuation.expected_eur && c.valuation.peers.some((p) => p.vat_likely) && c.valuation.peers.some((p) => p.vat === "extra"))!;
+  expect([card.valuation.expected_full_eur, card.valuation.range_full_eur]).toEqual([null, null]);
+  await page.goto(`/o/${card.object.id}`);
+  const peers = page.getByRole("group", { name: "Похожие объекты" });
+  await expect(peers.locator("caption")).toHaveText("Самые похожие, цены из объявлений");
+  await expect(peers.locator(".peer-self th")).toHaveText(/НДС\?$/);
+  await expect(peers.locator("tbody th", { hasText: "+ НДС" })).toHaveCount(card.valuation.peers.filter((p) => p.vat === "extra").length);
+  await expect(peers.locator("tbody th", { hasText: "НДС?" })).toHaveCount(1 + card.valuation.peers.filter((p) => p.vat_likely).length);
+  await expect(peers.locator(".hint")).toContainText("в сравнении мы считаем, что налог добавится");
+  await expect(page.locator("main")).toContainText("цены похожих взяли до налога");
+});
+
 test("НДС не указан: ничего не прибавляем, у новостройки это видно сразу", async ({ page }) => {
   const likely = objects.find((o) => o.vat_likely && o.price_eur != null)!;
   await page.goto(`/o/${likely.id}`);

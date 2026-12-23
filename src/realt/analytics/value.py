@@ -3,9 +3,10 @@
 Как у оценщика: берём похожие объекты рядом, каждую цену м² приводим к параметрам нашего объекта
 и смотрим, где среди них стоит его цена. Поправки (площадь, возраст, состояние, участок, район)
 считаются по всей выборке линейной моделью и видны в ответе. Сравниваем полные цены: где НДС сверху, он прибавлен,
-иначе 300 000 € «+ НДС» выглядели бы дешевле 340 000 € с налогом внутри. У новостроек без ясной пометки налог не
-прибавляем, а измеряем, насколько их цены ниже полных. Мало похожих или слишком большой разброс —
-честный отказ. Это сравнение цен предложения, а не оценка стоимости и не цена сделки.
+иначе 300 000 € «+ НДС» выглядели бы дешевле 340 000 € с налогом внутри. Новостройку без ясной пометки сравниваем так,
+как если бы налог ещё добавился, а такие же среди похожих поднимаем до полной цены на измеренную разницу. «Дешевле
+похожих» не может держаться на неуказанном НДС. Мало похожих или слишком большой разброс — честный отказ.
+Это сравнение цен предложения, а не оценка стоимости и не цена сделки.
 """
 
 from __future__ import annotations
@@ -38,6 +39,7 @@ TWIN_SIZE, TWIN_REACH, TWIN_AGE, TWIN_PRICE = 0.1, 0.3, 7, 1.05
 USUAL = (0.2, 0.8)  # обычные цены — середина без пятой части с каждого края
 ROOMY = 1.4  # площадь во столько раз больше обычной для своего числа спален: вероятно, с верандами
 MAX_REASONS = 8  # предел контракта
+UNSAID = "Не сказано ни про НДС, ни новое ли жильё: у новостройки налог добавится к цене."
 MIN_CHECK = 20  # меньше проверенных объектов — ошибку не называем
 MIN_MODEL = 40  # меньше объектов с площадью — поправки не считаем
 SHRINK = 6.0  # сколько объектов нужно району, чтобы его уровень цен учитывался наполовину
@@ -457,8 +459,38 @@ class Noise(NamedTuple):
 
 
 def value(item: Item, pool: Pool, noise: Noise | None = None) -> dict[str, Any]:
-    """Оценка одного объекта по контракту Valuation. Объекты закрытых источников участвуют, но не показываются."""
-    warnings = warnings_for(item)
+    """Оценка одного объекта по контракту Valuation. Объекты закрытых источников участвуют, но не показываются.
+
+    Когда неясно, добавится ли НДС, «дешевле похожих» должно быть верно в обоих случаях. Новостройку сразу сравниваем
+    с налогом: так почти всегда и есть, а без него она только дешевле. Если не сказано и новое ли это жильё, смотрим
+    на оба прочтения и берём осторожное. Саму цену не меняем.
+    """
+    if not item.vat_open:
+        return _judge(item, item, pool, noise)
+    taxed = replace(item, vat="extra")  # налог сверху бывает только у нового жилья: new_build следует отсюда
+    if item.new_build:
+        return _judge(taxed, item, pool, noise)
+    plain = _judge(item, item, pool, noise)
+    if plain["verdict"] == "insufficient":
+        return plain
+    if plain["verdict"] != "below":
+        return _noted(plain, UNSAID)
+    careful = _judge(taxed, item, pool, noise)
+    if careful["verdict"] != "below":
+        return _noted(careful, f"{UNSAID} Сравнили и так: ниже похожих цена уже не выходит.")
+    if careful["diff_pct"] <= plain["diff_pct"]:
+        return _noted(plain, f"{UNSAID} Проверили и такой случай: цена всё равно ниже похожих.")
+    return _noted(careful, f"{UNSAID} Сравнили осторожно, как новостройку: цена всё равно ниже похожих.")
+
+
+def _noted(result: dict[str, Any], note: str) -> dict[str, Any]:
+    return result | {"reasons": [*result["reasons"][: MAX_REASONS - 1], note]}
+
+
+def _judge(item: Item, said: Item, pool: Pool, noise: Noise | None) -> dict[str, Any]:
+    """Одно прочтение цены. said — объект как в объявлении: от item он отличается только налогом."""
+    warnings = warnings_for(said)
+    assumed = item.vat != said.vat
     if not item.price_eur:
         return refuse("no_price", "В объявлении нет цены.", warnings)
     if not item.covered_m2 or item.kind not in KINDS:
@@ -495,24 +527,30 @@ def value(item: Item, pool: Pool, noise: Noise | None = None) -> dict[str, Any]:
         text = f"Цена м² отличается от похожих на {abs(round(diff * 100))} %: вероятнее ошибка в данных, чем такая цена."
         return refuse("outlier", text, [*warnings, "outlier"], len(peers))
     floor, ceiling = gates(noise)
-    verdict = "near"
-    if diff < floor and mine < low:
-        verdict = "below"
-    elif diff > ceiling and mine > high:
-        verdict = "above"
+
+    def side(price: float) -> str:
+        away = price / middle - 1
+        if away < floor and price < low:
+            return "below"
+        return "above" if away > ceiling and price > high else "near"
+
+    verdict = side(mine)
+    taxless = side(item.ppm2 or 0)  # вывод, если налог уже внутри цены из объявления
     total = sum(p.weight for p in peers)
     factors = [
         {"code": code, "pct": round((math.exp(shift) - 1) * 100, 1)}
         for k, code in enumerate(SHIFTS)
         if abs(shift := sum(p.weight * p.shifts[k] for p in peers) / total) >= 0.01
     ]
-    sure = confidence(item, level, peers, width, noise)
+    sure = confidence(said, level, peers, width, noise)
     if sure == "high" and abs(diff) > BIG_GAP:
         sure = "medium"
     found = Twins(0, 0)
     doubts: list[str] = []
+    around = pool.around(item) if "below" in (verdict, taxless) else []
+    if assumed and taxless == "below" and twins(replace(item, vat="none"), around).usual:
+        taxless = "near"  # и с налогом внутри рядом столько же просят за такое же
     if verdict == "below":
-        around = pool.around(item)
         found = twins(item, around)
         if found.usual:
             verdict = "near"
@@ -534,10 +572,11 @@ def value(item: Item, pool: Pool, noise: Noise | None = None) -> dict[str, Any]:
         doubts.append(
             f"В заголовке назван другой район, «{other}»: с ним вывод другой, поэтому сравнение неточное."
         )
-    if doubts:
+    if doubts or (assumed and verdict == "above" != taxless):
         sure = "low"
     size = item.covered_m2 or 0.0
-    # Сравнивали полные цены. expected_eur и range_eur по контракту — в тех же условиях, что price_eur.
+    # Сравнивали полные цены. expected_eur и range_eur по контракту — в тех же условиях, что price_eur. Если налог
+    # прибавили только для сравнения, полной цены у объекта нет, и ожидаемую рядом с ней ставить не с чем.
     tax = math.exp(Ready.of(item, model).shifts[SHIFTS.index("vat")])
     shown = [pool.shown[p.item.id] for p in peers if p.item.public][:8]
     result = {
@@ -546,8 +585,8 @@ def value(item: Item, pool: Pool, noise: Noise | None = None) -> dict[str, Any]:
         "diff_pct": round(diff * 100, 1),
         "expected_eur": _round(middle * size / tax),
         "range_eur": [_round(low * size / tax), _round(high * size / tax)],
-        "expected_full_eur": _round(middle * size),
-        "range_full_eur": [_round(low * size), _round(high * size)],
+        "expected_full_eur": None if assumed else _round(middle * size),
+        "range_full_eur": None if assumed else [_round(low * size), _round(high * size)],
         "n": len(peers),
         "level": level,
         "peers": [
@@ -555,6 +594,7 @@ def value(item: Item, pool: Pool, noise: Noise | None = None) -> dict[str, Any]:
                 "id": i.id, "price_eur": i.price_eur, "ppm2": round(i.ppm2 or 0), "bedrooms": i.bedrooms,
                 "covered_m2": i.covered_m2, "year_built": i.year_built, "area_id": i.area_id,
                 "vat": i.vat, "full_eur": i.full_eur, "full_ppm2": round(i.full_ppm2 or 0),
+                "vat_likely": i.vat_likely,
             }
             for i in shown
         ],
@@ -565,7 +605,7 @@ def value(item: Item, pool: Pool, noise: Noise | None = None) -> dict[str, Any]:
         "twins": {"same": found.same, "all": found.all} if found.all else None,
     }  # fmt: skip
     result["reasons"] = explain(
-        item, result, peers, noise, extra, model.oddity(item.size_source), found, doubts
+        said, result, peers, noise, extra, model.oddity(item.size_source), found, doubts, taxless
     )
     return result
 
@@ -575,7 +615,7 @@ def other_area(item: Item, verdict: str, pool: Pool, noise: Noise | None) -> str
     for ident in item.named_areas:
         area = geo.areas()[ident]
         there = replace(item, area_id=ident, zone=area.zone, named_areas=())
-        if value(there, pool, noise)["verdict"] != verdict:
+        if _judge(there, there, pool, noise)["verdict"] != verdict:
             return area.name
     return None
 
@@ -633,15 +673,16 @@ def explain(
     offset: float,
     found: Twins = Twins(0, 0),  # noqa: B008
     doubts: Sequence[str] = (),
+    taxless: str = "near",
 ) -> list[str]:
     names = geo.areas()
     where = {
         "area": f"в районе «{names[item.area_id].name}»" if item.area_id in names else "в том же районе",
         "zone": "в похожих районах округа",
     }[result["level"]]
-    low, high = result["range_full_eur"]
+    low, high = result["range_full_eur"] or result["range_eur"]
     price = item.full_eur or 0
-    tax = " с НДС" if item.vat == "extra" else ""
+    tax = " с НДС" if item.vat == "extra" else "" if result["range_full_eur"] else " без НДС"
     lines = [
         f"Сравнили с {result['n']} похожими объявлениями {KINDS[item.kind or 'apartment']} {where}.",
         f"С поправкой на отличия за такое жильё обычно просят от {money(low)} до {money(high)}{tax}, здесь {money(price)}.",
@@ -668,7 +709,9 @@ def explain(
         cheap = f"столько же или меньше стоят {found.same} из" if found.same else "дешевле нет ни одного из"
         lines.append(f"Без поправок: {cheap} {found.all} таких же или более просторных в районе.")
     lines += doubts
-    if about := vat_line(item, sum(p.item.vat == "extra" for p in peers), len(peers)):
+    if about := vat_line(
+        item, result["verdict"], taxless, sum(p.item.vat == "extra" for p in peers), len(peers)
+    ):
         lines.append(about)
     if item.year_built is None and not item.new_build and not any(d.startswith("Год") for d in doubts):
         lines.append("Год постройки не указан, поправка на возраст неточная.")
@@ -700,22 +743,24 @@ def explain(
     return lines[:MAX_REASONS]
 
 
-def vat_line(item: Item, taxed: int, n: int) -> str | None:
-    """Что с налогом в этом сравнении. taxed — у скольких из n похожих НДС сверху."""
+def vat_line(item: Item, verdict: str, taxless: str, taxed: int, n: int) -> str | None:
+    """Что с налогом в этом сравнении. taxless — вывод, если НДС уже в цене; taxed — у скольких из n похожих он сверху."""
     if item.vat == "extra":
         return f"Сравнили полные цены: здесь и у {taxed} из {n} похожих НДС сверху, мы прибавили {STANDARD_PCT} %."
     if item.vat_likely:
-        return (
-            "НДС не указан, а жильё новое: налог, скорее всего, добавится. Такие новостройки обычно стоят столько же, "
-            "сколько соседние без налога, сравнение это учитывает."
-        )
+        start = "НДС не указан, а жильё новое: налог, скорее всего, добавится. Поэтому и цены похожих взяли до налога."
+        return start + {
+            ("below", "below"): " Если он уже в цене, объект ещё дешевле.",
+            ("near", "below"): " Дешевле похожих цена будет, только если НДС уже внутри: спросите продавца.",
+            ("above", "near"): " Если он уже внутри, цена обычная.",
+        }.get((verdict, taxless), " Если он уже внутри, вывод тот же.")
     if item.vat_doubtful:
         return (
             "Сказано, что НДС включён, но у новостроек эта пометка часто ошибочна. Сравнили так, как будто налог ещё "
             "добавится. Если он правда внутри, объект дешевле, чем здесь показано."
         )
-    if item.vat is None and item.new_build is None:
-        return "Не сказано ни про НДС, ни новое ли жильё: у новостройки налог добавится к цене."
+    if item.vat_open:
+        return None  # ни про НДС, ни новое ли жильё: об этом скажет value(), там видны оба прочтения
     return f"У {taxed} из {n} похожих НДС сверху: их цены взяли с налогом." if taxed else None
 
 

@@ -42,7 +42,7 @@ export function VerdictText({ o }: { o: RealtObject }) {
   if (verdict === "insufficient" || diff_pct == null) return <span class="verdict verdict-insufficient">мало данных</span>;
   if (verdict === "near") return <span class="verdict">как у похожих</span>;
   const rough = confidence === "low";
-  return <span class={`verdict verdict-${verdict}`} title={rough ? "Оценка грубая: похожих мало или они сильно различаются" : undefined}>{rough ? "≈" : "на"} {percent(diff_pct)} {verdict === "below" ? "дешевле" : "дороже"}</span>;
+  return <span class={`verdict verdict-${verdict}`} title={rough ? "Оценка грубая: похожих мало, они сильно различаются или неясно, входит ли НДС" : undefined}>{rough ? "≈" : "на"} {percent(diff_pct)} {verdict === "below" ? "дешевле" : "дороже"}</span>;
 }
 
 export function ConfidenceMeter({ value }: { value: Confidence }) {

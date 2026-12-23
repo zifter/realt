@@ -205,7 +205,7 @@ def test_site_gets_the_rules_and_the_revision(db: sqlite3.Connection, tmp_path: 
     put(db, "offer", "1", vat="extra")
     put(db, "offer", "1", T2, vat="extra", price_eur=290_000)
     data = export(db, tmp_path / "out")
-    assert (data["manifest"]["contract"], data["manifest"]["revision"]) == (1, 4)
+    assert (data["manifest"]["contract"], data["manifest"]["revision"]) == (1, 5)
     assert data["manifest"]["vat"]["standard_pct"] == 19
     [brief] = data["objects"]["objects"]
     assert brief["price_change"]["from_full_eur"] == 357_000 and brief["full_eur"] == 345_100

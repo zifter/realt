@@ -302,10 +302,93 @@ def test_silent_new_homes_are_compared_as_they_are_priced() -> None:
     market = [replace(i, vat=None) if i.id % 4 == 1 else i for i in taxed_town()]
     model = v.fit(market, "apartment", YEAR)
     assert model and model.beta["vat_silent"] == pytest.approx(-math.log(1.19), abs=0.04)
-    silent = judge(typical(price_eur=338_000, vat=None), market)
+    silent: Any = judge(typical(price_eur=338_000, vat=None), market)
     assert silent["verdict"] == "near"
-    assert silent["expected_eur"] == silent["expected_full_eur"]  # налог к неизвестному не прибавлен
-    assert any("скорее всего, добавится" in str(line) for line in silent["reasons"])  # type: ignore[union-attr]
+    # Ожидаемая цена тоже без налога, как в объявлении, а полной цены не выдумываем.
+    assert silent["expected_eur"] == pytest.approx(338_000, rel=0.04)
+    assert silent["expected_full_eur"] is None and silent["range_full_eur"] is None
+    text = " ".join(silent["reasons"])
+    assert "скорее всего, добавится" in text and "€ без НДС, здесь" in text
+    assert "только если НДС уже внутри" in text, "без налога 338 000 € были бы выгодой, и это сказано"
+
+
+@pytest.mark.parametrize("price", range(230_000, 480_000, 10_000))
+def test_unnamed_tax_changes_neither_the_verdict_nor_the_gap(price: int) -> None:
+    """Станет известно, что НДС сверху, — вывод останется тем же. «Дешевле» на молчании о налоге не держится."""
+    market = [replace(i, vat=None) if i.id % 4 == 1 else i for i in taxed_town()]
+    silent: Any = judge(typical(price_eur=price, vat=None), market)
+    named: Any = judge(typical(price_eur=price, vat="extra"), market)
+    assert (silent["verdict"], silent["diff_pct"]) == (named["verdict"], named["diff_pct"])
+    assert silent["expected_eur"] == named["expected_eur"]
+    assert "vat_unknown" in silent["warnings"] or silent["refusal"]
+
+
+def test_ordinary_price_is_not_promised_to_be_a_bargain() -> None:
+    """Рядом такие же за те же деньги, и налог внутри этого не меняет: подсказки «дешевле, если НДС внутри» нет."""
+    subject = typical(price_eur=338_000, vat=None)
+    hint = "только если НДС уже внутри"
+    assert hint in " ".join(judge(subject, taxed_town())["reasons"])  # type: ignore[arg-type]
+    size = subject.covered_m2 or 0
+    # Ещё две дюжины новых квартир просторнее этой и не дороже: налог у них уже внутри.
+    rivals = [
+        replace(
+            subject,
+            id=5000 + n,
+            covered_m2=round(size * (1 + n / 90), 1),
+            price_eur=300_000 + 5_000 * (n % 8),
+            vat="none",
+        )
+        for n in range(1, 25)
+    ]
+    answer: Any = judge(subject, [*taxed_town(), *rivals])
+    assert answer["verdict"] == "near" and hint not in " ".join(answer["reasons"])
+
+
+def test_dear_only_with_the_tax_is_said_carefully() -> None:
+    market = taxed_town()
+    dear: Any = judge(typical(price_eur=390_000, vat=None), market)
+    assert (dear["verdict"], dear["confidence"]) == ("above", "low")
+    assert any("Если он уже внутри, цена обычная" in line for line in dear["reasons"])
+    assert judge(typical(price_eur=390_000), market)["confidence"] != "low"
+    both = judge(typical(price_eur=520_000, vat=None), market)
+    assert both["verdict"] == "above" and both["confidence"] != "low", "дорого в обоих случаях"
+
+
+def test_unknown_home_is_cheap_only_if_it_is_cheap_as_a_new_one_too() -> None:
+    """Ни НДС, ни состояния: это может быть и вторичка, и новостройка, к цене которой добавят налог."""
+    unsaid = {"vat": None, "condition": None, "year_built": None}
+    # Дома без пометок стоят как новые вместе с налогом: цена без налога рядом с ними кажется выгодной.
+    market = [
+        replace(i, **unsaid, price_eur=round((i.price_eur or 0) * 1.19)) if i.id % 4 == 1 else i
+        for i in taxed_town()
+    ]
+    pool = v.Pool(market, YEAR)
+    seen = set()
+    for price in range(230_000, 400_000, 5_000):
+        subject = typical(price_eur=price, **unsaid)
+        answer = v.value(subject, pool)
+        plain = v._judge(subject, subject, pool, None)
+        taxed = v._judge(replace(subject, vat="extra"), subject, pool, None)
+        assert (answer["verdict"] == "below") == (plain["verdict"] == taxed["verdict"] == "below")
+        assert answer["verdict"] == "insufficient" or v.UNSAID in answer["reasons"][-1]
+        if plain["verdict"] == "below" and taxed["verdict"] != "insufficient":
+            seen.add(taxed["verdict"])
+            assert answer["diff_pct"] == max(plain["diff_pct"], taxed["diff_pct"]), "отличие берём меньшее"
+    assert seen == {"below", "near", "above"}, (
+        "с налогом цена бывает какой угодно, а «дешевле» — только в одном случае"
+    )
+
+
+def test_silent_neighbours_do_not_shift_the_comparison() -> None:
+    """Среди похожих всё больше молчащих о налоге, а ожидаемая полная цена стоит на месте."""
+    market = taxed_town()
+    subject = typical(price_eur=338_000)
+    named: Any = judge(subject, market)
+    for silent in ({1}, {1, 3, 5}):  # четверть и три четверти новостроек
+        mixed: Any = judge(subject, [replace(i, vat=None) if i.id % 8 in silent else i for i in market])
+        assert mixed["expected_full_eur"] == pytest.approx(named["expected_full_eur"], rel=0.03)
+    unnamed = [p for p in mixed["peers"] if p["vat_likely"]]
+    assert unnamed and all(p["full_eur"] == p["price_eur"] for p in unnamed), "их цену показываем как есть"
 
 
 def test_tax_included_in_a_new_home_is_not_sold_as_a_bargain() -> None:
