@@ -394,6 +394,10 @@ def _twins(
     def late(ident: int) -> bool:
         return bool(live[ident]) and live[ident] <= REPEATS
 
+    def differ(one: int, two: int) -> bool:
+        """Хотя бы одно объявление двойника прямо расходится с нашим, даже если другие об этом молчат."""
+        return any(_apart(by_id[i], by_id[j]) for i in members[two] for j in members[one])
+
     options = []
     for two, row in known.items():
         one = row["twin_id"]
@@ -404,14 +408,14 @@ def _twins(
                 for j in members[one]
                 if (v := compare(by_id[i], by_id[j]))
             ]
-            if near and not any(_apart(v) for *_, v in near):
+            if near and not differ(one, two):
                 verdict = max(near, key=lambda n: n[:3])[3]
                 options.append((False, late(one), -verdict.score, two, one, verdict))
     for (a, b), verdict in found.items():
         one, two = sorted((home[a], home[b]), key=lambda i: (late(i), i))
         if one == two or not late(two) or not live[one] & PUBLIC:
             continue
-        if _probable(by_id[a], by_id[b], verdict):
+        if _probable(by_id[a], by_id[b], verdict) and not differ(one, two):
             options.append((True, late(one), -verdict.score, two, one, verdict))
     twins: dict[int, tuple[int, Verdict]] = {}
     shown: set[int] = set()
@@ -441,18 +445,28 @@ def _twins(
 
 
 def _probable(a: Card, b: Card, verdict: Verdict) -> bool:
+    """Цена и площадь те же, и есть опора: точки рядом или этаж тот же.
+
+    Без опоры веранды расходятся у 40–60 % таких пар, с ней — у 16–31 % (docs/accuracy.md).
+    """
     return (
         verdict.score >= TWIN
         and "removed" not in (a.status, b.status)
         and a.get("price_eur") == b.get("price_eur")
         and "площадь совпадает" in verdict.reasons
-        and not _apart(verdict)
+        and any(r in verdict.reasons for r in ("точка на карте та же", "точки рядом", "этаж: совпадает"))
     )
 
 
-def _apart(verdict: Verdict) -> bool:
-    """Веранда или этаж известны у обоих и разные: это соседние квартиры, а не двойники."""
-    return bool({"веранда расходится", "этаж: расходится"} & set(verdict.reasons))
+def _apart(a: Card, b: Card) -> bool:
+    """Разная веранда, этаж или участок дома: это другое жильё, сколько бы остального ни совпало."""
+    if conflict(a, b):
+        return True
+    floors = a.get("floor"), b.get("floor")
+    if None not in floors and floors[0] != floors[1]:
+        return True
+    limits = {"veranda_m2": 1.0} | ({"plot_m2": 2.0} if a.get("kind") == "house" else {})
+    return any((x := a.get(n)) and (y := b.get(n)) and abs(x - y) > limit for n, limit in limits.items())
 
 
 def _recheck(

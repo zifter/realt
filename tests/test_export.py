@@ -214,10 +214,10 @@ def test_site_gets_the_rules_and_the_revision(db: sqlite3.Connection, tmp_path: 
 
 def test_probable_twin_is_neither_shown_nor_counted(db: sqlite3.Connection, tmp_path: Path) -> None:
     """Двойник не должен ни попасть в похожие к самому себе, ни сдвинуть медиану, а его ссылка — вести в пустоту."""
-    shown = put(db, "offer", "1")
+    shown = put(db, "offer", "1", floor=2)
     before = export(db, tmp_path / "before")
     known = digest.known(db, NOW).items
-    twin, sibling = (put(db, "domus", key, title="Квартира") for key in ("7", "8"))
+    twin, sibling = (put(db, "domus", key, title="Квартира", floor=2) for key in ("7", "8"))
     after = export(db, tmp_path / "after")
     home = {r["id"]: r["object_id"] for r in db.execute("SELECT id, object_id FROM listing")}
     assert len({home[shown], home[twin], home[sibling]}) == 3  # доказать нечем, поэтому не склеены
@@ -237,14 +237,14 @@ def test_probable_twin_is_neither_shown_nor_counted(db: sqlite3.Connection, tmp_
 
 
 def test_twin_link_survives_a_small_price_change_only(db: sqlite3.Connection, tmp_path: Path) -> None:
-    put(db, "offer", "1")
-    twin = put(db, "domus", "7", title="Квартира")
+    put(db, "offer", "1", floor=2)
+    twin = put(db, "domus", "7", title="Квартира", floor=2)
     dedupe.run(db)
     since = db.execute("SELECT at FROM object_twin").fetchone()["at"]
-    put(db, "domus", "7", T2, title="Квартира", price_eur=295_000)
+    put(db, "domus", "7", T2, title="Квартира", floor=2, price_eur=295_000)
     assert dedupe.run(db)["twins"] == 1
     assert db.execute("SELECT at FROM object_twin").fetchone()["at"] == since
-    put(db, "domus", "7", T2, title="Квартира", price_eur=270_000)
+    put(db, "domus", "7", T2, title="Квартира", floor=2, price_eur=270_000)
     assert dedupe.run(db)["twins"] == 0  # заметно дешевле — это уже новость, её показываем
     [cheap] = [o for o in export(db, tmp_path / "out")["objects"]["objects"] if o["price_eur"] == 270_000]
     assert cheap["id"] == db.execute("SELECT object_id FROM listing WHERE id=?", (twin,)).fetchone()[0]
@@ -252,15 +252,42 @@ def test_twin_link_survives_a_small_price_change_only(db: sqlite3.Connection, tm
 
 def test_repeated_run_keeps_the_twin_and_its_reason(db: sqlite3.Connection) -> None:
     put(db, "vivo", "1", lat=34.837, lng=32.43)
-    put(db, "offer", "1")
+    put(db, "offer", "1", floor=2)
     assert dedupe.run(db)["merged"] == 1
     put(db, "vivo", "1", T2, lat=34.837, lng=32.43, price_eur=299_000)
-    put(db, "domus", "7", T2, title="Квартира", lat=34.84, lng=32.43)  # с обоими объявлениями балл одинаковый
+    put(
+        db, "domus", "7", T2, title="Квартира", floor=2, lat=34.838, lng=32.43
+    )  # с обоими объявлениями балл одинаковый
     assert dedupe.run(db)["twins"] == 1
     [first] = [tuple(r) for r in db.execute("SELECT * FROM object_twin")]
     assert "цена совпадает" in first[3]
     dedupe.run(db)
     assert [tuple(r) for r in db.execute("SELECT * FROM object_twin")] == [first]
+
+
+def test_same_price_and_size_alone_do_not_hide(db: sqlite3.Connection) -> None:
+    """Точки далеко, этаж неизвестен: почти половина таких пар — разные квартиры."""
+    put(db, "offer", "1", lat=34.837, lng=32.43)
+    put(db, "domus", "7", title="Квартира", lat=34.845, lng=32.43)
+    assert dedupe.run(db)["twins"] == 0
+    put(db, "domus", "7", T2, title="Квартира", lat=34.84, lng=32.43)
+    assert dedupe.run(db)["twins"] == 1
+
+
+def test_one_contradicting_listing_of_the_twin_is_enough(db: sqlite3.Connection) -> None:
+    put(db, "offer", "1", floor=2)  # о веранде молчит
+    put(db, "vivo", "1", veranda_m2=20)
+    assert dedupe.run(db)["merged"] == 1
+    put(db, "domus", "7", title="Квартира", floor=2, veranda_m2=25)
+    assert dedupe.run(db)["twins"] == 0
+
+
+def test_other_plot_is_another_house(db: sqlite3.Connection) -> None:
+    house = {"kind": "house", "lat": 34.837, "lng": 32.43}
+    put(db, "offer", "1", plot_m2=477, **house)
+    put(db, "domus", "7", title="Дом", plot_m2=496, **house)
+    result = dedupe.run(db)
+    assert (result["merged"], result["twins"]) == (0, 0)
 
 
 @pytest.mark.parametrize(("name", "here", "there"), [("veranda_m2", 19, 14), ("floor", 1, 2)])
