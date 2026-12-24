@@ -266,6 +266,31 @@ def test_health_sees_stale_and_broken_steps(db: sqlite3.Connection, tmp_path: Pa
     assert "publish: последний запуск не удался: контракт" in health.report(db, settings)["problems"]
 
 
+def test_health_sees_an_interrupted_night(db: sqlite3.Connection, tmp_path: Path) -> None:
+    def crawl(hours: float, status: str) -> datetime:
+        at = datetime.now(UTC) - timedelta(hours=hours)
+        db.execute(
+            "INSERT INTO run(kind, started_at, status) VALUES ('collect', ?, ?)",
+            (at.isoformat(timespec="seconds"), status),
+        )
+        return at.astimezone(health.CYPRUS)
+
+    def problems() -> list[str]:
+        found: list[str] = health.report(db, Settings(tmp_path))["problems"]
+        return found
+
+    for name in health.JOB_LIMITS:
+        step(db, name, lambda: "ok")
+    crawl(30, "interrupted")  # о позавчерашнем уже сообщили
+    crawl(1, "running")  # идёт прямо сейчас
+    assert problems() == []
+    night = crawl(10, "interrupted")
+    crawl(3, "ok")  # утренний обход прошёл, но ночь всё равно не дочитана
+    assert problems() == [f"обход, начатый {night:%d.%m в %H:%M}, прерван: часть карточек не прочитана"]
+    crawl(9, "running")  # компьютер выключился, а нового обхода ещё не было
+    assert len(problems()) == 2
+
+
 def test_health_and_restore_work_without_database(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
