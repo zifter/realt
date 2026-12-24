@@ -25,7 +25,7 @@ from realt.sources.registry import all_meta, newcomers, public_ids
 if TYPE_CHECKING:
     from realt.analytics import Analysis, Item
 
-CONTRACT, REVISION = 1, 6  # revision растёт, когда появляются необязательные поля
+CONTRACT, REVISION = 1, 7  # revision растёт, когда появляются необязательные поля
 STALE_HOURS = 30
 KEEP_REMOVED_DAYS = 180
 ACTIVITY_DAYS = 90
@@ -60,6 +60,11 @@ class Exporter:
             if row["source"] in self.public:
                 self.listings[row["object_id"]].append(row)
                 self.owner[row["id"]] = row["object_id"]
+        self.twins: dict[int, list[sqlite3.Row]] = defaultdict(list)
+        for link in db.execute("SELECT object_id, twin_id FROM object_twin ORDER BY object_id"):
+            self.twins[link["twin_id"]] += [
+                r for r in self.listings.get(link["object_id"], ()) if r["status"] == "active"
+            ]
         self.facts = self._group("SELECT * FROM listing_fact")
         self.prices = self._group("SELECT * FROM price_point ORDER BY at")
         self.events = self._group("SELECT * FROM event ORDER BY at, id")
@@ -203,6 +208,7 @@ class Exporter:
             "object": brief,
             "reduced": {"eur": eased.eur, "why_not": eased.why_not} if eased else None,
             "listings": [self.listing(r) for r in rows],
+            "maybe_same": [self.listing(r) for r in self.twins.get(item.id, ())],
             "prices": sorted(
                 (
                     {"at": stamp(p["at"]), "price_eur": p["price_eur"], "source": source}

@@ -8,6 +8,7 @@ import sqlite3
 import subprocess
 from datetime import UTC, datetime, timedelta
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from realt.db import connect, now
 from realt.settings import Settings, config
@@ -15,6 +16,8 @@ from realt.settings import Settings, config
 # Шаг -> через сколько часов без успеха это проблема.
 JOB_LIMITS = {"collect": 26, "locate": 26, "publish": 26, "backup": 36, "digest": 50}
 SOURCE_HOURS = 50
+CRAWL_HOURS = 6  # дольше обход не идёт: если не закончился, его уже никто не ведёт
+CYPRUS = ZoneInfo("Asia/Nicosia")
 
 
 def report(db: sqlite3.Connection, settings: Settings) -> dict[str, Any]:
@@ -51,6 +54,16 @@ def report(db: sqlite3.Connection, settings: Settings) -> dict[str, Any]:
         sources[row["source"]] = {"status": row["status"], "last_ok": row["last_ok_at"]}
         if stale(row["last_ok_at"], SOURCE_HOURS):
             problems.append(f"источник {row['source']}: {row['status']}: {row['error'] or 'нет данных'}")
+
+    # Следующий удачный обход закрывает прерванный по срокам, но недочитанные карточки от этого не появились.
+    day, crawl = (moment - timedelta(hours=h) for h in (24, CRAWL_HOURS))
+    for row in db.execute(
+        """SELECT started_at FROM run WHERE kind='collect' AND started_at>?
+           AND (status='interrupted' OR (status='running' AND started_at<?)) ORDER BY id""",
+        (day.isoformat(timespec="seconds"), crawl.isoformat(timespec="seconds")),
+    ):
+        local = datetime.fromisoformat(row["started_at"]).astimezone(CYPRUS)
+        problems.append(f"обход, начатый {local:%d.%m в %H:%M}, прерван: часть карточек не прочитана")
 
     for row in db.execute(
         "SELECT status, COUNT(*) AS n FROM outbox WHERE status IN ('failed','unknown') AND created_at>? GROUP BY status",

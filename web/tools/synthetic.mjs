@@ -201,6 +201,7 @@ export function synthetic({ count = 420, now = new Date(), stale = false } = {})
         first_seen: iso(i ? Math.min(first + 2 * DAY, checked) : first), checked_at: iso(checked),
       })),
       valuation: null, places: [], expected, area,
+      maybe_same: id % 4 || removed || !priced ? [] : [{ source: "test_twin", url: `https://example.com/test_twin/${id}`, status: "active", price_eur: price, vat: null, first_seen: iso(first), checked_at: iso(checked) }],
     });
   }
 
@@ -406,11 +407,11 @@ export function synthetic({ count = 420, now = new Date(), stale = false } = {})
     }),
   };
   return {
-    manifest: { contract: 1, revision: 6, vat: VAT, synthetic: true, generated_at: iso(now.getTime()), data_at: iso(dataAt.getTime()), stale_after_hours: 36, geo_source: "OpenStreetMap contributors, ODbL 1.0" },
+    manifest: { contract: 1, revision: 7, vat: VAT, synthetic: true, generated_at: iso(now.getTime()), data_at: iso(dataAt.getTime()), stale_after_hours: 36, geo_source: "OpenStreetMap contributors, ODbL 1.0" },
     objects: { objects: live.map((c) => c.object), aliases: { 900001: live[0].object.id } },
     areas: { areas, quality_weights: Object.fromEntries(QUALITY.map(([code, , , w]) => [code, w])) },
     market: { rows, change: { day: day(dataAt.getTime() - 3 * DAY), text: "Три дня назад добавилось тестовое агентство, поэтому медиана стала выше. Цены при этом не росли." } }, heat: { grid, price_eur: [120_000, 700_000], layers }, feed, trends: { series }, official, method, sources,
-    cards: cards.map(({ object, listings, prices, events, facts, valuation, places }) => ({ object, reduced: eased(object), listings, prices, events, facts, valuation, places })),
+    cards: cards.map(({ object, listings, maybe_same, prices, events, facts, valuation, places }) => ({ object, reduced: eased(object), listings, maybe_same, prices, events, facts, valuation, places })),
   };
 }
 
