@@ -9,6 +9,7 @@ from realt.analytics import Analysis
 from realt.analytics import market as m
 from realt.analytics.items import UNCONFIRMED_DAYS, Item
 from realt.analytics.trends import NEED_DAYS, price_on, series
+from realt.sources.registry import CHANGE
 
 D1, D10, D22 = "2026-12-01T09:00:00+00:00", "2026-12-10T09:00:00+00:00", "2026-12-22T08:00:00+00:00"
 
@@ -176,6 +177,17 @@ def test_trend_restarts_when_the_sample_becomes_another_one() -> None:
     whole = next(s for s in series([*few, *many], NOW) if s["district"] == "limassol" and s["kind"] is None)
     assert whole["points"][0]["day"] == "2026-11-24" and whole["points"][0]["n"] == 225
     assert (whole["status"], whole["have_days"]) == ("insufficient", 28)
+
+
+def test_trend_and_note_start_with_the_new_sources() -> None:
+    start, today = "2026-08-01T09:00:00+00:00", datetime(2027, 1, 2, 9, tzinfo=UTC)
+    seen = today.isoformat()
+    stock = [item(k, last_seen=seen, tracks=(track([(start, 300_000)], start, seen, k),)) for k in range(40)]
+    analysis = Analysis({i.id: i for i in stock}, today)
+    whole = next(s for s in analysis.trends["series"] if s["district"] == "limassol" and s["kind"] is None)
+    assert [p["day"] for p in whole["points"]] == ["2026-12-26", "2027-01-02"]
+    assert analysis.market["change"] == {"day": CHANGE.day.isoformat(), "text": CHANGE.text}
+    assert Analysis(analysis.items, NOW).market["change"] is None
 
 
 def test_trend_survives_an_old_gap() -> None:

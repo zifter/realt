@@ -23,7 +23,7 @@ from typing import Any
 from realt import geo, vat
 from realt.model import ORIGIN_RANK
 from realt.sources.base import CORE
-from realt.sources.registry import HELD, public_ids
+from realt.sources.registry import public_ids
 from realt.sources.text import bedrooms_before_plus, shares_wall
 
 ALIVE = {"active": 2, "missing": 1, "removed": 0}
@@ -168,8 +168,10 @@ def load(db: sqlite3.Connection, public: Collection[str] | None = None) -> list[
     shown = public_ids() if public is None else frozenset(public)
     listings = {
         int(r["id"]): dict(r)
-        for r in db.execute("SELECT * FROM listing ORDER BY id")
-        if r["source"] not in HELD
+        for r in db.execute(
+            """SELECT * FROM listing WHERE object_id IS NULL
+               OR object_id NOT IN (SELECT object_id FROM object_twin) ORDER BY id"""
+        )
     }
     facts: dict[int, list[Fact]] = defaultdict(list)
     for r in db.execute("SELECT listing_id, field, origin, value, last_at FROM listing_fact"):

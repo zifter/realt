@@ -26,6 +26,7 @@ from realt import geo
 from realt.analytics import feed, heat, market, method, picks, quality, trends, value
 from realt.analytics.items import Item, load
 from realt.analytics.picks import Criteria, Pick, Shown, load_criteria
+from realt.sources.registry import CHANGE
 
 __all__ = ["Analysis", "Criteria", "Item", "Pick", "Shown", "analyse", "load_criteria", "pick_top"]
 
@@ -70,7 +71,10 @@ class Analysis:
 
     @cached_property
     def market(self) -> dict[str, Any]:
-        return {"rows": market.rows(self.items.values(), self.now)}
+        change = (
+            {"day": CHANGE.day.isoformat(), "text": CHANGE.text} if self.now.date() >= CHANGE.day else None
+        )
+        return {"rows": market.rows(self.items.values(), self.now), "change": change}
 
     @cached_property
     def areas(self) -> dict[str, Any]:
@@ -107,7 +111,8 @@ class Analysis:
 
     @cached_property
     def trends(self) -> dict[str, Any]:
-        return {"series": trends.series(list(self.items.values()), self.now)}
+        since = CHANGE.day if self.now.date() >= CHANGE.day else None
+        return {"series": trends.series(list(self.items.values()), self.now, since)}
 
     @cached_property
     def official(self) -> dict[str, Any]:

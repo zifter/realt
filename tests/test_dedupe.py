@@ -184,3 +184,76 @@ def test_own_number_of_the_board_contradicts_nothing(db: sqlite3.Connection) -> 
     b = put(db, "offer", "852823", seller="Vivo Realty Cyprus", refs=["852823"])
     assert dedupe.run(db)["merged"] == 1
     assert objects(db)[a] == objects(db)[b]
+
+
+def test_close_size_needs_a_firm_match(db: sqlite3.Connection) -> None:
+    """Соседние квартиры дома: цена, год и этаж те же, площадь 75 и 80 м²."""
+    same = {"floor": 3, "year_built": 2028, "price_eur": 449_000}
+    purple = put(db, "purple", "1", covered_m2=75, **same)
+    vivo = put(db, "vivo", "1", covered_m2=80, **same)
+    kadis = put(db, "kadis", "1", covered_m2=75.6, **same)
+    assert dedupe.run(db)["merged"] == 1
+    home = objects(db)
+    assert home[purple] == home[kadis] != home[vivo]
+
+
+def test_third_listing_does_not_join_different_sizes(db: sqlite3.Connection) -> None:
+    same = {"floor": 3, "year_built": 2028, "price_eur": 449_000}
+    ids = [
+        put(db, source, "1", covered_m2=size, **same)
+        for source, size in (("purple", 79), ("vivo", 80), ("kadis", 80.9))
+    ]
+    dedupe.run(db)
+    home = objects(db)
+    assert home[ids[0]] != home[ids[2]]
+    # Склеенные по прежнему правилу расцепляются один раз.
+    db.execute("UPDATE listing SET object_id=?", (home[ids[0]],))
+    db.execute("UPDATE dedupe_rules SET version=2")
+    assert dedupe.run(db)["split"] == 1
+    assert len(set(objects(db).values())) == 2
+    assert dedupe.run(db)["split"] == 0
+
+
+def test_agency_number_takes_the_place_of_a_guess(db: sqlite3.Connection) -> None:
+    house = {"kind": "house", "bedrooms": 4, "covered_m2": 165, "plot_m2": 182, "price_eur": 395_000}
+    vivo = put(db, "vivo", "2185252", **house)
+    guess = put(db, "offer", "852272", seller="Other Agency", **house)
+    assert dedupe.run(db)["merged"] == 1
+    put(
+        db, "offer", "861000", seller="Third Agency", **house
+    )  # соседний такой же дом: карточки доски неотличимы
+    known = put(db, "offer", "852816", seller="Vivo Realty Cyprus", refs=["85252"], **house)
+    assert dedupe.run(db)["split"] == 1
+    home = objects(db)
+    assert home[vivo] == home[known] != home[guess]
+    before = objects(db)
+    assert dedupe.run(db)["split"] == 0  # повторный прогон ничего не меняет
+    assert objects(db) == before
+
+
+def test_agency_number_does_not_push_out_another_number(db: sqlite3.Connection) -> None:
+    house = {"kind": "house", "bedrooms": 4, "covered_m2": 165, "plot_m2": 182, "price_eur": 395_000}
+    vivo = put(db, "vivo", "2185252", **house)
+    first = put(db, "offer", "852816", seller="Vivo Realty Cyprus", refs=["85252"], **house)
+    dedupe.run(db)
+    put(db, "offer", "852817", seller="Vivo Realty Cyprus", refs=["85252"], **house)
+    assert dedupe.run(db)["split"] == 0
+    assert objects(db)[vivo] == objects(db)[first]
+
+
+def test_guess_stays_when_the_number_cannot_join_anyway(db: sqlite3.Connection) -> None:
+    """В группе две карточки доски, и у одной свой номер: уход второй ничего не даст, а она вернётся обратно."""
+    house = {"kind": "house", "bedrooms": 3, "covered_m2": 220, "plot_m2": 5017, "price_eur": 390_000}
+    put(db, "vivo", "2179707", **house | {"price_eur": 400_000})
+    put(db, "fox", "119381", **house)
+    put(db, "offer", "744662", seller="FOX Smart Estate", refs=["119381"], **house)
+    put(db, "offer", "720098", seller="Other Agency", **house)
+    dedupe.run(db)
+    assert len(set(objects(db).values())) == 1
+    known = {"seller": "Vivo Realty Cyprus", "refs": ["79707"]}
+    put(db, "offer", "691325", **house | {"price_eur": 400_000} | known)
+    dedupe.run(db)
+    before, count = objects(db), db.execute("SELECT count(*) FROM object").fetchone()[0]
+    result = dedupe.run(db)
+    assert (result["merged"], result["split"], objects(db)) == (0, 0, before)
+    assert db.execute("SELECT count(*) FROM object").fetchone()[0] == count

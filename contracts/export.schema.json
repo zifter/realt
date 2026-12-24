@@ -55,7 +55,7 @@
       "required": ["contract", "synthetic", "generated_at", "data_at", "stale_after_hours", "geo_source"],
       "properties": {
         "contract": { "const": 1 },
-        "revision": { "description": "Дополнение внутри версии: растёт, когда появляются необязательные поля. 1 — полная цена с НДС, 2 — карта цен, 3 — рекомендации, 4 — обычная цена и большая площадь в оценке, 5 — неназванный НДС у похожих. Нет поля — выгрузка без дополнений.", "type": "integer", "minimum": 0 },
+        "revision": { "description": "Дополнение внутри версии: растёт, когда появляются необязательные поля. 1 — полная цена с НДС, 2 — карта цен, 3 — рекомендации, 4 — обычная цена и большая площадь в оценке, 5 — неназванный НДС у похожих, 6 — изменение набора источников. Нет поля — выгрузка без дополнений.", "type": "integer", "minimum": 0 },
         "synthetic": { "description": "true только у тестового набора. Сборка сайта для публикации такой набор отвергает.", "type": "boolean" },
         "generated_at": { "$ref": "#/$defs/Time" },
         "data_at": { "description": "Конец последнего успешного обхода: от него считается свежесть.", "$ref": "#/$defs/Time" },
@@ -487,7 +487,21 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["rows"],
-      "properties": { "rows": { "type": "array", "items": { "$ref": "#/$defs/MarketRow" } } }
+      "properties": {
+        "rows": { "type": "array", "items": { "$ref": "#/$defs/MarketRow" } },
+        "change": {
+          "description": "Последний день, когда изменился набор источников. Медианы и число объявлений до и после него не сравнивать: ряд в trends.json начат с этого дня, а в activity добавленных источников нет.",
+          "anyOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["day", "text"],
+              "properties": { "day": { "$ref": "#/$defs/Day" }, "text": { "description": "Объяснение для посетителя.", "$ref": "#/$defs/Text" } }
+            },
+            { "type": "null" }
+          ]
+        }
+      }
     },
 
     "HeatArea": {

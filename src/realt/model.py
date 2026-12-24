@@ -155,8 +155,9 @@ class SourceMeta(BaseModel):
     kind: Literal["portal", "agency", "telegram", "legacy"]
     homepage: str
     public: bool
-    # False — собираем и храним, но пока не показываем нигде и в расчётах не учитываем. Причина — в policy.
-    counted: bool = True
+    # Во многом повторяет другие источники: объект с вероятным двойником не показываем и не считаем второй раз.
+    repeats: bool = False
+    since: str | None = None  # с какого дня учитываем, если источник добавлен позже остальных
     status: Literal["connected", "closed", "manual"] = "connected"
     policy: str
     checked_on: str

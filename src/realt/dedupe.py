@@ -19,16 +19,20 @@ from typing import Any
 from realt import geo
 from realt.db import now, tx
 from realt.projects import seller
-from realt.sources.registry import all_meta
+from realt.sources.registry import all_meta, public_ids
 
 # Номер правила. Вырос — прежние склейки один раз проверяются заново по новому правилу.
-RULES = 2
-SAME, MAYBE = 8.0, 6.5
+RULES = 3
+SAME, TWIN, MAYBE = 8.0, 7.0, 6.5
 PRICE_WINDOW = 0.03
 ROUND = 5000  # цены квартир, кратные этой сумме, часто совпадают у чужих объявлений
+SAME_M2 = 1.0  # у дублей площадь расходится только на округление
 CROWD = 3  # точка, где стоит больше объявлений, — скорее центр района, чем дом
 # На досках один объект могут разместить несколько агентств; на сайте самого агентства повторов не ждём.
 BOARDS = frozenset(m.id for m in all_meta() if m.kind in ("portal", "telegram"))
+# Во многом повторяют другие источники: их объект с вероятным двойником не считаем вторым.
+REPEATS = frozenset(m.id for m in all_meta() if m.repeats)
+PUBLIC = public_ids()
 # Агентство пишет на доске номер объявления со своего сайта. У Vivo на сайте перед ним стоят ещё цифры.
 _NUMBER: dict[str, Callable[[str, str], bool]] = {
     "fox": lambda key, ref: key.split("-")[-1] == ref.split("-")[-1],
@@ -89,6 +93,12 @@ def conflict(a: Card, b: Card) -> str | None:
     if gap is not None and gap > 3000 and a.area != b.area:
         return "location"
     return None
+
+
+def _same_size(a: Card, b: Card) -> bool:
+    """Площадь та же с точностью до округления. Неизвестная ничему не противоречит. У домов её меряют по-разному."""
+    x, y = a.get("covered_m2"), b.get("covered_m2")
+    return "house" in (a.get("kind"), b.get("kind")) or not (x and y) or abs(x - y) <= SAME_M2
 
 
 def _gap(a: Card, b: Card) -> float | None:
@@ -162,7 +172,7 @@ def compare(a: Card, b: Card) -> Verdict | None:
     )
     ca, cb = a.get("covered_m2"), b.get("covered_m2")
     if ca and cb:
-        add(*((3, "площадь совпадает") if abs(ca - cb) <= 1 else (1, "площадь близкая")))
+        add(*((3, "площадь совпадает") if abs(ca - cb) <= SAME_M2 else (1, "площадь близкая")))
     ta, tb = _title(a), _title(b)
     if ta and ta == tb:
         add(2, "заголовок слово в слово")
@@ -192,14 +202,17 @@ def compare(a: Card, b: Card) -> Verdict | None:
             add(plus if close else minus, f"{label}: {'совпадает' if close else 'расходится'}")
     va, vb = a.get("veranda_m2"), b.get("veranda_m2")
     if va and vb:
-        add(*((1.5, "веранда совпадает") if abs(va - vb) <= 0.6 else (-2, "веранда расходится")))
+        far = abs(va - vb)
+        if far <= 0.6:
+            add(1.5, "веранда совпадает")
+        elif far > 1:  # на метр расходится и округление: это ни за, ни против
+            add(-2, "веранда расходится")
     for one, two in ((a, b), (b, a)):
         if two.source not in BOARDS and _placed_by(one, two.source):
             add(2, "на доске разместило то же агентство")
     proven = any(w.startswith(("заголовок", "веранда совп", "участок")) for w in why)
-    if (
-        not proven and not off
-    ):  # близкой цены эти признаки не заменят: соседние квартиры отличаются как раз ценой
+    # Близкой цены или площади эти признаки не заменят: соседние квартиры отличаются как раз ими.
+    if not proven and not off and _same_size(a, b):
         proven = "на доске разместило то же агентство" in why
         if proof := _proof(a, b):
             proven = True
@@ -316,8 +329,9 @@ def run(db: sqlite3.Connection) -> dict[str, int]:
         found = pairs(cards)
         same = decide(cards, found)
         if db.execute("SELECT version FROM dedupe_rules").fetchone()[0] < RULES:
-            split += _recheck(db, members, home, same, at)
+            split += _recheck(db, by_id, members, home, found, same, at)
             db.execute("UPDATE dedupe_rules SET version=?", (RULES,))
+        split += _yield_to_number(db, by_id, members, home, found, same, at)
         merged = 0
         for a, b in sorted(same, key=lambda p: (-found[p].score, p)):
             x, y = sorted((home[a], home[b]))
@@ -347,56 +361,199 @@ def run(db: sqlite3.Connection) -> dict[str, int]:
                 for (a, b), v in found.items()
             ],
         )
+        twins = _twins(db, by_id, members, home, found, at)
     return {
         "listings": len(cards),
         "objects": len(members),
+        "twins": twins,
         "merged": merged,
         "split": split,
         "maybe": sum(home[a] != home[b] for a, b in found),
     }
 
 
-def _recheck(
+def _twins(
     db: sqlite3.Connection,
+    by_id: dict[int, Card],
     members: dict[int, set[int]],
     home: dict[int, int],
+    found: dict[tuple[int, int], Verdict],
+    at: str,
+) -> int:
+    """Объекты повторяющих источников, у которых есть вероятный двойник: цена и площадь те же, доказать нечем.
+
+    Один объект прячет не больше одного объекта каждого источника: если в доме три одинаковые квартиры, а у
+    другого агентства показана одна, две остаются. Связь держится, пока пара похожа, даже если одна цена сменилась.
+    """
+    known = {r["object_id"]: r for r in db.execute("SELECT * FROM object_twin")}
+    live = {
+        ident: {by_id[i].source for i in group if by_id[i].status != "removed"}
+        for ident, group in members.items()
+    }
+
+    def late(ident: int) -> bool:
+        return bool(live[ident]) and live[ident] <= REPEATS
+
+    def differ(one: int, two: int) -> bool:
+        """Хотя бы одно объявление двойника прямо расходится с нашим, даже если другие об этом молчат."""
+        return any(_apart(by_id[i], by_id[j]) for i in members[two] for j in members[one])
+
+    options = []
+    for two, row in known.items():
+        one = row["twin_id"]
+        if two in members and one in members and late(two) and live[one] & PUBLIC:
+            near = [
+                (_probable(by_id[i], by_id[j], v), v.score, v.reasons, v)
+                for i in members[two]
+                for j in members[one]
+                if (v := compare(by_id[i], by_id[j]))
+            ]
+            if near and not differ(one, two):
+                verdict = max(near, key=lambda n: n[:3])[3]
+                options.append((False, late(one), -verdict.score, two, one, verdict))
+    for (a, b), verdict in found.items():
+        one, two = sorted((home[a], home[b]), key=lambda i: (late(i), i))
+        if one == two or not late(two) or not live[one] & PUBLIC:
+            continue
+        if _probable(by_id[a], by_id[b], verdict) and not differ(one, two):
+            options.append((True, late(one), -verdict.score, two, one, verdict))
+    twins: dict[int, tuple[int, Verdict]] = {}
+    shown: set[int] = set()
+    taken: set[tuple[int, str]] = set()
+    options.sort(key=lambda o: o[5].reasons, reverse=True)  # при равных баллах причина не зависит от порядка
+    for *_, two, one, verdict in sorted(options, key=lambda o: o[:5]):
+        if two in twins or two in shown or one in twins or any((one, s) in taken for s in live[two]):
+            continue
+        twins[two] = one, verdict
+        shown.add(one)
+        taken |= {(one, s) for s in live[two]}
+    db.execute("DELETE FROM object_twin")
+    db.executemany(
+        "INSERT INTO object_twin VALUES (?,?,?,?,?)",
+        [
+            (
+                two,
+                one,
+                v.score,
+                json.dumps(v.reasons, ensure_ascii=False),
+                known[two]["at"] if two in known else at,
+            )
+            for two, (one, v) in twins.items()
+        ],
+    )
+    return len(twins)
+
+
+def _probable(a: Card, b: Card, verdict: Verdict) -> bool:
+    """Цена и площадь те же, и есть опора: точки рядом или этаж тот же.
+
+    Без опоры веранды расходятся у 40–60 % таких пар, с ней — у 16–31 % (docs/accuracy.md).
+    """
+    return (
+        verdict.score >= TWIN
+        and "removed" not in (a.status, b.status)
+        and a.get("price_eur") == b.get("price_eur")
+        and "площадь совпадает" in verdict.reasons
+        and any(r in verdict.reasons for r in ("точка на карте та же", "точки рядом", "этаж: совпадает"))
+    )
+
+
+def _apart(a: Card, b: Card) -> bool:
+    """Разная веранда, этаж или участок дома: это другое жильё, сколько бы остального ни совпало."""
+    if conflict(a, b):
+        return True
+    floors = a.get("floor"), b.get("floor")
+    if None not in floors and floors[0] != floors[1]:
+        return True
+    limits = {"veranda_m2": 1.0} | ({"plot_m2": 2.0} if a.get("kind") == "house" else {})
+    return any((x := a.get(n)) and (y := b.get(n)) and abs(x - y) > limit for n, limit in limits.items())
+
+
+def _recheck(
+    db: sqlite3.Connection,
+    by_id: dict[int, Card],
+    members: dict[int, set[int]],
+    home: dict[int, int],
+    found: dict[tuple[int, int], Verdict],
     same: set[tuple[int, int]],
     at: str,
 ) -> int:
-    """Правило изменилось: объявления, которые по нему уже не склеились бы, получают свои объекты."""
-    near: dict[int, set[int]] = defaultdict(set)
+    """Правило изменилось: собираем каждый объект заново. Кто по новому правилу не склеился бы, получает свой."""
+    inside: dict[int, list[tuple[int, int]]] = defaultdict(list)
     for a, b in same:
-        near[a].add(b)
-        near[b].add(a)
+        if home[a] == home[b]:
+            inside[home[a]].append((a, b))
     split = 0
     for ident, group in list(members.items()):
-        left, first = set(group), True
-        while left:
-            part, queue = set(), [min(left)]
-            while queue:
-                one = queue.pop()
-                part.add(one)
-                queue += (near[one] & left) - part
-            left -= part
-            if not first:
-                own = _own_object(db, min(part), at)
-                for one in part:
-                    db.execute("UPDATE listing SET object_id=? WHERE id=?", (own, one))
-                    home[one] = own
-                group -= part
-                members[own] = part
+        parts = {one: {one} for one in group}
+        for a, b in sorted(inside[ident], key=lambda p: (-found[p].score, p)):
+            x, y = parts[a], parts[b]
+            if x is y or any(_clash(by_id[i], by_id[j], same) for i in x for j in y):
+                continue
+            x |= y
+            for one in y:
+                parts[one] = x
+        first = parts[min(group)]
+        for part in {id(p): p for p in parts.values()}.values():
+            if part is first:
+                continue
+            own = _own_object(db, min(part), at)
+            for one in part:
+                db.execute("UPDATE listing SET object_id=? WHERE id=?", (own, one))
+                home[one] = own
+            members[own] = part
+            split += 1
+        members[ident] = first
+    return split
+
+
+def _yield_to_number(
+    db: sqlite3.Connection,
+    by_id: dict[int, Card],
+    members: dict[int, set[int]],
+    home: dict[int, int],
+    found: dict[tuple[int, int], Verdict],
+    same: set[tuple[int, int]],
+    at: str,
+) -> int:
+    """Номер агентства сильнее догадки: карточка той же доски без такого номера уступает место в группе.
+
+    Номера приходят позже остальных полей, и к этому времени объект агентства мог склеиться с похожей карточкой.
+    """
+    split = 0
+    for a, b in sorted(same):
+        if home[a] == home[b] or not same_number(by_id[a], by_id[b]):
+            continue
+        for one, two in ((a, b), (b, a)):
+            if by_id[one].source not in BOARDS:
+                continue
+            group, joining = members[home[two]], members[home[one]]
+            rivals = {i for i in group if any(_clash(by_id[i], by_id[j], same) for j in joining)}
+            # Если мешает что-то ещё, пара всё равно не склеится: место зря не освобождаем.
+            if any(
+                i == two
+                or by_id[i].source != by_id[one].source
+                or any(same_number(by_id[i], by_id[k]) for k in group)
+                for i in rivals
+            ):
+                continue
+            for rival in sorted(rivals):
+                group.discard(rival)
+                home[rival] = _own_object(db, rival, at)
+                members[home[rival]] = {rival}
                 split += 1
-            first = False
-        assert members[ident]
     return split
 
 
 def _clash(a: Card, b: Card, same: set[tuple[int, int]]) -> bool:
-    """Мешает ли пара объединить группы: прямое противоречие или два живых объявления одного агентства."""
+    """Мешает ли пара объединить группы: прямое противоречие, разная площадь или два живых объявления одного агентства.
+
+    Без этого две разные квартиры соединило бы третье объявление, похожее на обе.
+    """
     if conflict(a, b):
         return True
     twins = a.source == b.source and "removed" not in (a.status, b.status)
-    return twins and (min(a.id, b.id), max(a.id, b.id)) not in same
+    return (twins or not _same_size(a, b)) and (min(a.id, b.id), max(a.id, b.id)) not in same
 
 
 def _own_object(db: sqlite3.Connection, listing_id: int, at: str) -> int:

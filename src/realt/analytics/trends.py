@@ -28,10 +28,12 @@ STEP = 7
 JUMP = 3  # во столько раз изменилась выборка за неделю — это уже другая выборка
 
 
-def series(items: Sequence[Item], now: datetime) -> list[dict[str, Any]]:
+def series(items: Sequence[Item], now: datetime, since: date | None = None) -> list[dict[str, Any]]:
+    """since — день, с которого набор источников не менялся: точки до него с нынешними несравнимы."""
     today = now.date()
     tracks = [t for i in items for t in i.tracks]
     first = min((date.fromisoformat(t.first_seen[:10]) for t in tracks), default=today)
+    first = max(first, since) if since else first
     days = [today - timedelta(days=k) for k in range(0, (today - first).days + 1, STEP)][::-1]
     book = [
         (day, {t.listing_id: price for t in tracks if (price := price_on(t, day)) is not None})

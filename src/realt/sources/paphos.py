@@ -235,6 +235,7 @@ class Olugio(PaphosAgency):
         kind="agency",
         homepage="https://www.olugio.com",
         public=False,
+        since="2026-12-23",
         policy=(
             "robots.txt закрывает только смену валюты, но по условиям объявления — для личного некоммерческого "
             "использования. Собираем для себя, на публичный сайт объекты не выводим."

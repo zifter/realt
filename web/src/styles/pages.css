@@ -8,6 +8,7 @@
 .page-filters .sort { margin-left: auto; }
 .page .hint, .page .block > p { max-width: 72ch; }
 .page .notice { padding-inline: 0; }
+.changed { max-width: 68ch; margin-bottom: 20px; }
 
 /* Тень у края видна, только пока таблицу есть куда листать: на телефоне часть столбцов за экраном. */
 .table-scroll {

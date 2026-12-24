@@ -15,6 +15,7 @@ from realt import dedupe, digest, locate
 from realt.ingest import Ingest
 from realt.jobs import StepFailed
 from realt.model import Gone, Observation
+from realt.sources.registry import CHANGE, all_meta, newcomers
 
 analytics = pytest.importorskip("realt.analytics")
 from realt.export import Exporter  # noqa: E402
@@ -205,27 +206,123 @@ def test_site_gets_the_rules_and_the_revision(db: sqlite3.Connection, tmp_path: 
     put(db, "offer", "1", vat="extra")
     put(db, "offer", "1", T2, vat="extra", price_eur=290_000)
     data = export(db, tmp_path / "out")
-    assert (data["manifest"]["contract"], data["manifest"]["revision"]) == (1, 5)
+    assert (data["manifest"]["contract"], data["manifest"]["revision"]) == (1, 6)
     assert data["manifest"]["vat"]["standard_pct"] == 19
     [brief] = data["objects"]["objects"]
     assert brief["price_change"]["from_full_eur"] == 357_000 and brief["full_eur"] == 345_100
 
 
-def test_held_source_changes_nothing_but_the_database(db: sqlite3.Connection, tmp_path: Path) -> None:
-    """Двойник из отложенного источника не должен ни попасть в похожие к самому себе, ни сдвинуть медиану."""
-    put(db, "offer", "1", covered_m2=87.3, bathrooms=2, floor=3, price_eur=297_500)
+def test_probable_twin_is_neither_shown_nor_counted(db: sqlite3.Connection, tmp_path: Path) -> None:
+    """Двойник не должен ни попасть в похожие к самому себе, ни сдвинуть медиану, а его ссылка — вести в пустоту."""
+    shown = put(db, "offer", "1", floor=2)
     before = export(db, tmp_path / "before")
     known = digest.known(db, NOW).items
-    twin = {"covered_m2": 87.3, "bathrooms": 2, "floor": 3, "price_eur": 297_500, "vat": "extra"}
-    put(db, "domus", "7", **twin)
-    put(db, "domus", "8", price_eur=250_000, covered_m2=60)
-    put(db, "domus", "8", T2, price_eur=240_000, covered_m2=60)
+    twin, sibling = (put(db, "domus", key, title="Квартира", floor=2) for key in ("7", "8"))
     after = export(db, tmp_path / "after")
-    merged = db.execute("SELECT object_id FROM listing WHERE key IN ('1', '7')").fetchall()
-    assert merged[0][0] == merged[1][0]  # склейка идёт как обычно, просто её не видно
-    assert after["objects"]["objects"] == before["objects"]["objects"]
+    home = {r["id"]: r["object_id"] for r in db.execute("SELECT id, object_id FROM listing")}
+    assert len({home[shown], home[twin], home[sibling]}) == 3  # доказать нечем, поэтому не склеены
+    [link] = db.execute("SELECT * FROM object_twin")
+    assert (link["object_id"], link["twin_id"]) == (home[twin], home[shown])
+    assert "цена совпадает" in json.loads(link["reasons"])
+    # Одинаковых квартир у агентства две, а известна одна: вторая — новая.
+    assert {o["id"] for o in after["objects"]["objects"]} == {home[shown], home[sibling]}
+    assert after["objects"]["aliases"][str(home[twin])] == home[shown]
+
+    db.execute("DELETE FROM listing WHERE id=?", (sibling,))
+    alone = export(db, tmp_path / "alone")
+    assert alone["objects"]["objects"] == before["objects"]["objects"]
     for name in ("files", "market", "heat", "trends", "feed"):
-        assert after[name] == before[name], name
-    assert after["sources"]["activity"] == before["sources"]["activity"]
+        assert alone[name] == before[name], name
     assert digest.known(db, NOW).items == known
-    assert [text for text, _ in digest.links(db, merged[0][0])[0]] == ["Объявление: Offer.com.cy"]
+
+
+def test_twin_link_survives_a_small_price_change_only(db: sqlite3.Connection, tmp_path: Path) -> None:
+    put(db, "offer", "1", floor=2)
+    twin = put(db, "domus", "7", title="Квартира", floor=2)
+    dedupe.run(db)
+    since = db.execute("SELECT at FROM object_twin").fetchone()["at"]
+    put(db, "domus", "7", T2, title="Квартира", floor=2, price_eur=295_000)
+    assert dedupe.run(db)["twins"] == 1
+    assert db.execute("SELECT at FROM object_twin").fetchone()["at"] == since
+    put(db, "domus", "7", T2, title="Квартира", floor=2, price_eur=270_000)
+    assert dedupe.run(db)["twins"] == 0  # заметно дешевле — это уже новость, её показываем
+    [cheap] = [o for o in export(db, tmp_path / "out")["objects"]["objects"] if o["price_eur"] == 270_000]
+    assert cheap["id"] == db.execute("SELECT object_id FROM listing WHERE id=?", (twin,)).fetchone()[0]
+
+
+def test_repeated_run_keeps_the_twin_and_its_reason(db: sqlite3.Connection) -> None:
+    put(db, "vivo", "1", lat=34.837, lng=32.43)
+    put(db, "offer", "1", floor=2)
+    assert dedupe.run(db)["merged"] == 1
+    put(db, "vivo", "1", T2, lat=34.837, lng=32.43, price_eur=299_000)
+    put(
+        db, "domus", "7", T2, title="Квартира", floor=2, lat=34.838, lng=32.43
+    )  # с обоими объявлениями балл одинаковый
+    assert dedupe.run(db)["twins"] == 1
+    [first] = [tuple(r) for r in db.execute("SELECT * FROM object_twin")]
+    assert "цена совпадает" in first[3]
+    dedupe.run(db)
+    assert [tuple(r) for r in db.execute("SELECT * FROM object_twin")] == [first]
+
+
+def test_same_price_and_size_alone_do_not_hide(db: sqlite3.Connection) -> None:
+    """Точки далеко, этаж неизвестен: почти половина таких пар — разные квартиры."""
+    put(db, "offer", "1", lat=34.837, lng=32.43)
+    put(db, "domus", "7", title="Квартира", lat=34.845, lng=32.43)
+    assert dedupe.run(db)["twins"] == 0
+    put(db, "domus", "7", T2, title="Квартира", lat=34.84, lng=32.43)
+    assert dedupe.run(db)["twins"] == 1
+
+
+def test_one_contradicting_listing_of_the_twin_is_enough(db: sqlite3.Connection) -> None:
+    put(db, "offer", "1", floor=2)  # о веранде молчит
+    put(db, "vivo", "1", veranda_m2=20)
+    assert dedupe.run(db)["merged"] == 1
+    put(db, "domus", "7", title="Квартира", floor=2, veranda_m2=25)
+    assert dedupe.run(db)["twins"] == 0
+
+
+def test_other_plot_is_another_house(db: sqlite3.Connection) -> None:
+    house = {"kind": "house", "lat": 34.837, "lng": 32.43}
+    put(db, "offer", "1", plot_m2=477, **house)
+    put(db, "domus", "7", title="Дом", plot_m2=496, **house)
+    result = dedupe.run(db)
+    assert (result["merged"], result["twins"]) == (0, 0)
+
+
+@pytest.mark.parametrize(("name", "here", "there"), [("veranda_m2", 19, 14), ("floor", 1, 2)])
+def test_other_veranda_or_floor_is_not_a_twin(
+    db: sqlite3.Connection, name: str, here: int, there: int
+) -> None:
+    fields: dict[str, Any] = {
+        "title": "Квартира",
+        "lat": 34.837,
+        "lng": 32.43,
+        "year_built": 2027,
+        "bathrooms": 2,
+    }
+    for n in range(4):  # точка, где много объявлений, ничего не доказывает
+        put(db, "purple", str(n), bedrooms=1, lat=34.837, lng=32.43)
+    put(db, "kadis", "1", **fields)
+    put(db, "sunshine", "7", **fields | {name: there})
+    assert dedupe.run(db)["twins"] == 1
+    put(db, "kadis", "1", T2, **fields | {name: here})  # карточку прочитали: связь снимается, объект виден
+    assert (result := dedupe.run(db))["twins"] == 0 and result["merged"] == 0
+
+
+def test_new_source_does_not_look_like_market_growth(db: sqlite3.Connection, tmp_path: Path) -> None:
+    """Агентства добавились 24 декабря: дни до и после сравниваем только по прежним источникам."""
+    put(db, "offer", "1")
+    put(db, "domus", "7", title="Дом", kind="house", price_eur=400_000)
+    put(db, "domus", "7", T2, title="Дом", kind="house", price_eur=395_000)
+    put(db, "offer", "1", T2, price_eur=290_000)
+    data = export(db, tmp_path / "out")
+    assert len(data["objects"]["objects"]) == 2
+    assert sum(d["price_down"] for d in data["sources"]["activity"]) == 1
+    assert data["market"]["change"] is None  # этот день ещё не наступил
+
+
+def test_change_is_the_latest_newcomer() -> None:
+    assert max(m.since for m in all_meta() if m.since) == CHANGE.day.isoformat()
+    assert newcomers("2026-01-01") == {"sunshine", "domus", "cyprusproperties", "olugio"}
+    assert newcomers("2026-12-24") == set()

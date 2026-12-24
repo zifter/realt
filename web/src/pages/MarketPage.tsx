@@ -1,10 +1,10 @@
 import { useMemo } from "preact/hooks";
-import type { Area, District, MarketRow, OfficialSeries, TrendSeries } from "../contract";
+import type { Area, District, MarketFile, MarketRow, OfficialSeries, TrendSeries } from "../contract";
 import { areasFile, marketFile, objectsFile, officialFile, sourcesFile, trendsFile } from "../lib/data";
 import { count, date, dateShort, euro, num, plural, ppm2 } from "../lib/format";
 import { AGE, beds, DISTRICT, KINDS } from "../lib/labels";
 import { dropsAnswer, EXPOSURE_NOTE, exposureAnswer, Market, MIN_SHARE, mixByArea, scaleOf } from "../lib/market";
-import { all } from "../lib/state";
+import { all, now } from "../lib/state";
 import { Ready, Stat } from "../ui/bits";
 import { Columns, LineChart, Parts, RangeBar, type Series } from "../ui/charts";
 import { WorthParts, WorthWait } from "./AreasPage";
@@ -17,7 +17,7 @@ export function MarketPage() {
   return (
     <main class="page" id="main">
       <header class="page-head"><h1>Рынок</h1><p>Что просят в объявлениях Пафоса и Лимассола. Отдельно внизу — официальная статистика сделок.</p></header>
-      <Ready of={marketFile} what="срезы рынка" rows={8}>{({ rows }) => <Prices rows={rows} />}</Ready>
+      <Ready of={marketFile} what="срезы рынка" rows={8}>{({ rows, change }) => <><Changed change={change} /><Prices rows={rows} /></>}</Ready>
       <Worth />
       <Building />
       <Ready of={trendsFile} what="динамика" rows={3}>{({ series }) => <Trends series={series} />}</Ready>
@@ -25,6 +25,15 @@ export function MarketPage() {
       <Ready of={officialFile} what="официальная статистика" rows={4}>{({ series }) => <Official series={series} />}</Ready>
     </main>
   );
+}
+
+const CHANGE_DAYS = 45;
+const changeOf = () => { const s = marketFile.signal.value; return s.state === "ready" ? s.value.change ?? null : null; };
+
+/** Набор источников изменился: медиана сдвинулась, а цены нет. Через полтора месяца напоминать уже незачем. */
+function Changed({ change }: { change: MarketFile["change"] }) {
+  if (!change || now.value - Date.parse(change.day) > CHANGE_DAYS * 86_400_000) return null;
+  return <p class="changed">{change.text}</p>;
 }
 
 function Prices({ rows }: { rows: MarketRow[] }) {
@@ -147,6 +156,7 @@ function Trends({ series }: { series: TrendSeries[] }) {
   const have = Math.max(0, ...series.map((s) => s.have_days));
   const need = Math.max(0, ...series.map((s) => s.need_days));
   const enough = usable.length > 0 && usable.every((s) => s.status === "ok");
+  const change = changeOf();
   const lines: Series[] = usable.map((s) => ({
     id: s.district, name: DISTRICT[s.district], tone: TONE[s.district],
     points: s.points.filter((p) => p.median_ppm2 != null).map((p) => ({ x: Date.parse(p.day), label: dateShort(p.day), y: p.median_ppm2!, note: `по ${num(p.n)}` })),
@@ -156,6 +166,7 @@ function Trends({ series }: { series: TrendSeries[] }) {
       <h2 id="h-trend">{enough ? "Как меняется цена за м² квартир" : "О тренде говорить рано"}</h2>
       {enough ? null : <p>Своя история — {count(have, "день", "дня", "дней")}, а для тренда нужно не меньше {num(need)}.{lines.some((l) => l.points.length > 1) ? " Ниже отдельные срезы: разница между ними может объясняться тем, какие объявления попали в выборку." : ""}</p>}
       {lines.some((l) => l.points.length > 1) ? <LineChart series={lines} show={(y) => ppm2(Math.round(y))} axis={(y) => num(y)} label="Медиана цены за м² квартир по дням" /> : null}
+      {change ? <p class="hint">Историю считаем с {date(change.day)}: в этот день добавились новые источники, и прежние дни с нынешними не сравнить.</p> : null}
     </section>
   );
 }
@@ -170,7 +181,7 @@ function Activity() {
     <section class="block" aria-labelledby="h-activity">
       <h2 id="h-activity">Новые объявления по дням</h2>
       <Columns label={`Новые объявления за ${num(s.value.activity.length)} дней`} show={num} items={s.value.activity.map((d, i, a) => ({ key: d.day, label: date(d.day), value: d.new, tick: i === 0 || i === a.length - 1 ? dateShort(d.day) : "" }))} />
-      <p>За это время {count(sum("price_down"), "снижение", "снижения", "снижений")} и {count(sum("price_up"), "повышение", "повышения", "повышений")} цены, {num(sum("removed"))} {plural(sum("removed"), "объявление снято", "объявления сняты", "объявлений снято")}.</p>
+      <p>За это время {count(sum("price_down"), "снижение", "снижения", "снижений")} и {count(sum("price_up"), "повышение", "повышения", "повышений")} цены, {num(sum("removed"))} {plural(sum("removed"), "объявление снято", "объявления сняты", "объявлений снято")}.{changeOf() ? " Источники, добавленные недавно, здесь пока не учтены." : ""}</p>
     </section>
   );
 }
