@@ -239,3 +239,21 @@ def test_agency_number_does_not_push_out_another_number(db: sqlite3.Connection) 
     put(db, "offer", "852817", seller="Vivo Realty Cyprus", refs=["85252"], **house)
     assert dedupe.run(db)["split"] == 0
     assert objects(db)[vivo] == objects(db)[first]
+
+
+def test_guess_stays_when_the_number_cannot_join_anyway(db: sqlite3.Connection) -> None:
+    """В группе две карточки доски, и у одной свой номер: уход второй ничего не даст, а она вернётся обратно."""
+    house = {"kind": "house", "bedrooms": 3, "covered_m2": 220, "plot_m2": 5017, "price_eur": 390_000}
+    put(db, "vivo", "2179707", **house | {"price_eur": 400_000})
+    put(db, "fox", "119381", **house)
+    put(db, "offer", "744662", seller="FOX Smart Estate", refs=["119381"], **house)
+    put(db, "offer", "720098", seller="Other Agency", **house)
+    dedupe.run(db)
+    assert len(set(objects(db).values())) == 1
+    known = {"seller": "Vivo Realty Cyprus", "refs": ["79707"]}
+    put(db, "offer", "691325", **house | {"price_eur": 400_000} | known)
+    dedupe.run(db)
+    before, count = objects(db), db.execute("SELECT count(*) FROM object").fetchone()[0]
+    result = dedupe.run(db)
+    assert (result["merged"], result["split"], objects(db)) == (0, 0, before)
+    assert db.execute("SELECT count(*) FROM object").fetchone()[0] == count

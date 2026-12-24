@@ -513,14 +513,21 @@ def _yield_to_number(
         for one, two in ((a, b), (b, a)):
             if by_id[one].source not in BOARDS:
                 continue
-            group = members[home[two]]
-            for rival in sorted(group - {two}):
-                taken = by_id[rival].source == by_id[one].source and _clash(by_id[rival], by_id[one], same)
-                if taken and not any(same_number(by_id[rival], by_id[i]) for i in group):
-                    group.discard(rival)
-                    home[rival] = _own_object(db, rival, at)
-                    members[home[rival]] = {rival}
-                    split += 1
+            group, joining = members[home[two]], members[home[one]]
+            rivals = {i for i in group if any(_clash(by_id[i], by_id[j], same) for j in joining)}
+            # Если мешает что-то ещё, пара всё равно не склеится: место зря не освобождаем.
+            if any(
+                i == two
+                or by_id[i].source != by_id[one].source
+                or any(same_number(by_id[i], by_id[k]) for k in group)
+                for i in rivals
+            ):
+                continue
+            for rival in sorted(rivals):
+                group.discard(rival)
+                home[rival] = _own_object(db, rival, at)
+                members[home[rival]] = {rival}
+                split += 1
     return split
 
 
