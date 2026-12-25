@@ -395,7 +395,12 @@ def _twins(
         return bool(live[ident]) and live[ident] <= REPEATS
 
     def differ(one: int, two: int) -> bool:
-        """Хотя бы одно объявление двойника прямо расходится с нашим, даже если другие об этом молчат."""
+        """Хотя бы одно объявление двойника прямо расходится с нашим, даже если другие об этом молчат.
+
+        Живые объявления одного агентства с обеих сторон — тоже: чаще это соседние квартиры с одной ценой.
+        """
+        if live[one] & live[two]:
+            return True
         return any(_apart(by_id[i], by_id[j]) for i in members[two] for j in members[one])
 
     options = []

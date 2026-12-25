@@ -288,6 +288,20 @@ def test_one_contradicting_listing_of_the_twin_is_enough(db: sqlite3.Connection)
     assert dedupe.run(db)["twins"] == 0
 
 
+def test_twin_already_listed_by_the_same_agency_is_a_neighbour(db: sqlite3.Connection) -> None:
+    """Агентство показывает 302 и 303 по одной цене. Одна склеена с чужим объявлением, вторую за ней не прячем."""
+    mine = put(db, "sunshine", "B302", title="Квартира", floor=3, veranda_m2=20)
+    known = put(db, "purple", "1", floor=3, veranda_m2=20)
+    assert dedupe.run(db)["merged"] == 1
+    put(db, "sunshine", "B303", title="Квартира", floor=3, veranda_m2=21)
+    assert dedupe.run(db)["twins"] == 0
+    home = {r["id"]: r["object_id"] for r in db.execute("SELECT id, object_id FROM listing")}
+    assert home[mine] == home[known]
+    # Прежнее объявление снято, осталась одна: сравниваем как обычно.
+    db.execute("UPDATE listing SET status='removed' WHERE id=?", (mine,))
+    assert dedupe.run(db)["twins"] == 1
+
+
 def test_other_plot_is_another_house(db: sqlite3.Connection) -> None:
     house = {"kind": "house", "lat": 34.837, "lng": 32.43}
     put(db, "offer", "1", plot_m2=477, **house)
