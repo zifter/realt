@@ -18,10 +18,10 @@ from conftest import crawled
 from realt import cards, cli, digest, health, publish
 from realt.analytics import Analysis, Criteria, Pick, analyse, pick_top
 from realt.db import connect, migrate, now
-from realt.ingest import Ingest
+from realt.ingest import REREAD, Ingest
 from realt.jobs import Skipped, StepFailed, step
 from realt.legacy import import_history
-from realt.model import Gone, Observation
+from realt.model import Gone, Observation, Origin
 from realt.settings import Settings
 from realt.sources.registry import CHANGE
 from realt.telegram_bot import Bot, Reply
@@ -468,6 +468,28 @@ def test_sunshine_gets_right_addresses_and_loses_false_events(tmp_path: Path) ->
     }
     events = db.execute("SELECT kind, COUNT(*) FROM event GROUP BY kind").fetchall()
     assert [tuple(e) for e in events] == [("new", 3), ("removed", 1)]
+    db.close()
+
+
+def test_flats_with_unknown_or_guessed_floor_are_read_again(tmp_path: Path) -> None:
+    db = connect(tmp_path / "x.sqlite3")
+    latest = db.execute("PRAGMA user_version").fetchone()[0]
+    ingest = Ingest(db, None)
+    flats: dict[str, tuple[int | None, Origin, str | None]] = {
+        "unknown": (None, "text", None), "guessed": (1, "text", None), "field": (2, "detail", None),
+        "penthouse": (None, "text", "penthouse"),
+    }  # fmt: skip
+    for source in ("domus", "vivo", "kadis"):
+        for key, (floor, origin, subtype) in flats.items():
+            obs = Observation(source=source, key=key, url=f"https://example.org/{source}/{key}")
+            for name, value in (("kind", "apartment"), ("price_eur", 300_000), ("subtype", subtype)):
+                obs.add(name, value)
+            obs.add("floor", floor, origin=origin)
+            ingest.observe(obs, now(), detail=True)
+    db.execute("PRAGMA user_version=18")
+    assert migrate(db) == latest
+    again = db.execute("SELECT source, key FROM listing WHERE detail_at=? ORDER BY 1", (REREAD,)).fetchall()
+    assert [tuple(r) for r in again] == [("domus", "unknown"), ("vivo", "guessed")]
     db.close()
 
 

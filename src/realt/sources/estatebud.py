@@ -125,7 +125,7 @@ class Estatebud(Source):
         if photo is not None:
             obs.add("photo_url", photo.attributes.get("src"))
         if hit := text.subtype(title, segment.kind):
-            obs.add("subtype", hit.value, hit.raw, "text")
+            obs.add("subtype", hit.value, hit.raw)
         return obs if obs.get("price_eur") else None
 
     def detail(self, client: Client, key: str, url: str) -> Observation | Gone:
@@ -176,6 +176,9 @@ class Estatebud(Source):
         obs.add("kind", sort.lower() if sort.lower() in ("apartment", "house") else None, origin="detail")
         if hit := text.subtype(sort):  # «Semi-Detached House» в поле точнее, чем «Detached» в заголовке
             obs.add("subtype", hit.value, sort, "detail")
+        top = "penthouse" in (storey := table.get("floor", "")).lower()
+        if top and not obs.get("subtype"):
+            obs.add("subtype", "penthouse", f"floor: {storey}", "detail")
         amount = tree.css_first("[data-start-value]")
         shown = next((c for c in chunks if self.price_re.match(c)), "")
         value = (
@@ -217,6 +220,8 @@ class Estatebud(Source):
             obs.add("map_radius_m", _circle(html), origin="detail")
         # Заголовок страницы — у части сайтов общий, поэтому к описанию добавляем весь очищенный текст.
         describe(obs, title, " ".join(chunks))
+        if top:  # поле точнее описания: рядом с «Floor: Penthouse» встречается «on the first floor»
+            obs.facts.pop("floor", None)
         if not obs.get("price_eur"):
             raise ParseError("в карточке нет цены")
         return obs

@@ -494,11 +494,18 @@ def _probable(a: Card, b: Card, verdict: Verdict) -> bool:
 
 
 def _apart(a: Card, b: Card) -> bool:
-    """Разная веранда, этаж или участок дома: это другое жильё, сколько бы остального ни совпало."""
+    """Разная веранда, этаж или участок дома: это другое жильё, сколько бы остального ни совпало.
+
+    Пентхаус — верхний этаж: с нижним или первым это разные квартиры. На 1680 парах с общим номером агентства такое
+    встретилось дважды. Второй и выше ничего не говорят: в трёхэтажном доме это и есть пентхаус.
+    """
     if conflict(a, b):
         return True
     floors = a.get("floor"), b.get("floor")
     if None not in floors and floors[0] != floors[1]:
+        return True
+    top = [c.get("subtype") == "penthouse" for c in (a, b)]
+    if top[0] != top[1] and (floors[1] if top[0] else floors[0]) in (0, 1):
         return True
     limits = {"veranda_m2": 1.0} | ({"plot_m2": 2.0} if a.get("kind") == "house" else {})
     return any((x := a.get(n)) and (y := b.get(n)) and abs(x - y) > limit for n, limit in limits.items())
