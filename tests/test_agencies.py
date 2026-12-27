@@ -11,6 +11,7 @@ import httpx
 import pytest
 
 from realt.http import Client, FetchError
+from realt.ingest import Ingest
 from realt.model import Gone, Kind, ListPage, Observation, Segment
 from realt.sources import sunshine
 from realt.sources.base import Source
@@ -435,3 +436,20 @@ def test_card_address_needs_no_redirect(end: str) -> None:
         <span data-start-value="300000">€300,000</span></div></div>"""
     card = Domus()._card(html, segment())
     assert card and card.url == "https://cyprusdomus.com/property-9001/flat-in-tala/"
+
+
+def test_reading_the_card_keeps_what_the_catalog_title_says(db: sqlite3.Connection) -> None:
+    """В карточке Domus заголовка нет. «Пентхаус» из каталога не должен пропадать до следующего обхода каталога."""
+    html = """<div class="estatebud-listing"><div class="estatebud-column">
+        <a href="https://cyprusdomus.com/property-9001/top/">2 Bedrooms</a><div class="estatebud-property-title">New Penthouse In Tala</div>
+        <span data-start-value="300000">€300,000</span></div></div>"""
+    card = Domus()._card(html, segment())
+    assert card and card.get("subtype") == "penthouse"
+    ingest = Ingest(db, None)
+    ident = ingest.observe(card, "2026-01-01T07:00:00+00:00")
+    page = "<div>€ 300,000</div><div>Bedrooms:</div><div>2</div><div>Covered:</div><div>80m²</div>"
+    ingest.observe(
+        observed(Domus().parse_detail(page, "9001", card.url)), "2026-01-01T07:05:00+00:00", detail=True
+    )
+    current = json.loads(db.execute("SELECT current FROM listing WHERE id=?", (ident,)).fetchone()[0])
+    assert (current["subtype"], current["covered_m2"]) == ("penthouse", 80)

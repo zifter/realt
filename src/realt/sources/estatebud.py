@@ -125,7 +125,7 @@ class Estatebud(Source):
         if photo is not None:
             obs.add("photo_url", photo.attributes.get("src"))
         if hit := text.subtype(title, segment.kind):
-            obs.add("subtype", hit.value, hit.raw, "text")
+            obs.add("subtype", hit.value, hit.raw)
         return obs if obs.get("price_eur") else None
 
     def detail(self, client: Client, key: str, url: str) -> Observation | Gone:
