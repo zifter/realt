@@ -361,7 +361,8 @@ class Exporter:
     def activity(self) -> list[dict[str, Any]]:
         """События по дням. Первый обход каталога — не новинки, поэтому его «new» не считаем.
 
-        Источник, которого в начале окна не было, пропускаем целиком: дни сравнивают между собой.
+        Источник, которого в начале окна не было, пропускаем целиком: дни сравнивают между собой. По той же причине
+        берём только целевые цены: соседние обходим раз в неделю, и всё накопленное пришлось бы на один день.
         """
         since = (self.moment - timedelta(days=ACTIVITY_DAYS)).date().isoformat()
         days: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
@@ -371,9 +372,10 @@ class Exporter:
                           GROUP BY source, segment) b ON b.source=l.source AND b.segment=l.segment
                WHERE e.at>=? AND e.kind IN ('new','price_down','price_up','removed','returned')
                  AND l.source NOT IN (SELECT value FROM json_each(?))
+                 AND json_extract(l.current, '$.price_eur') BETWEEN ? AND ?
                  AND (e.kind<>'new' OR l.source LIKE 'tg\\_%' ESCAPE '\\' OR e.at>b.at)
                GROUP BY 1, 2""",
-            (since, json.dumps(sorted(newcomers(since)))),
+            (since, json.dumps(sorted(newcomers(since))), *CORE),
         ):
             days[row["day"]][row["kind"]] = row["n"]
         kinds = ("new", "price_down", "price_up", "removed", "returned")

@@ -94,6 +94,14 @@ def test_removed_once_and_can_return(db: sqlite3.Connection, ingest: Ingest) -> 
     assert db.execute("SELECT status FROM listing").fetchone()[0] == "active"
 
 
+def test_late_confirmation_does_not_move_the_day_of_removal(db: sqlite3.Connection, ingest: Ingest) -> None:
+    listing = ingest.observe(seen(), T1)
+    ingest.unconfirmed(listing, T2, "HTTP 503")
+    ingest.gone(listing, Gone(reason="not_exists"), T3)
+    assert db.execute("SELECT status, status_at FROM listing").fetchone()[:] == ("removed", T2)
+    assert [r["at"] for r in db.execute("SELECT at FROM event ORDER BY id")] == [T1, T2, T2]
+
+
 def test_raw_value_and_origin_are_kept(db: sqlite3.Connection, ingest: Ingest) -> None:
     obs = seen()
     obs.add("covered_m2", 85, "85 m² covered", "detail")

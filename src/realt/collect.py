@@ -31,6 +31,10 @@ DETAIL_REFRESH_DAYS = 45
 TELEGRAM_FRESH_DAYS = 45
 MAX_DETAIL_ATTEMPTS = 5
 MANY_GONE = 8  # столько снятых подряд — повод проверить, не сломался ли сам сайт
+MANY_FAILED = 8  # то же про непрочитанные карточки
+# Каталог показывал объявление меньше суток назад, а карточка не открылась: это ещё не снятие. Каталог части сайтов
+# обходим раз в сутки, и без этого объявление с неработающей ссылкой утром «снималось», а вечером «возвращалось».
+CATALOG_HOURS = 24
 
 
 @dataclass(frozen=True)
@@ -179,12 +183,14 @@ class Crawl:
             max_seconds=limits.seconds,
         )
         self.details_left = source.detail_budget if limits.details is None else limits.details
-        self.started = now()
+        self.started = self.shown_since = now()
         self.useful = False  # хоть один сегмент обойдён целиком или хоть одна карточка прочитана
         self._trusted = False
 
     def run(self) -> None:
         started = self.started = now()
+        fresh = datetime.fromisoformat(started) - timedelta(hours=CATALOG_HOURS)
+        self.shown_since = fresh.isoformat(timespec="seconds")
         segments = self.source.segments()
         due = [s for s in segments if self.limits.force or self._due(s)]
         done: list[Segment] = []
@@ -200,7 +206,8 @@ class Crawl:
             # История прежнего монитора без сегмента: обойдены все сегменты — значит, в каталоге её нет.
             self._check_vanished("segment IS NULL", (), started)
         self._details()
-        if not self.useful and self.ingest.count.detail_errors:
+        # Каталог сегодня уже обойдён, а из карточек остались одни плохие: это не сбой, если контрольная открывается.
+        if not self.useful and self.ingest.count.detail_errors and not self._site_is_fine(again=True):
             raise FetchError("; ".join(self.ingest.count.errors)[:300] or "ни одна карточка не прочитана")
 
     def _due(self, segment: Segment) -> bool:
@@ -318,23 +325,25 @@ class Crawl:
             log.exception("%s %s: разбор карточки", self.name, row["key"])
             raise FetchError(f"разбор карточки: {type(error).__name__}") from error
 
-    def _site_is_fine(self) -> bool:
-        """Контрольный вопрос: карточка, которую каталог показал только что, должна открываться."""
-        if self._trusted:
+    def _site_is_fine(self, *, again: bool = False) -> bool:
+        """Контрольный вопрос: карточка, которую мы видели живой только что, должна открываться. Любая из трёх."""
+        if self._trusted and not again:
             return True
-        row = self.db.execute(
+        self._trusted = False
+        rows = self.db.execute(
             """SELECT id, key, url FROM listing WHERE source=? AND status='active'
-               ORDER BY last_seen DESC, detail_at IS NULL, id LIMIT 1""",
+               ORDER BY last_seen DESC, detail_at IS NULL, id LIMIT 3""",
             (self.name,),
-        ).fetchone()
-        if row is None:
-            return False
-        try:
-            self._trusted = isinstance(self._open(row), Observation)
-        except (Blocked, BudgetExceeded):
-            raise
-        except FetchError:
-            return False
+        ).fetchall()
+        for row in rows:
+            try:
+                self._trusted = isinstance(self._open(row), Observation)
+            except (Blocked, BudgetExceeded):
+                raise
+            except FetchError:
+                continue
+            if self._trusted:
+                break
         return self._trusted
 
     def _keep(self, listing_id: int, obs: Observation) -> None:
@@ -357,7 +366,7 @@ class Crawl:
             try:
                 answer = self._open(row)
                 if isinstance(answer, Gone):
-                    if row["last_seen"] >= self.started:
+                    if row["last_seen"] >= self.shown_since:
                         raise FetchError(f"каталог показывает, а карточка отвечает «{answer.reason}»")
                     if not self._site_is_fine():
                         raise FetchError("контрольная карточка тоже не открылась")
@@ -371,11 +380,13 @@ class Crawl:
                         "UPDATE listing SET detail_attempts=detail_attempts+1 WHERE id=?", (row["id"],)
                     )
                 log.warning("%s %s: %s", self.name, row["key"], error)
-                if failures >= 8:  # похоже, сломался разбор или сайт: не долбим его дальше
-                    self.ingest.count.errors.append(
-                        f"карточки: {failures} ошибок подряд, последняя — {error}"
-                    )
-                    return
+                if failures >= MANY_FAILED:
+                    if not self._site_is_fine(again=True):  # сломался разбор или сайт: не долбим его дальше
+                        self.ingest.count.errors.append(
+                            f"карточки: {failures} ошибок подряд, последняя — {error}"
+                        )
+                        return
+                    failures = 0  # дело в самих карточках: остальные не виноваты
                 continue
             failures = 0
             self.useful = True
@@ -384,6 +395,9 @@ class Crawl:
             else:
                 self.ingest.observe(answer, now(), detail=True)
                 self.ingest.count.details += 1
+        bad = self.ingest.count.detail_errors
+        if bad >= MANY_FAILED and bad > len(rows) / 2:
+            self.ingest.count.errors.append(f"карточки: не прочитано {bad} из {len(rows)}")
 
 
 def collect_group(db: sqlite3.Connection, ingest: Ingest, group: telegram.Group) -> int:

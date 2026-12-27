@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import sqlite3
 from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -34,9 +35,10 @@ class Shop(Source):
         self.broken = False
         self.total: int | None = None
         self.opened: list[str] = []
+        self.every_hours = 0
 
     def segments(self) -> list[Segment]:
-        return [self._segment("paphos", "apartment", 200_000, 450_000, every_hours=0)]
+        return [self._segment("paphos", "apartment", 200_000, 450_000, every_hours=self.every_hours)]
 
     def card(self, key: str, price: int) -> Observation:
         obs = Observation(source="shop", key=key, url=f"https://shop.test/{key}")
@@ -141,7 +143,7 @@ def test_price_outside_segment_is_not_stored(db: sqlite3.Connection, shop: Shop)
 def test_unreadable_cards_do_not_loop_forever(db: sqlite3.Connection, shop: Shop) -> None:
     shop.details = {k: FetchError("разбор") for k in shop.catalog}
     ingest: Any = crawl(db, shop)
-    assert len(shop.opened) == 8
+    assert len(shop.opened) == 8 + 3  # и три контрольные
     assert ingest.count.errors
 
 
@@ -173,6 +175,38 @@ def test_bug_in_one_card_does_not_stop_the_source(db: sqlite3.Connection, shop: 
     ingest = crawl(db, shop)
     assert (ingest.count.details, ingest.count.detail_errors) == (11, 1)
     assert db.execute("SELECT detail_attempts FROM listing WHERE key='5'").fetchone()[0] == 1
+
+
+def test_bad_cards_in_a_row_do_not_stop_the_rest(db: sqlite3.Connection, shop: Shop) -> None:
+    """Десять плохих карточек подряд, но контрольная открывается: дело в них, а не в сайте."""
+    shop.catalog = {str(n): 300_000 for n in range(40)}
+    shop.details = {str(n): FetchError("разбор") for n in range(5, 15)}
+    ingest = crawl(db, shop)
+    assert (ingest.count.details, ingest.count.detail_errors, ingest.count.errors) == (30, 10, [])
+
+
+def test_mostly_unreadable_source_is_reported(db: sqlite3.Connection, shop: Shop) -> None:
+    shop.catalog = {str(n): 300_000 for n in range(20)}
+    shop.details = {str(n): FetchError("разбор") for n in range(20) if n % 2 or n > 9}
+    assert crawl(db, shop).count.errors == ["карточки: не прочитано 15 из 20"]
+
+
+def test_daily_catalog_and_dead_link_do_not_flap(db: sqlite3.Connection, shop: Shop) -> None:
+    """Каталог обходим вечером, карточки — и утром. Неработающая ссылка не снимает то, что каталог показал вчера."""
+    shop.details = {"3": Gone(reason="http_404")}
+    crawl(db, shop)
+    morning = Ingest(db, None)
+    client = Client(db, "shop", shop.hosts, sleep=lambda _: None)
+    evening = (datetime.now(UTC) - timedelta(hours=12)).isoformat(timespec="seconds")
+    db.execute("UPDATE listing SET last_seen=?", (evening,))
+    db.execute("UPDATE segment_scan SET started_at=?", (evening,))
+    shop.every_hours = 22
+    Crawl(db, shop, morning, Limits(), client).run()
+    assert (status(db, "3"), morning.count.removed, morning.count.detail_errors) == ("active", 0, 1)
+    # Каталог не показывал её неделю — тогда ответу карточки верим.
+    db.execute("UPDATE listing SET last_seen='2020-01-01T00:00:00+00:00' WHERE key='3'")
+    Crawl(db, shop, morning, Limits(), client).run()
+    assert status(db, "3") == "removed"
 
 
 def test_dead_network_is_not_success(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, shop: Shop) -> None:

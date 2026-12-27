@@ -90,6 +90,42 @@ def test_relisted_by_same_agency_is_one_object(db: sqlite3.Connection) -> None:
     assert objects(db)[old] == objects(db)[new]
 
 
+POST: dict[str, Any] = {"lat": None, "lng": None, "bathrooms": None}
+
+
+def test_offer_repeated_in_the_channel_is_one_object(db: sqlite3.Connection) -> None:
+    """Канал повторяет предложение другими словами. Одинаковые квартиры на сайте агентства при этом не трогаем."""
+    posts = [put(db, "tg_cyprus_prop", str(n), T1 if n else T2, **POST) for n in range(4)]
+    agency = put(db, "vivo", "1", covered_m2=85.3, price_eur=301_000)
+    dedupe.run(db)
+    homes = objects(db)
+    assert len({homes[i] for i in posts}) == 1 and homes[agency] != homes[posts[0]]
+    assert (dedupe.run(db)["merged"], objects(db)) == (0, homes)
+
+
+def test_repeated_offer_joins_the_agency_listing(db: sqlite3.Connection) -> None:
+    """Пять повторов — один кандидат, а не пять равных: паре с сайтом агентства они не мешают."""
+    exact = {"price_eur": 277_300, "covered_m2": 86.3, "year_built": 2027}
+    ids = [put(db, "tg_cyprus_prop", str(n), **POST | exact) for n in range(5)] + [
+        put(db, "vivo", "1", **exact)
+    ]
+    dedupe.run(db)
+    assert len({objects(db)[i] for i in ids}) == 1
+
+
+@pytest.mark.parametrize(
+    "other",
+    [
+        {"price_eur": 299_000}, {"covered_m2": 86}, {"covered_m2": None}, {"area_raw": "Kouklia"}, {"floor": 2},
+        {"refs": ["LN 2"]},
+    ],
+)  # fmt: skip
+def test_different_offers_in_the_channel_stay_apart(db: sqlite3.Connection, other: dict[str, Any]) -> None:
+    put(db, "tg_cyprus_prop", "1", **POST | {"refs": ["LN 1"], "floor": 1})
+    put(db, "tg_cyprus_prop", "2", **POST | {"refs": ["LN 1"], "floor": 1} | other)
+    assert dedupe.run(db)["merged"] == 0
+
+
 def test_contradiction_splits_group_back(db: sqlite3.Connection) -> None:
     a, b = put(db, "vivo", "1"), put(db, "offer", "9")
     dedupe.run(db)

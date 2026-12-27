@@ -5,7 +5,10 @@ from __future__ import annotations
 import re
 from collections.abc import Iterator
 from datetime import datetime
+from typing import Any
 from zoneinfo import ZoneInfo
+
+from selectolax.lexbor import LexborHTMLParser
 
 from realt.http import Client, FetchError
 from realt.model import Gone, ListPage, Observation, Segment, SourceMeta
@@ -14,8 +17,10 @@ from realt.sources.base import ParseError, Source, describe, json_ld
 
 BASE = "https://www.offer.com.cy"
 PATHS = {"apartment": "apartments", "house": "houses-villas"}
+LD_KIND = {"apartment": "Apartment", "house": "House"}
 CARD = re.compile(r"^/en/[^/]+/21-(\d+)/$")
 CYPRUS = ZoneInfo("Asia/Nicosia")
+GONE = "This classified is no longer available"
 _YES_NO = {"yes": "full", "no": "none", "partially": "partial", "semi": "partial"}
 _POOL = {"yes (shared)": "shared", "yes (private)": "private", "yes": "yes", "no": "none"}
 
@@ -112,12 +117,15 @@ def parse_list(html: str, segment: Segment) -> ListPage:
     return ListPage(observations=observations, pages=max(pages, default=1), cards=len(cards))
 
 
-def parse_detail(html: str, key: str, url: str) -> Observation:
-    obs = Observation(source="offer", key=key, url=url)
+def parse_detail(html: str, key: str, url: str) -> Observation | Gone:
     tree = text.soup(html)
     listing = next((x for x in json_ld(html) if x.get("@type") == "RealEstateListing"), None)
     if listing is None:
-        raise ParseError("в карточке нет RealEstateListing")
+        # Снятое объявление остаётся обычной страницей с кодом 200: без JSON-LD и с красной надписью у заголовка.
+        if any(GONE in text.clean(node) for node in tree.css("p")):
+            return Gone(reason="not_exists")
+        listing = _plain(tree)
+    obs = Observation(source="offer", key=key, url=url)
     about = listing.get("about") or {}
     offer = listing.get("offers") or {}
     address = about.get("address") or {}
@@ -125,7 +133,7 @@ def parse_detail(html: str, key: str, url: str) -> Observation:
     obs.add("title", title, origin="structured")
     obs.add(
         "kind",
-        {"Apartment": "apartment", "House": "house"}.get(str(about.get("@type"))),
+        {name: kind for kind, name in LD_KIND.items()}.get(str(about.get("@type"))),
         about.get("@type"),
         "structured",
     )
@@ -189,6 +197,31 @@ def parse_detail(html: str, key: str, url: str) -> Observation:
     )
     describe(obs, title, body)
     return obs
+
+
+def _plain(tree: LexborHTMLParser) -> dict[str, Any]:
+    """Живая карточка, у которой продавец убрал район: Offer не пишет ей JSON-LD. То же самое есть на странице."""
+    title, price = (
+        text.clean(tree.css_first("#detClsHeader")),
+        text.euros(text.clean(tree.css_first(".ad_price"))),
+    )
+    if not title or not price:
+        raise ParseError("в карточке нет RealEstateListing")
+    names = ("Property Area (m²)", "Bedroom(s)", "Construction Year")
+    table = text.label_values(text.parts(tree.css_first("table.tmp_list")), names)
+    size, beds, year = (table.get(name.lower()) for name in names)
+    back = tree.css_first("a.back-btn[href]")
+    section = (back.attributes["href"] or "") if back else ""
+    return {
+        "name": title,
+        "about": {
+            "@type": next((LD_KIND[k] for k, path in PATHS.items() if f"/{path}/" in section), None),
+            "numberOfBedrooms": text.whole(beds),
+            "floorSize": {"value": size, "unitCode": "MTK"} if size else {},
+            "yearBuilt": text.whole(year),
+        },
+        "offers": {"price": price, "priceCurrency": "EUR"},
+    }
 
 
 def _coord(value: str | None) -> float | None:

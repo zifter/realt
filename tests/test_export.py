@@ -342,6 +342,15 @@ def test_new_source_does_not_look_like_market_growth(db: sqlite3.Connection, tmp
     assert data["market"]["change"] is None  # этот день ещё не наступил
 
 
+def test_days_count_only_the_prices_crawled_every_run(db: sqlite3.Connection, tmp_path: Path) -> None:
+    """Соседние цены обходим раз в неделю: накопленные за неделю снятия пришлись бы на один день."""
+    ingest = Ingest(db, None)
+    put(db, "vivo", "1", T1)
+    for key, price in (("2", 300_000), ("3", 500_000), ("4", 150_000)):
+        ingest.gone(put(db, "vivo", key, T1, price_eur=price), Gone(reason="http_404"), T2)
+    assert sum(d["removed"] for d in export(db, tmp_path / "out")["sources"]["activity"]) == 1
+
+
 def test_change_is_the_latest_newcomer() -> None:
     assert max(m.since for m in all_meta() if m.since) == CHANGE.day.isoformat()
     assert newcomers("2026-01-01") == {"sunshine", "domus", "cyprusproperties", "olugio"}

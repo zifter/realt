@@ -78,6 +78,25 @@ def test_offer_price_note_and_plot() -> None:
     assert (obs.get("vat"), obs.get("plot_m2"), obs.get("energy")) == ("extra", 241, "A+")
 
 
+PLAIN = """<a class="back-btn" href="/en/apartments/for-sale/bedroom-2/">More</a>
+<h1 id="detClsHeader">2 bedroom apartment</h1>%s<p class="ad_price">Price: &euro;310.000</p>
+<table class="tmp_list"><tr><td>Property Area (m²)</td><td>85 m²</td></tr><tr><td>Bedroom(s)</td><td>2</td></tr>
+<tr><td>Construction Year</td><td>2019</td></tr><tr><td>Ref. ID:</td><td>4001</td></tr></table>"""
+
+
+def test_offer_says_removed_on_an_ordinary_page() -> None:
+    page = PLAIN % "<p><strong>This classified is no longer available.</strong></p>"
+    assert offer.parse_detail(page, "1", "https://www.offer.com.cy/en/x/21-1/") == Gone(reason="not_exists")
+
+
+def test_offer_card_without_region_is_alive() -> None:
+    """Продавец убрал район, и Offer убрал JSON-LD. Объявление при этом открывается."""
+    obs = offer.parse_detail(PLAIN % "", "1", "https://www.offer.com.cy/en/x/21-1/")
+    assert isinstance(obs, Observation)
+    names = ("kind", "price_eur", "bedrooms", "covered_m2", "year_built", "refs", "district")
+    assert [obs.get(n) for n in names] == ["apartment", 310_000, 2, 85, 2019, ["4001"], None]
+
+
 def test_changed_page_is_error_not_removal() -> None:
     with pytest.raises(FetchError):
         offer.parse_detail(
