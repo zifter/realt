@@ -77,6 +77,22 @@ def same_number(a: Card, b: Card) -> bool | None:
     return None
 
 
+def repost(a: Card, b: Card) -> bool:
+    """Тот же вариант опубликован в канале ещё раз другими словами: совпали цена, площадь, спальни, вид и район.
+
+    На сайте агентства такие две карточки — соседние квартиры, а в канале одно предложение повторяют неделями. Без
+    площади не судим: под одним шаблоном застройщик предлагает разные квартиры.
+    """
+    if a.source != b.source or not a.source.startswith("tg_") or "removed" in (a.status, b.status):
+        return False
+    names = ("price_eur", "covered_m2", "bedrooms", "kind")
+    if not a.area or a.area != b.area or any(a.get(n) is None or a.get(n) != b.get(n) for n in names):
+        return False
+    # Номер лицензии называет агентство: два агентства с одинаковыми квартирами — случай для общих правил.
+    x, y = a.get("refs"), b.get("refs")
+    return not (x and y and not set(x) & set(y)) and not _apart(a, b)
+
+
 def conflict(a: Card, b: Card) -> str | None:
     """Признак, при котором это точно разные объекты."""
     if (number := same_number(a, b)) is not None:
@@ -139,6 +155,8 @@ def _proof(a: Card, b: Card) -> str | None:
 
 def compare(a: Card, b: Card) -> Verdict | None:
     """Очки за совпадения. None — сравнивать нечего или объекты разные."""
+    if repost(a, b):
+        return Verdict(SAME, ("повтор в том же канале",))
     twins = a.source == b.source and "removed" not in (a.status, b.status)
     if twins and (a.source not in BOARDS or a.get("seller") == b.get("seller")):
         return None  # один продавец дважды: в новостройке это разные квартиры с одной ценой
@@ -283,21 +301,33 @@ def pairs(cards: list[Card]) -> dict[tuple[int, int], Verdict]:
 
 
 def decide(cards: list[Card], found: dict[tuple[int, int], Verdict]) -> set[tuple[int, int]]:
-    """Пары, которые можно объединить: счёт высокий, и ни у одной стороны нет равного второго кандидата."""
+    """Пары, которые можно объединить: счёт высокий, и ни у одной стороны нет равного второго кандидата.
+
+    Повторы одного предложения в канале друг другу не соперники: это один кандидат.
+    """
     source = {c.id: c.source for c in cards}
+    again = {pair for pair, verdict in found.items() if "повтор в том же канале" in verdict.reasons}
     rivals: dict[tuple[int, str], list[tuple[float, int]]] = defaultdict(list)
     for (a, b), verdict in found.items():
         rivals[a, source[b]].append((verdict.score, b))
         rivals[b, source[a]].append((verdict.score, a))
 
     def clear(one: int, other: int, score: float) -> bool:
-        best_rival = max((s for s, i in rivals[one, source[other]] if i != other), default=-math.inf)
+        best_rival = max(
+            (
+                s
+                for s, i in rivals[one, source[other]]
+                if i != other and (min(i, other), max(i, other)) not in again
+            ),
+            default=-math.inf,
+        )
         return score - best_rival >= 1
 
     return {
         (a, b)
         for (a, b), verdict in found.items()
-        if verdict.score >= SAME and clear(a, b, verdict.score) and clear(b, a, verdict.score)
+        if (a, b) in again
+        or (verdict.score >= SAME and clear(a, b, verdict.score) and clear(b, a, verdict.score))
     }
 
 

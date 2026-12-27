@@ -81,6 +81,18 @@ def test_shown_object_returns_only_after_real_change() -> None:
     assert len(choose((fresh(1, listed_at=None, returned_at=FRESH), view()), shown=seen)) == 1
 
 
+def test_shown_offer_under_a_new_number_is_not_new() -> None:
+    seen = {1: Shown("2026-12-22T07:00:00+00:00", 300_000)}
+    first, again = fresh(1, covered_m2=145), fresh(2, covered_m2=145)
+    assert choose((first, view()), (again, view()), shown=seen) == []
+    # Дешевле — уже новость. И если показанное снято, такой же вариант снова новый.
+    assert (
+        len(choose((first, view()), (fresh(2, covered_m2=145, price_eur=280_000), view()), shown=seen)) == 1
+    )
+    sold = fresh(1, covered_m2=145, status="removed")
+    assert [p.object_id for p in choose((sold, view()), (again, view()), shown=seen)] == [2]
+
+
 def test_personal_limits_reject_known_and_keep_unknown() -> None:
     assert choose((fresh(1, price_eur=425_000, vat="none"), view())) == []
     assert choose((fresh(1, bedrooms=1), view())) == []

@@ -94,6 +94,8 @@ def select(
     limit: int = 3,
 ) -> list[Pick]:
     """Не больше limit лучших. Порядок определён полностью: балл, затем номер объекта."""
+    # То же предложение под новым номером — не новый вариант: объявление повторили, а склейке не хватило доказательств.
+    known = [i for i in items if i.id in shown and i.on_sale(now)]
     found: list[tuple[Pick, Item]] = []
     for item in items:
         reason = why_now(item, since)
@@ -103,6 +105,8 @@ def select(
         if valuation["verdict"] == "above" or valuation["refusal"] == "outlier":
             continue
         if item.id in shown and not worth_repeating(item, shown[item.id], criteria):
+            continue
+        if item.id not in shown and reason == "new" and any(same_offer(item, other) for other in known):
             continue
         pick = _pick(item, reason, valuation, comfort, criteria)
         if pick.score >= criteria.min_score:
