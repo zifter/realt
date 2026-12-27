@@ -330,6 +330,16 @@ def test_other_veranda_or_floor_is_not_a_twin(
     assert (result := dedupe.run(db))["twins"] == 0 and result["merged"] == 0
 
 
+@pytest.mark.parametrize(("floor", "hidden"), [(0, 0), (1, 0), (2, 1), (None, 1)])
+def test_penthouse_is_not_a_twin_of_a_low_flat(
+    db: sqlite3.Connection, floor: int | None, hidden: int
+) -> None:
+    """Пентхаус внизу не бывает. Второй этаж и выше может быть верхним, поэтому ничего не доказывает."""
+    put(db, "offer", "1", floor=floor, lat=34.837, lng=32.43)
+    put(db, "domus", "7", title="Квартира", subtype="penthouse", lat=34.84, lng=32.43)
+    assert dedupe.run(db)["twins"] == hidden
+
+
 def test_new_source_does_not_look_like_market_growth(db: sqlite3.Connection, tmp_path: Path) -> None:
     """Агентства добавились 24 декабря: дни до и после сравниваем только по прежним источникам."""
     put(db, "offer", "1")

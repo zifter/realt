@@ -371,7 +371,13 @@ def test_domus_reads_like_other_estatebud_sites() -> None:
         51.8,
         2,
     )
-    assert obs.get("condition") == "off_plan"
+    assert (obs.get("condition"), obs.get("subtype")) == ("off_plan", None)
+    page = (
+        page.replace("<div>2</div>", "<div>Penthouse</div>")
+        + "<p>A flat on the first floor of the building.</p>"
+    )
+    top = observed(Domus().parse_detail(page, "9001", "https://cyprusdomus.com/property-9001/"))
+    assert (top.get("floor"), top.get("subtype")) == (None, "penthouse")
 
 
 # --- Общее
