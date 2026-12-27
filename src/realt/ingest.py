@@ -126,10 +126,15 @@ class Ingest:
         return listing_id
 
     def gone(self, listing_id: int, gone: Gone, at: str) -> None:
+        """Источник подтвердил снятие. Если объявление пропало из каталога раньше, датой считаем день пропажи."""
         with tx(self.db):
-            row = self.db.execute("SELECT status FROM listing WHERE id=?", (listing_id,)).fetchone()
+            row = self.db.execute(
+                "SELECT status, status_at FROM listing WHERE id=?", (listing_id,)
+            ).fetchone()
             if row["status"] == "removed":
                 return
+            if row["status"] == "missing":
+                at = row["status_at"]
             self.db.execute(
                 """UPDATE listing SET status='removed', status_reason=?, status_at=?, next_check_at=NULL
                    WHERE id=?""",

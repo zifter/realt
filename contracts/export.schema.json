@@ -787,7 +787,7 @@
       }
     },
     "ActivityDay": {
-      "description": "Сколько событий за день по всем источникам.",
+      "description": "Сколько событий за день по всем источникам, только в целевых ценах: соседние обходим раз в неделю.",
       "type": "object",
       "additionalProperties": false,
       "required": ["day", "new", "price_down", "price_up", "removed", "returned"],
