@@ -21,7 +21,7 @@ from realt.db import connect, migrate, now
 from realt.ingest import Ingest
 from realt.jobs import Skipped, StepFailed, step
 from realt.legacy import import_history
-from realt.model import Observation
+from realt.model import Gone, Observation
 from realt.settings import Settings
 from realt.sources.registry import CHANGE
 from realt.telegram_bot import Bot, Reply
@@ -291,6 +291,29 @@ def test_health_sees_an_interrupted_night(db: sqlite3.Connection, tmp_path: Path
     assert len(problems()) == 2
 
 
+@pytest.mark.parametrize(
+    ("runs", "told"),
+    [("ok partial", 0), ("partial ok", 0), ("partial partial", 1), ("partial ok partial", 1), ("partial partial ok", 0)],
+)  # fmt: skip
+def test_health_sees_a_source_read_only_in_part(
+    db: sqlite3.Connection, tmp_path: Path, runs: str, told: int
+) -> None:
+    for name in health.JOB_LIMITS:
+        step(db, name, lambda: "ok")
+    db.execute("INSERT INTO source_state(source, last_ok_at) VALUES ('offer', ?)", (now(),))
+    for status in runs.split():
+        run = db.execute(
+            "INSERT INTO run(kind, started_at, status) VALUES ('collect', ?, 'ok')", (now(),)
+        ).lastrowid
+        db.execute(
+            "INSERT INTO source_run(run_id, source, started_at, status, error) VALUES (?,'offer',?,?,?)",
+            (run, now(), status, None if status == "ok" else "карточки: 8 ошибок подряд"),
+        )
+    problems = health.report(db, Settings(tmp_path))["problems"]
+    assert len(problems) == told
+    assert all("источник offer: не прочитан полностью в 2 обходах" in p and "8 ошибок" in p for p in problems)
+
+
 def test_health_and_restore_work_without_database(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -421,6 +444,30 @@ def test_offer_own_number_is_dropped_and_the_card_is_read_again(tmp_path: Path) 
     assert [k for k, r in rows.items() if r["detail_at"].startswith("2026-01-01")] == ["852823"]
     assert db.execute("SELECT count(*) FROM listing_fact WHERE field='refs'").fetchone()[0] == 2
     assert db.execute("SELECT count(*) FROM event").fetchone()[0] == events
+    db.close()
+
+
+def test_sunshine_gets_right_addresses_and_loses_false_events(tmp_path: Path) -> None:
+    db = connect(tmp_path / "x.sqlite3")
+    latest = db.execute("PRAGMA user_version").fetchone()[0]
+    site = "https://www.sunshineluxuryvillas.com/properties-for-sale-cyprus"
+    ingest = Ingest(db, None)
+    for key, place in (("LESZV45", "Villa-in-Souni"), ("GIG-1", "Flat-in-"), ("AB-9", "Flat-in-Tala")):
+        obs = Observation(source="sunshine", key=key, url=f"{site}/{place}-ref{key}/")
+        obs.add("price_eur", 300_000)
+        obs.add("district", "limassol")
+        ident = ingest.observe(obs, "2026-12-23T10:00:00+00:00")
+        ingest.gone(ident, Gone(reason="http_404"), "2026-12-24T05:00:00+00:00")
+    db.execute("PRAGMA user_version=17")
+    assert migrate(db) == latest
+    rows = {r["key"]: (r["status"], r["url"].removeprefix(site)) for r in db.execute("SELECT * FROM listing")}
+    assert rows == {
+        "LESZV45/2": ("active", "/Villa-in-Souni-refLESZV45/2/"),
+        "GIG-1": ("active", "/Flat-in-Limassol-refGIG-1/"),
+        "AB-9": ("removed", "/Flat-in-Tala-refAB-9/"),
+    }
+    events = db.execute("SELECT kind, COUNT(*) FROM event GROUP BY kind").fetchall()
+    assert [tuple(e) for e in events] == [("new", 3), ("removed", 1)]
     db.close()
 
 

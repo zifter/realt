@@ -16,6 +16,9 @@ from realt.settings import Settings, config
 # Шаг -> через сколько часов без успеха это проблема.
 JOB_LIMITS = {"collect": 26, "locate": 26, "publish": 26, "backup": 36, "digest": 50}
 SOURCE_HOURS = 50
+# Последний обход источника неполный, и до него один из двух был таким же: уже не случайность. Два подряд сюда входят, а
+# «через раз» бывает у сайтов с каталогом раз в сутки: вечером он не дочитан, утром читаются только карточки.
+LAST_RUNS, BAD_RUNS = 3, 2
 CRAWL_HOURS = 6  # дольше обход не идёт: если не закончился, его уже никто не ведёт
 CYPRUS = ZoneInfo("Asia/Nicosia")
 
@@ -54,6 +57,17 @@ def report(db: sqlite3.Connection, settings: Settings) -> dict[str, Any]:
         sources[row["source"]] = {"status": row["status"], "last_ok": row["last_ok_at"]}
         if stale(row["last_ok_at"], SOURCE_HOURS):
             problems.append(f"источник {row['source']}: {row['status']}: {row['error'] or 'нет данных'}")
+            continue
+        recent = db.execute(
+            "SELECT status, error FROM source_run WHERE source=? AND status<>'running' ORDER BY id DESC LIMIT ?",
+            (row["source"], LAST_RUNS),
+        ).fetchall()
+        bad = [r for r in recent if r["status"] != "ok"]
+        if len(bad) >= BAD_RUNS and bad[0] is recent[0]:
+            problems.append(
+                f"источник {row['source']}: не прочитан полностью в {len(bad)} обходах из {len(recent)}: "
+                f"{bad[0]['error'] or bad[0]['status']}"
+            )
 
     # Следующий удачный обход закрывает прерванный по срокам, но недочитанные карточки от этого не появились.
     day, crawl = (moment - timedelta(hours=h) for h in (24, CRAWL_HOURS))

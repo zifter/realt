@@ -96,6 +96,31 @@ def test_sunshine_list() -> None:
     assert (studio.get("bedrooms"), studio.get("subtype")) == (0, "studio")
 
 
+def test_sunshine_number_is_not_cut_and_the_address_opens() -> None:
+    page = sunshine.parse_list(
+        sunshine_list(
+            sunshine_card("AB-1/101-102"),
+            sunshine_card("AB-A1(B)"),
+            sunshine_card("AB-3&amp;4"),
+            sunshine_card("AB-7", town_city="").replace("-in-Tala-", "-in--"),
+        ),
+        segment(),
+    )
+    assert [o.key for o in page.observations] == ["AB-1/101-102", "AB-A1(B)", "AB-3&4", "AB-7"]
+    assert page.observations[0].url == f"{SITE}/Apartment-in-Tala-refAB-1/101-102/"
+    assert page.observations[3].url == f"{SITE}/Apartment-in-Paphos-refAB-7/"
+
+
+def test_sunshine_never_opens_numbers_with_a_slash(db: sqlite3.Connection) -> None:
+    source = Sunshine()
+    client = Client(
+        db, "sunshine", source.hosts, transport=httpx.MockTransport(lambda _: httpx.Response(404)), sleep=lambda _: None
+    )  # fmt: skip
+    assert source.detail(client, "AB-1", f"{SITE}/Villa-in-Tala-refAB-1/") == Gone(reason="http_404")
+    with pytest.raises(FetchError, match="косой чертой"):
+        source.detail(client, "AB-1/2", f"{SITE}/Villa-in-Tala-refAB-1/2/")
+
+
 def test_sunshine_nothing_found_is_not_a_broken_page() -> None:
     page = sunshine.parse_list("<p>No properties match your search</p>", segment())
     assert (page.total, page.cards) == (0, 0)

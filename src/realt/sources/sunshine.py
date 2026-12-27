@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterator
-from urllib.parse import urlencode
+from html import unescape
+from urllib.parse import unquote, urlencode
 
 from selectolax.lexbor import LexborHTMLParser
 
@@ -22,7 +23,10 @@ TYPES: dict[Kind, tuple[str, ...]] = {
 }
 KIND_OF: dict[str, Kind] = {name.lower(): kind for kind, names in TYPES.items() for name in names}
 CARD = "[data-property-reference][data-card-type=main]"
-LINK = re.compile(r"https://www\.sunshineluxuryvillas\.com/properties-for-sale-cyprus/[^\"'?#]+-ref([\w-]+)")
+# В номере бывают косая черта и скобки: «AB-1/101-102», «AB-A1(B)». Обрезанный номер ведёт на чужую или пустую страницу.
+LINK = re.compile(
+    r"https://www\.sunshineluxuryvillas\.com/properties-for-sale-cyprus/[^\"'?#]+?-ref([^\"'?#]+)"
+)
 # Характеристики агентство пишет строками в описании: «Floor: 1st», «Build year – 2011», «• Plot Size: 335 m²».
 LINE = re.compile(r"^[•\s]*([A-Za-z][A-Za-z ]{2,30}?)\s*(?::|\s[-–])\s*(\S.*)$")
 INNER = ("internal covered area", "covered internal area", "internal area")
@@ -86,11 +90,14 @@ class Sunshine(Source):
 
     def detail(self, client: Client, key: str, url: str) -> Observation | Gone:
         response = client.get(url)
+        if response.status in (404, 410) and "/" in key:
+            # Такой номер сайт не открывает и по ссылке из своего каталога: о снятии этот ответ ничего не говорит.
+            raise FetchError("сайт не открывает номера с косой чертой")
         if response.status in (404, 410):
             return Gone(reason="http_404" if response.status == 404 else "http_410")
         if response.status != 200:
             raise FetchError(f"карточка: HTTP {response.status}")
-        if key.lower() not in response.url.lower():
+        if key.lower() not in unquote(response.url).lower():
             return Gone(reason="redirect_to_catalog")
         return parse_detail(response.text, key, url)
 
@@ -119,7 +126,11 @@ def _card(html: str, segment: Segment) -> Observation | None:
     shown = text.clean(card.css_first(".property-listing-price"))
     if kind is None or data.get("is-poa") == "1" or re.search(r"\b(sold|reserved)\b", shown, re.I):
         return None
-    obs = Observation(source=Sunshine.meta.id, key=link.group(1), url=f"{link.group(0)}/")
+    url, key = (unescape(part).rstrip("/") for part in link.group(0, 1))
+    # С пустым городом сайт даёт ссылку «Apartment-in--ref…», которая у него же не открывается; с округом — открывается.
+    if not data.get("town-city"):
+        url = url.replace("-in--ref", f"-in-{data.get('region') or 'Cyprus'}-ref")
+    obs = Observation(source=Sunshine.meta.id, key=key, url=f"{url}/")
     obs.add("kind", kind, data["type"])
     obs.add("price_eur", text.euros(shown), shown)
     if hit := text.vat(shown):
