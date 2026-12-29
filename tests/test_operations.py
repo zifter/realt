@@ -77,6 +77,25 @@ def test_digest_is_sent_once_a_day(fakes: Fakes) -> None:
     assert links == [[f"{publish.SITE}/o/1"], [f"{publish.SITE}/o/2"], []]  # дороже диапазона — страницы нет
 
 
+def test_wrong_address_is_fixed_the_same_morning(fakes: Fakes, monkeypatch: pytest.MonkeyPatch) -> None:
+    good = Bot.send
+    monkeypatch.setattr(Bot, "send", lambda *_: Reply("refused", error="HTTP 400: message thread not found"))
+    with pytest.raises(StepFailed, match=r"адрес не принят.*thread not found"):
+        fakes.run()
+    monkeypatch.setattr(Bot, "send", good)
+    assert fakes.run() == "отправлено: 3"
+    assert len(fakes.asked) == 1  # те же карточки, а не новый отбор
+
+
+def test_yesterdays_refused_cards_do_not_spoil_today(fakes: Fakes) -> None:
+    fakes.db.execute(
+        "INSERT INTO outbox(dedupe_key, batch, created_at, expires_at, payload) VALUES ('old', 'old', ?, ?, '{}')",
+        ("2020-01-01T07:00:00+00:00", "2020-01-01T09:00:00+00:00"),
+    )
+    assert fakes.run() == "отправлено: 3"
+    assert fakes.db.execute("SELECT status FROM outbox WHERE batch='old'").fetchone()[0] == "expired"
+
+
 def test_page_that_does_not_open_costs_one_card(fakes: Fakes) -> None:
     fakes.dead = {2}
     assert fakes.run() == "отправлено: 2"
