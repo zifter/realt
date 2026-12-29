@@ -43,7 +43,12 @@ identity = "~/.config/realt/backup-key.txt"   # закрытый ключ, ну�
 criteria = "~/.config/realt/criteria.toml"    # личные критерии отбора
 ```
 
-`secrets.env` содержит `REALT_BOT_TOKEN` и `REALT_CHAT_ID`. Для публикации нужен вход `wrangler login`.
+`secrets.env` содержит `REALT_BOT_TOKEN`, `REALT_CHAT_ID` и, если карточки идут в топик группы, его номер
+`REALT_THREAD_ID` (без этой строки — в общую ленту). Для публикации нужен вход `wrangler login`.
+
+Адрес карточек можно сменить в любой момент: он читается при отправке, а очередь и история показанного от него не
+зависят. Если Telegram не принял адрес или у бота нет прав, карточки ждут до 11:00 — исправьте файл и запустите
+`realt digest`.
 
 ## Эксплуатация (macOS)
 

@@ -20,7 +20,7 @@ from zoneinfo import ZoneInfo
 import httpx
 
 from realt import cards, geo, vat
-from realt.db import last_crawl, tx
+from realt.db import last_crawl, now, tx
 from realt.http import Client, FetchError
 from realt.jobs import Skipped, StepFailed
 from realt.publish import SITE, live_object
@@ -321,6 +321,10 @@ def run(
         messages = build(db, analysis, picks, settings.cards / batch, moment, sleep=sleep)
         review = weekly(db, analysis, moment) if moment.isoweekday() == 7 else None
         with tx(db):
+            # Вчерашнее, не ушедшее из-за адреса, не сбой сегодняшней отправки: отбор уже учёл его заново.
+            db.execute(
+                "UPDATE outbox SET status='expired' WHERE status='pending' AND expires_at<=?", (now(),)
+            )
             if review:
                 enqueue(db, f"{batch}:week", batch, closes, {"method": "sendMessage", "text": review})
             for message in messages:
@@ -328,6 +332,9 @@ def run(
         if not messages and not review:
             return "показать нечего, ничего не отправлено"
     result = flush(db, Bot.load(), sleep)
+    if "refused" in result:
+        error = db.execute("SELECT error FROM outbox WHERE status='pending' ORDER BY id").fetchone()[0]
+        raise StepFailed(f"отправка: адрес не принят, карточки ждут исправления до {CLOSES}:00: {error}")
     if set(result) - {"sent"}:
         raise StepFailed(f"отправка: {result}")
     return f"отправлено: {result.get('sent', 0)}"
