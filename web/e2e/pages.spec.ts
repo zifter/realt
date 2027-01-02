@@ -12,6 +12,9 @@ const PAGES: [string, string, RegExp][] = [
   ["районы от дорогих к дешёвым", "/areas?view=prices", /отличие от медианы своего города/],
   ["цены рядом с картой", `/?layer=prices&focus=${level.area_id}`, /Где дороже, где дешевле/],
   ["цены на карте телефона", `/?layer=prices&view=map&focus=${level.area_id}`, /к медиане|как медиана/],
+  ["планы рядом с картой", "/?layer=plans&focus=kourion", /Куда растут города/],
+  ["планы на карте телефона", "/?layer=plans&view=map&focus=north-bypass-laniti", /Утверждено/],
+  ["обзор планов", "/plans", /Чего мы не нашли/],
   ["рекомендации", "/picks/limassol", /Как отбираем/],
   ["рекомендации, дома с тремя спальнями", "/picks/paphos?kind=house&beds=3", /Как отбираем/],
   ["рынок", "/market", /Официальная статистика/],
@@ -49,7 +52,7 @@ test("меню целиком видно сразу и не сдвигается
   release();
   await expect(page.locator(".skeleton")).toHaveCount(0);
   expect(await places()).toEqual(before);
-  for (const path of ["/?layer=prices", `/o/${first.id}`, "/picks", "/areas", "/market", "/about"]) {
+  for (const path of ["/?layer=prices", "/?layer=plans", "/plans", `/o/${first.id}`, "/picks", "/areas", "/market", "/about"]) {
     await page.goto(path);
     await expect(page.locator(".skeleton")).toHaveCount(0);
     await expect(menu.getByRole("link", { name: "Рекомендации" })).toBeVisible();

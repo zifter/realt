@@ -17,7 +17,8 @@ function localFiles(): Plugin {
         const path = decodeURIComponent((req.url ?? "").split("?")[0]!);
         const prefix = Object.keys(roots).find((p) => path.startsWith(p));
         if (!prefix) return next();
-        const file = join(roots[prefix]!, normalize(`/${path.slice(prefix.length)}`));
+        // Планы лежат в репозитории, а не в выгрузке.
+        const file = path === "/data/plans.json" ? new URL("plans/plans.json", import.meta.url).pathname : join(roots[prefix]!, normalize(`/${path.slice(prefix.length)}`));
         if (!existsSync(file) || !statSync(file).isFile()) {
           res.statusCode = 404;
           return res.end();

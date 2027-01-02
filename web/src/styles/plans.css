@@ -1,0 +1,97 @@
+/* Слой «Планы». Пурпур — проекты, охра — районы роста, серая штриховка — ограничения. Статус виден по кругу, линии и слову. */
+.price-row, .price-card, .plan-legend, .plan-pin, .plan-page { --plan: #9c2f7b; --grow: #927000; }
+:root[data-theme="dark"] :is(.price-row, .price-card, .plan-legend, .plan-pin, .plan-page) { --plan: #e58cc6; --grow: #d0ae4e; }
+
+.plan-sign { --full: 0%; display: inline-block; flex: none; width: 12px; height: 12px; border: 1.5px solid var(--plan); border-radius: 50%; background: conic-gradient(var(--plan) var(--full), var(--surface) 0); forced-color-adjust: none; }
+.plan-building .plan-sign { --full: 100%; }
+.plan-funded .plan-sign { --full: 75%; }
+.plan-approved .plan-sign { --full: 50%; }
+.plan-frozen .plan-sign { border-color: var(--ink-3); background: linear-gradient(90deg, transparent 20%, var(--ink-3) 20% 40%, transparent 40% 60%, var(--ink-3) 60% 80%, transparent 80%); }
+.plan-status { display: inline-flex; align-items: center; gap: 6px; color: var(--ink); font-size: 13px; white-space: nowrap; }
+.plan-line { flex: none; overflow: visible; }
+.plan-line path { fill: none; stroke: var(--plan); stroke-width: 3; stroke-linecap: round; }
+.plan-line.plan-building path { stroke-width: 5; }
+.plan-line.plan-approved path { stroke-dasharray: 6 6; }
+.plan-line.plan-proposed path { stroke-width: 3.5; stroke-dasharray: 0 6; }
+.plan-line.plan-frozen path { stroke: var(--ink-3); stroke-dasharray: 2 8; }
+.plan-key { display: inline-block; flex: none; width: 16px; height: 12px; border-radius: 3px; forced-color-adjust: none; }
+.plan-key-growth { border: 2px dotted var(--grow); background: color-mix(in srgb, var(--grow) 22%, transparent); }
+.plan-key-limit { border: 1px solid var(--ink-3); background: repeating-linear-gradient(135deg, var(--ink-3) 0 1px, transparent 1px 4px); }
+.plan-key-approx { border: 2px dotted var(--ink-3); }
+
+/* Метки */
+.plan-pin { position: relative; display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 2px solid var(--plan); border-radius: 50%; background: var(--surface); color: var(--plan); box-shadow: 0 0 0 1.5px var(--surface), 0 2px 5px rgb(0 0 0 / 0.28); forced-color-adjust: none; }
+.plan-pin::before { content: ""; position: absolute; inset: -6px; }
+.plan-pin.plan-building { background: var(--plan); color: var(--surface); }
+.plan-pin.plan-proposed { border-style: dotted; }
+.plan-pin.plan-frozen { border-color: var(--ink-3); color: var(--ink-3); }
+.plan-pin .plan-sign { position: absolute; right: -6px; bottom: -5px; width: 14px; height: 14px; box-shadow: 0 0 0 1.5px var(--surface); }
+.plan-pin[data-size="dot"] { width: 12px; height: 12px; }
+.plan-pin-limit { border: 1.5px solid var(--ink-3); border-radius: 8px; color: var(--ink-2); }
+.plan-pin-growth { border-color: var(--grow); border-radius: 8px; color: var(--grow); }
+.plan-pin[data-size="name"] { width: auto; max-width: 168px; height: auto; min-height: 26px; padding: 3px 9px; border-style: dotted; color: var(--ink); font-size: 12.5px; line-height: 16px; font-weight: 620; }
+.plan-pin[data-chosen] { z-index: 5; border-style: solid; border-color: var(--accent); box-shadow: 0 0 0 1.5px var(--surface), 0 0 0 4.5px var(--accent), 0 3px 10px rgb(0 0 0 / 0.3); }
+.plan-pin:active { filter: brightness(0.9); }
+
+/* Список */
+.plan-row { grid-template-columns: 18px minmax(0, 1fr) auto; }
+.plan-row > .icon { color: var(--ink-2); }
+.plan-side { display: grid; justify-items: end; }
+.plan-side .confidence { font-size: 13px; }
+
+/* Карточка: длинный текст прокручивается внутри, заголовок и крестик остаются на месте. */
+.plan-card { grid-template-rows: auto minmax(0, 1fr); width: 372px; max-height: max(300px, calc(100% - 180px)); padding-bottom: 0; }
+.plan-card header { align-items: flex-start; }
+.plan-card h2 { padding-top: 8px; overflow-wrap: anywhere; }
+.plan-body { display: grid; align-content: start; gap: 10px; margin: 0 -14px; padding: 2px 14px 16px; overflow-y: auto; overscroll-behavior: contain; overflow-wrap: anywhere; }
+.plan-body h3 { margin-bottom: -6px; font-size: 14px; font-weight: 620; }
+.plan-top { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; }
+.plan-top .plan-status { font-weight: 620; }
+.plan-dates { display: grid; gap: 4px; padding: 8px 0; border-block: 1px solid var(--line); }
+.plan-dates > div { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 8px; }
+.plan-dates dt { color: var(--ink-3); }
+.plan-late { display: block; color: var(--warn); }
+.plan-ours { display: grid; gap: 4px; padding: 10px 12px; border-left: 3px solid var(--grow); background: var(--bg); }
+.plan-ours h3 { margin: 0; }
+.plan-ours h3 span { color: var(--ink-3); font-weight: 400; }
+.plan-points { display: grid; gap: 4px; padding-left: 16px; list-style: disc; }
+.plan-near { display: grid; gap: 4px; }
+.plan-near li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 12px; }
+.plan-near .link { text-align: left; white-space: normal; }
+.plan-sources { display: grid; gap: 6px; }
+.plan-sources li { display: grid; }
+.plan-sources .muted { font-size: 12.5px; }
+
+.plan-legend { max-width: min(calc(100% - 90px), 520px); gap: 3px; }
+.plan-legend .plan-sign { width: 12px; height: 12px; }
+.plan-legend .plan-key { width: 16px; height: 11px; border-radius: 3px; }
+.plan-legend li { white-space: nowrap; }
+
+/* Страница обзора */
+.plan-page .block > p, .plan-page .plan-text { max-width: 72ch; }
+.plan-text { display: grid; gap: 4px; }
+.plan-text + .plan-text { margin-top: 2px; }
+.plan-cite { color: var(--ink-3); font-size: 13px; }
+.plan-cite b { color: var(--ink-2); font-weight: 560; }
+.plan-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 0 40px; }
+.plan-grid > li { display: grid; align-content: start; gap: 6px; padding: 16px 0; border-top: 1px solid var(--line); }
+.plan-grid h3 { font-size: 16px; font-weight: 620; }
+.plan-words { display: grid; gap: 6px; }
+.plan-words > div { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 10px; }
+.plan-page details > summary { cursor: pointer; min-height: 40px; align-content: center; }
+.plan-page details .plan-sources { margin: 6px 0 16px; }
+
+@media (max-width: 1179px) {
+  /* Список узкий: статус встаёт под названием. */
+  .plan-row { grid-template-columns: 18px minmax(0, 1fr); gap: 2px 12px; }
+  .plan-side { grid-column: 2; justify-items: start; }
+  /* Карта узкая: карточка уходит вниз, и над ней остаётся видно сам проект. */
+  .plan-card { top: auto; left: 10px; right: 10px; bottom: 12px; width: auto; max-width: none; max-height: 48%; z-index: 9; }
+  .map-slot:has(.plan-card) .plan-legend { display: none; }
+}
+@media (max-width: 719px) {
+  .plan-card { bottom: calc(76px + env(safe-area-inset-bottom, 0px)); max-height: min(42dvh, calc(100% - 200px)); }
+  .plan-legend { max-width: 230px; }
+  .plan-words > div { grid-template-columns: 112px minmax(0, 1fr); }
+}
+@media (max-width: 719px) and (max-height: 460px) { .plan-card { max-height: calc(100% - 100px); } }

@@ -41,7 +41,7 @@ test("тип жилья и округ меняют список и остают�
 test("с клавиатуры: район из списка, карточка, объекты района", async ({ page }) => {
   const target = rowsOf("apartment", "paphos").find((r) => r.ppm2 != null && data.objects.objects.some((o) => o.area_id === r.area_id && o.kind === "apartment"))!;
   await page.goto("/?layer=prices&d=paphos");
-  const row = page.locator(`.price-row[data-area="${target.area_id}"]`);
+  const row = page.locator(`.price-row[data-row="${target.area_id}"]`);
   await row.focus();
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(new RegExp(`focus=${target.area_id}`));
@@ -60,7 +60,7 @@ test("закрытая карточка возвращает фокус, сло�
   await page.goto(`/?layer=prices&focus=${target.area_id}${isPhone(page) ? "&view=map" : ""}`);
   await page.getByRole("button", { name: "Закрыть" }).press("Escape");
   await expect(page).not.toHaveURL(/focus=/);
-  await expect(isPhone(page) ? page.locator(".switch") : page.locator(`[data-area="${target.area_id}"]`)).toBeFocused();
+  await expect(isPhone(page) ? page.locator(".switch") : page.locator(`[data-row="${target.area_id}"]`)).toBeFocused();
   await page.locator(".layer-switch.on-map").getByRole("button", { name: "Объекты" }).click();
   await expect(page).not.toHaveURL(/layer=/);
   if (isPhone(page)) await page.getByRole("button", { name: /^Список/ }).click();

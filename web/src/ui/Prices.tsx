@@ -6,7 +6,7 @@ import { EMPTY, format } from "../lib/filters";
 import { count, num, objects as objectsWord, plural, ppm2, signed } from "../lib/format";
 import { halfText, homeText, layerOf, levelText, limitText, middleOf, tone } from "../lib/heat";
 import { DISTRICT, KINDS } from "../lib/labels";
-import { filters, focus, mapLayer, setFilters, setFocus, setMapLayer } from "../lib/route";
+import { filters, focus, mapLayer, type PlanGroup, planGroup, setFilters, setFocus, setMapLayer, setPlanGroup } from "../lib/route";
 import { narrow, refocus } from "../lib/screen";
 import { all, area as areaOf } from "../lib/state";
 import { theme } from "../lib/theme";
@@ -21,7 +21,7 @@ const isDistrict = (row: HeatArea, d: District) => areaOf(row.area_id)?.district
 export function LayerSwitch({ className = "" }: { className?: string }) {
   return (
     <div class={`segments layer-switch ${className}`} role="group" aria-label="Что показать на карте">
-      {([["objects", "Объекты"], ["prices", "Цены"]] as const).map(([v, text]) => <button type="button" key={v} aria-pressed={mapLayer.value === v} onClick={() => setMapLayer(v)}>{text}</button>)}
+      {([["objects", "Объекты"], ["prices", "Цены"], ["plans", "Планы"]] as const).map(([v, text]) => <button type="button" key={v} aria-pressed={mapLayer.value === v} onClick={() => setMapLayer(v)}>{text}</button>)}
     </div>
   );
 }
@@ -31,19 +31,35 @@ export const pricesHref = ({ kind = "apartment", district = null, area = null }:
   `/${format({ ...EMPTY, kind, district }, { view: narrow.matches ? "map" : null, layer: "prices", focus: area })}`;
 
 export const kindShown = (): Kind => filters.value.kind ?? "apartment";
+const pickDistrict = (district: District | null) => {
+  if (district && focus.peek() && areaOf(focus.peek())?.district !== district) setFocus(null);
+  setFilters({ district, areas: [], at: null, box: null });
+};
+const DistrictChoice = () => <Choice<District> label="Округ" value={filters.value.district} onChange={pickDistrict} options={[[null, "Оба"], ["paphos", DISTRICT.paphos], ["limassol", DISTRICT.limassol]]} />;
 const KindChoice = () => <Choice<Kind> label="Тип жилья" value={kindShown()} onChange={(kind) => setFilters({ kind })} options={[["apartment", KINDS.apartment], ["house", KINDS.house]]} />;
 
 /** Вместо фильтров: на карту цен действуют только округ и тип жилья. */
 export function PriceBar() {
-  const pick = (district: District | null) => {
-    if (district && focus.peek() && areaOf(focus.peek())?.district !== district) setFocus(null);
-    setFilters({ district, areas: [], at: null, box: null });
-  };
   return (
     <div class="filterbar price-bar" role="region" aria-label="Какие цены показать">
       <LayerSwitch className="only-list" />
-      <KindChoice />
-      <Choice<District> label="Округ" value={filters.value.district} onChange={pick} options={[[null, "Оба"], ["paphos", DISTRICT.paphos], ["limassol", DISTRICT.limassol]]} />
+      <div class="price-filters"><KindChoice /><DistrictChoice /></div>
+    </div>
+  );
+}
+
+/** Планы от объявлений не зависят: выбрать можно только, что показать и в каком округе. */
+export function PlanBar() {
+  const row = useRef<HTMLDivElement>(null);
+  // На телефоне фильтры не помещаются в строку: округ из ссылки должен быть виден сразу.
+  useEffect(() => { if (filters.peek().district && row.current) row.current.scrollLeft = row.current.scrollWidth; }, []);
+  return (
+    <div class="filterbar price-bar" role="region" aria-label="Какие планы показать">
+      <LayerSwitch className="only-list" />
+      <div class="price-filters" ref={row}>
+        <Choice<PlanGroup> label="Что показать" value={planGroup.value} onChange={setPlanGroup} options={[[null, "Всё"], ["growth", "Рост"], ["projects", "Проекты"], ["limits", "Преграды"]]} />
+        <DistrictChoice />
+      </div>
     </div>
   );
 }
@@ -101,7 +117,7 @@ export function PriceNotes({ file, layer }: { file: HeatFile; layer: HeatLayer }
 export function PriceList() {
   const chosen = focus.value;
   const pane = useRef<HTMLDivElement>(null);
-  useEffect(() => { if (chosen) pane.current?.querySelector(`[data-area="${chosen}"]`)?.scrollIntoView({ block: "nearest" }); }, [chosen]);
+  useEffect(() => { if (chosen) pane.current?.querySelector(`[data-row="${chosen}"]`)?.scrollIntoView({ block: "nearest" }); }, [chosen]);
   return (
     <Ready of={heatFile} what="цены по районам" rows={8}>
       {(file) => <Ready of={areasFile} what="районы" rows={8}>{() => {
@@ -115,7 +131,7 @@ export function PriceList() {
             <p class="price-more"><a href={`/areas?view=prices${layer.kind === "house" ? "&kind=house" : ""}${only ? `&d=${only}` : ""}`}>Весь список на отдельной странице</a></p>
             {DISTRICTS.filter((d) => !only || d === only).map((d) => (
               <Ranking key={d} layer={layer} district={d} wrap={(r, inside) => (
-                <button type="button" class="price-row" data-area={r.area_id} aria-pressed={chosen === r.area_id} onClick={() => (chosen === r.area_id && !narrow.matches ? setFocus(null) : setFocus(r.area_id, narrow.matches ? { view: "map" } : {}))}>{inside}</button>
+                <button type="button" class="price-row" data-row={r.area_id} aria-pressed={chosen === r.area_id} onClick={() => (chosen === r.area_id && !narrow.matches ? setFocus(null) : setFocus(r.area_id, narrow.matches ? { view: "map" } : {}))}>{inside}</button>
               )} />
             ))}
           </div>
@@ -128,35 +144,44 @@ export function PriceList() {
 function closeCard(): void {
   const id = focus.peek();
   setFocus(null);
-  // Фокус возвращаем на строку района, а на телефоне, где списка не видно, — на кнопку «Список».
+  // Фокус возвращаем на строку списка, а на телефоне, где списка не видно, — на кнопку «Список».
   requestAnimationFrame(() => {
-    const row = document.querySelector<HTMLElement>(`[data-area="${id}"]`);
+    const row = document.querySelector<HTMLElement>(`[data-row="${id}"]`);
     refocus(row?.offsetParent ? row : document.querySelector<HTMLElement>(".switch"));
   });
+}
+
+/** Карточка выбранного на карте: слева сверху, на телефоне — снизу. Escape закрывает. */
+export function SideCard({ id, label, title, className = "", children }: { id: string; label: string; title: string; className?: string; children: ComponentChildren }) {
+  const close = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    // Нажали в списке телефона, и список спрятался: фокус не должен пропасть.
+    const at = document.activeElement as HTMLElement | null;
+    if (!at?.offsetParent) refocus(close.current);
+  }, [id]);
+  return (
+    <section class={`price-card ${className}`} aria-label={label} onKeyDown={(e) => { if (e.key === "Escape") closeCard(); }}>
+      <header>
+        <h2>{title}</h2>
+        <button type="button" class="icon-button" ref={close} aria-label="Закрыть" onClick={closeCard}><Icon name="close" /></button>
+      </header>
+      {children}
+    </section>
+  );
 }
 
 /** Выбранный район: цена, выборка и куда идти дальше. */
 export function PriceCard() {
   const id = focus.value;
   const state = heatFile.signal.value;
-  const close = useRef<HTMLButtonElement>(null);
   const layer = state.state === "ready" ? layerOf(state.value, kindShown()) : null;
   const row = layer?.areas.find((r) => r.area_id === id);
   const area = areaOf(id);
-  useEffect(() => {
-    // Нажали в списке телефона, и список спрятался: фокус не должен пропасть.
-    const at = document.activeElement as HTMLElement | null;
-    if (!at?.offsetParent) refocus(close.current);
-  }, [id]);
   if (!layer || !area) return null;
   const middle = middleOf(layer, area.district);
   const here = all.value.filter((o) => o.area_id === id && o.kind === layer.kind).length;
   return (
-    <section class="price-card" aria-label={`Цены: ${area.name}`} onKeyDown={(e) => { if (e.key === "Escape") closeCard(); }}>
-      <header>
-        <h2>{area.name}</h2>
-        <button type="button" class="icon-button" ref={close} aria-label="Закрыть" onClick={closeCard}><Icon name="close" /></button>
-      </header>
+    <SideCard id={area.id} label={`Цены: ${area.name}`} title={area.name}>
       {row?.ppm2 == null ? (
         <p>{!row ? `Похожих ${layer.kind === "apartment" ? "квартир" : "домов"} сейчас нет.` : row.reason === "spread" ? `Цены в ${num(row.n)} ${plural(row.n, "объявлении", "объявлениях", "объявлениях")} слишком разные, среднее ничего не скажет.` : `Мало данных: похожих объявлений ${num(row.n)}, а нужно хотя бы 8.`}</p>
       ) : (
@@ -171,7 +196,7 @@ export function PriceCard() {
         {here ? <a class="button button-main" href={`/${format({ ...EMPTY, areas: [area.id], kind: layer.kind })}`}>Показать {objectsWord(here)}</a> : null}
         <a class="button" href={`/areas/${area.id}`}>О районе</a>
       </p>
-    </section>
+    </SideCard>
   );
 }
 

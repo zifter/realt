@@ -141,3 +141,34 @@ test("тёмная тема не теряет слой цен", async ({ page })
   await page.getByRole("button", { name: /тему|тема/i }).click();
   await expect.poll(() => page.locator(".price-pin:not(.price-pin-none)").first().evaluate((e) => e.style.background)).not.toBe(before);
 });
+
+test("слой планов: метки не накрывают друг друга, контур можно нажать, карточка не закрывает выбранное", async ({ page }) => {
+  const map = isPhone(page) ? "&view=map" : "";
+  await page.goto(`/?layer=plans&d=limassol${map}`);
+  const pins = page.locator(".plan-pin");
+  await expect(pins.first()).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator(".map-wait")).toHaveCount(0, { timeout: 20_000 });
+  await expect(page.locator(".pin, .price-pin")).toHaveCount(0);
+  const { violations } = await new AxeBuilder({ page }).include(".map-slot").withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
+  expect(violations.map((v) => `${v.id}: ${v.nodes.slice(0, 3).map((n) => `${n.target.join(" ")} ${n.any[0]?.message ?? ""}`).join(" | ")}`)).toEqual([]);
+  const boxes = await pins.evaluateAll((all) => all.map((e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom] as const; }));
+  expect(boxes.some((a, i) => boxes.slice(i + 1).some((b) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]))).toBe(false);
+
+  // Контур: нажимаем рядом с меткой, а не на неё.
+  await page.goto(`/?layer=plans&focus=limassol-greens${map}`);
+  const card = page.locator(".plan-card");
+  await expect(page.locator(".plan-pin[data-chosen]")).toHaveCount(1, { timeout: 20_000 });
+  await expect(card).toContainText("Limassol Greens");
+  const box = async (selector: string) => (await page.locator(selector).boundingBox())!;
+  const [chosen, over] = [await box(".plan-pin[data-chosen]"), await box(".plan-card")];
+  expect(chosen.x + chosen.width <= over.x || over.x + over.width <= chosen.x || chosen.y + chosen.height <= over.y || over.y + over.height <= chosen.y, "карточка закрывает выбранный проект").toBe(true);
+  await card.getByRole("button", { name: "Закрыть" }).click();
+  await expect(card).toHaveCount(0);
+  await page.mouse.click(chosen.x + chosen.width / 2 + 26, chosen.y + chosen.height / 2 - 18);
+  await expect(card).toContainText("Limassol Greens");
+
+  await page.locator(".layer-switch.on-map").getByRole("button", { name: "Объекты" }).click();
+  await page.getByRole("button", { name: "Показать всё" }).click(); // рядом с гольф-полем объектов может не быть
+  await expect(page.locator(".pin").first()).toBeVisible();
+  await expect(pins).toHaveCount(0);
+});

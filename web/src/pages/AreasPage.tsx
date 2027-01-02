@@ -47,7 +47,7 @@ export function AreasPage() {
   else marketFile.load();
   return (
     <main class="page" id="main">
-      <header class="page-head"><h1>Районы</h1><p>Сколько просят, где строят и что рядом. Цены взяты из объявлений, это не цены сделок.</p></header>
+      <header class="page-head"><h1>Районы</h1><p>Сколько просят, где строят и что рядом. Цены взяты из объявлений, это не цены сделок. <a href="/plans">Куда растут города</a></p></header>
       <div class="page-filters"><Segments<"prices"> label="Вид страницы" now={prices ? "prices" : null} name="view" options={[[null, "Сводка"], ["prices", "От дорогих к дешёвым"]]} /></div>
       <Ready of={areasFile} what="районы" rows={10}>{(areas) => prices ? <Levels /> : <Ready of={marketFile} what="цены по районам" rows={10}>{(market) => <Table areas={areas.areas} rows={market.rows} />}</Ready>}</Ready>
     </main>
