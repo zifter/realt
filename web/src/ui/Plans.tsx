@@ -34,8 +34,10 @@ const Group = ({ id, title, note, children }: { id: string; title: string; note?
 /** Список рядом с картой планов: полностью повторяет её, поэтому клавиатуре и читалке карта не нужна. */
 export function PlanList() {
   const chosen = focus.value;
+  const loaded = plansFile.signal.value.state;
   const pane = useRef<HTMLDivElement>(null);
-  useEffect(() => { if (chosen) pane.current?.querySelector(`[data-row="${chosen}"]`)?.scrollIntoView({ block: "nearest" }); }, [chosen]);
+  // По ссылке на план список приходит позже выбора, поэтому ждём и его.
+  useEffect(() => { if (chosen) pane.current?.querySelector(`[data-row="${chosen}"]`)?.scrollIntoView({ block: "nearest" }); }, [chosen, loaded]);
   return (
     <Ready of={plansFile} what="планы развития" rows={8}>
       {(plans) => {

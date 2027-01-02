@@ -80,3 +80,10 @@ test("файл планов грузится, только когда слой �
   await page.locator(".layer-switch.on-map").getByRole("button", { name: "Планы" }).click();
   await expect.poll(() => asked.includes("/data/plans.json")).toBe(true);
 });
+
+test("по ссылке видно выбранное: строку в списке и округ в фильтрах", async ({ page }) => {
+  const last = plans.projects.filter((p) => p.region === "paphos").at(-1)!;
+  await page.goto(`/?layer=plans&d=paphos&focus=${last.id}`);
+  await expect(page.locator(`[data-row="${last.id}"]`)).toBeInViewport();
+  await expect(page.getByRole("group", { name: "Округ" }).getByRole("button", { name: "Пафос" })).toBeInViewport({ ratio: 0.9 });
+});

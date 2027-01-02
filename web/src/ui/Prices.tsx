@@ -49,15 +49,20 @@ export function PriceBar() {
 }
 
 /** Планы от объявлений не зависят: выбрать можно только, что показать и в каком округе. */
-export const PlanBar = () => (
-  <div class="filterbar price-bar" role="region" aria-label="Какие планы показать">
-    <LayerSwitch className="only-list" />
-    <div class="price-filters">
-      <Choice<PlanGroup> label="Что показать" value={planGroup.value} onChange={setPlanGroup} options={[[null, "Всё"], ["growth", "Рост"], ["projects", "Проекты"], ["limits", "Преграды"]]} />
-      <DistrictChoice />
+export function PlanBar() {
+  const row = useRef<HTMLDivElement>(null);
+  // На телефоне фильтры не помещаются в строку: округ из ссылки должен быть виден сразу.
+  useEffect(() => { if (filters.peek().district && row.current) row.current.scrollLeft = row.current.scrollWidth; }, []);
+  return (
+    <div class="filterbar price-bar" role="region" aria-label="Какие планы показать">
+      <LayerSwitch className="only-list" />
+      <div class="price-filters" ref={row}>
+        <Choice<PlanGroup> label="Что показать" value={planGroup.value} onChange={setPlanGroup} options={[[null, "Всё"], ["growth", "Рост"], ["projects", "Проекты"], ["limits", "Преграды"]]} />
+        <DistrictChoice />
+      </div>
     </div>
-  </div>
-);
+  );
+}
 
 const Swatch = ({ row, breaks }: { row: HeatArea; breaks: readonly number[] }) => (
   <span class={row.ppm2 == null ? "swatch swatch-none" : "swatch"} style={row.ppm2 == null ? undefined : { background: tone(row.ppm2, breaks, theme.value).fill }} aria-hidden="true" />
