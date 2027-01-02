@@ -1,0 +1,149 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/zifter/realt/contracts/plans.schema.json",
+  "title": "Plans",
+  "description": "Планы развития территорий: web/plans/plans.json. Файл ведут руками, он не зависит от ежедневной выгрузки.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["updated", "sources", "projects", "growth", "limits", "overview"],
+  "properties": {
+    "updated": { "$ref": "#/$defs/day", "description": "Когда файл проверяли целиком." },
+    "sources": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/PlanSource" } },
+    "projects": { "type": "array", "items": { "$ref": "#/$defs/PlanProject" } },
+    "growth": { "type": "array", "items": { "$ref": "#/$defs/PlanGrowth" } },
+    "limits": { "type": "array", "items": { "$ref": "#/$defs/PlanLimit" } },
+    "overview": {
+      "title": "PlanOverview",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["lead", "regions", "gaps"],
+      "properties": {
+        "lead": { "type": "array", "items": { "$ref": "#/$defs/PlanText" } },
+        "regions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["region", "title", "paragraphs"],
+            "properties": {
+              "region": { "$ref": "#/$defs/PlanRegion" },
+              "title": { "$ref": "#/$defs/short" },
+              "paragraphs": { "type": "array", "items": { "$ref": "#/$defs/PlanText" } }
+            }
+          }
+        },
+        "gaps": { "type": "array", "items": { "$ref": "#/$defs/PlanText" }, "description": "Что не нашли или не подтвердили." }
+      }
+    }
+  },
+  "$defs": {
+    "day": { "type": "string", "pattern": "^20\\d\\d-\\d\\d-\\d\\d$" },
+    "id": { "type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$" },
+    "ids": { "type": "array", "items": { "$ref": "#/$defs/id" } },
+    "short": { "type": "string", "minLength": 2, "maxLength": 110 },
+    "text": { "type": "string", "minLength": 10, "maxLength": 520 },
+    "note": { "type": ["string", "null"], "minLength": 2, "maxLength": 260 },
+    "point": { "type": "array", "items": { "type": "number" }, "description": "Долгота, широта." },
+    "PlanRegion": { "enum": ["limassol", "between", "paphos"] },
+    "PlanStatus": {
+      "enum": ["building", "funded", "approved", "proposed", "frozen"],
+      "description": "building — работы идут; funded — решение принято и деньги выделены, работ ещё нет; approved — план или разрешение есть, денег на стройку нет или они не подтверждены; proposed — обсуждают, изучают или ищут исполнителя; frozen — остановлено без срока."
+    },
+    "PlanKind": { "enum": ["road", "transit", "airport", "port", "coast", "plan", "housing", "resort", "business", "school", "health", "park", "water", "power"] },
+    "PlanLimitKind": { "enum": ["military", "nature", "flood", "landslide", "rules"] },
+    "PlanPrecision": { "enum": ["exact", "approx"], "description": "exact — объект есть в OpenStreetMap или на открытой карте; approx — место или контур примерные." },
+    "PlanSource": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "publisher", "title", "url", "date", "kind"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "publisher": { "$ref": "#/$defs/short" },
+        "title": { "$ref": "#/$defs/short" },
+        "url": { "type": "string", "pattern": "^https://[^\\s]+$", "maxLength": 600 },
+        "date": { "type": ["string", "null"], "pattern": "^20\\d\\d-\\d\\d(-\\d\\d)?$", "description": "Дата публикации. null — на странице её нет." },
+        "kind": { "enum": ["official", "eu", "professional", "press", "developer"], "description": "developer — сообщение застройщика о самом себе." }
+      }
+    },
+    "PlanText": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["text", "sources", "ours"],
+      "properties": {
+        "text": { "$ref": "#/$defs/text" },
+        "sources": { "$ref": "#/$defs/ids" },
+        "ours": { "type": "boolean", "description": "true — наш вывод, а не факт из источника." }
+      }
+    },
+    "PlanGeometry": {
+      "oneOf": [
+        { "type": "object", "additionalProperties": false, "required": ["type", "coordinates"], "properties": { "type": { "const": "Point" }, "coordinates": { "$ref": "#/$defs/point" } } },
+        { "type": "object", "additionalProperties": false, "required": ["type", "coordinates"], "properties": { "type": { "const": "LineString" }, "coordinates": { "type": "array", "items": { "$ref": "#/$defs/point" } } } },
+        { "type": "object", "additionalProperties": false, "required": ["type", "coordinates"], "properties": { "type": { "enum": ["Polygon", "MultiLineString"] }, "coordinates": { "type": "array", "items": { "type": "array", "items": { "$ref": "#/$defs/point" } } } } }
+      ]
+    },
+    "PlanProject": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "kind", "region", "place", "status", "status_note", "term", "slipped", "as_of", "what", "effect", "areas", "sources", "precision", "precision_note", "geometry"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "name": { "$ref": "#/$defs/short" },
+        "kind": { "$ref": "#/$defs/PlanKind" },
+        "region": { "$ref": "#/$defs/PlanRegion" },
+        "place": { "$ref": "#/$defs/short" },
+        "status": { "$ref": "#/$defs/PlanStatus" },
+        "status_note": { "$ref": "#/$defs/note" },
+        "term": { "$ref": "#/$defs/note", "description": "Срок из источника." },
+        "slipped": { "$ref": "#/$defs/note", "description": "Какой срок сорван или не подтверждён." },
+        "as_of": { "$ref": "#/$defs/day", "description": "На какую дату верны статус и срок." },
+        "what": { "$ref": "#/$defs/text", "description": "Факты из источников." },
+        "effect": { "$ref": "#/$defs/text", "description": "Наш вывод: что это значит для жилья рядом." },
+        "areas": { "$ref": "#/$defs/ids", "description": "Районы из src/realt/data/areas.json." },
+        "sources": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/id" } },
+        "precision": { "$ref": "#/$defs/PlanPrecision" },
+        "precision_note": { "type": "string", "minLength": 2, "maxLength": 260 },
+        "geometry": { "$ref": "#/$defs/PlanGeometry" }
+      }
+    },
+    "PlanGrowth": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Наш вывод, а не официальная зона. Контур всегда примерный.",
+      "required": ["id", "name", "region", "confidence", "horizon", "summary", "why", "risks", "projects", "areas", "sources", "geometry"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "name": { "$ref": "#/$defs/short" },
+        "region": { "$ref": "#/$defs/PlanRegion" },
+        "confidence": { "enum": ["low", "medium", "high"] },
+        "horizon": { "$ref": "#/$defs/short" },
+        "summary": { "$ref": "#/$defs/text" },
+        "why": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/text" } },
+        "risks": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/text" } },
+        "projects": { "$ref": "#/$defs/ids" },
+        "areas": { "$ref": "#/$defs/ids" },
+        "sources": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/id" } },
+        "geometry": { "$ref": "#/$defs/PlanGeometry" }
+      }
+    },
+    "PlanLimit": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "kind", "region", "as_of", "what", "effect", "areas", "sources", "precision", "precision_note", "geometry"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "name": { "$ref": "#/$defs/short" },
+        "kind": { "$ref": "#/$defs/PlanLimitKind" },
+        "region": { "$ref": "#/$defs/PlanRegion" },
+        "as_of": { "$ref": "#/$defs/day" },
+        "what": { "$ref": "#/$defs/text" },
+        "effect": { "$ref": "#/$defs/text" },
+        "areas": { "$ref": "#/$defs/ids" },
+        "sources": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/id" } },
+        "precision": { "$ref": "#/$defs/PlanPrecision" },
+        "precision_note": { "type": "string", "minLength": 2, "maxLength": 260 },
+        "geometry": { "$ref": "#/$defs/PlanGeometry" }
+      }
+    }
+  }
+}

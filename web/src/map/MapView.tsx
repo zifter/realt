@@ -7,18 +7,21 @@ import type { RealtObject } from "../contract";
 import type { Box } from "../lib/filters";
 import { euro, num, objects as objectsWord, shortEuro } from "../lib/format";
 import { title, verdictText } from "../lib/labels";
-import { heatFile } from "../lib/data";
+import { heatFile, plansFile } from "../lib/data";
 import { boundsOf, layerOf } from "../lib/heat";
 import { type Basis, priceOf, priceText, taxed, withVat } from "../lib/price";
-import { filters, focus, go, mapLayer, objectHref, page, setFilters, setFocus } from "../lib/route";
+import { planBox, planItem, planItems } from "../lib/plans";
+import { filters, focus, go, mapLayer, objectHref, page, planGroup, setFilters, setFocus } from "../lib/route";
 import { narrow } from "../lib/screen";
 import { area, areaName, basis, byId, hot, matched, setHot, vatRules } from "../lib/state";
 import { theme } from "../lib/theme";
 import { peers } from "../lib/peers";
 import { LEVEL } from "../lib/place";
 import { Icon } from "../ui/bits";
+import { PlanLegend } from "../ui/PlanLegend";
 import { PriceLegend } from "../ui/Prices";
 import { circle, Clusters, DEEPEST, type Pin, spread } from "./clusters";
+import { PlanLayer } from "./plans";
 import { PriceLayer } from "./prices";
 import { mapStyle } from "./style";
 
@@ -136,6 +139,7 @@ export default function MapView({ onReady }: { onReady: () => void }) {
 
     let clusters = new Clusters([]);
     const prices = new PriceLayer(map, setFocus);
+    const plans = new PlanLayer(map, setFocus);
     const markers = new Map<string, { marker: Marker; button: HTMLButtonElement; pin: Pin }>();
     const ready = signal(false);
     let silent = false; // карту двигает код, а не человек: адрес не трогаем
@@ -210,10 +214,12 @@ export default function MapView({ onReady }: { onReady: () => void }) {
       if (Math.floor(map.getZoom()) === zoomLevel) return;
       render();
       prices.label();
+      plans.label();
     });
     map.on("moveend", () => {
       render();
       prices.label();
+      plans.label();
       // Экран поменял размер: выбранная область остаётся точной, но сама по себе не появляется.
       const skip = silent || (resized && !filters.peek().box);
       silent = resized = false;
@@ -226,7 +232,7 @@ export default function MapView({ onReady }: { onReady: () => void }) {
     const margins = () => {
       const legend = node.parentElement?.querySelector<HTMLElement>(".legend, .price-legend")?.offsetHeight ?? 0;
       // Метки объектов собраны в группы и терпят соседство с кнопками, а лишние поля отодвинули бы карту и слили группы.
-      if (mapLayer.peek() !== "prices") return node.clientHeight < 360 ? 20 : narrow.matches ? { top: 60, bottom: 72, left: 40, right: 40 } : { top: 48, bottom: legend + 28, left: 48, right: 48 };
+      if (mapLayer.peek() === "objects") return node.clientHeight < 360 ? 20 : narrow.matches ? { top: 60, bottom: 72, left: 40, right: 40 } : { top: 48, bottom: legend + 28, left: 48, right: 48 };
       const side = narrow.matches ? 40 : 100;
       return node.clientHeight < legend + 330 || node.clientWidth < side * 3 ? 20 : { top: narrow.matches ? 104 : 70, bottom: legend + (narrow.matches ? 90 : 30), left: side, right: side };
     };
@@ -243,6 +249,23 @@ export default function MapView({ onReady }: { onReady: () => void }) {
       if (map.getZoom() >= least && x > 0 && x < node.clientWidth && y > top && y < bottom) return;
       if (quiet) silent = true;
       map.easeTo({ center: [lng, lat], zoom: Math.max(map.getZoom(), zoom), offset: [0, (top + bottom - height) / 2], animate: !calm(), duration: 500 });
+    };
+
+    /** Показывает линию или контур целиком, не пряча под карточкой: она слева на широком экране и снизу на узком. */
+    const reveal = (box: Box) => {
+      const [width, height] = [node.clientWidth, node.clientHeight];
+      // Место карточки повторяет plans.css.
+      const padding = window.matchMedia("(min-width: 1180px)").matches ? { top: 70, bottom: 60, left: 410, right: 70 }
+        : height <= 420 ? 20
+          : narrow.matches ? { top: 60, bottom: Math.min(window.innerHeight * 0.42, height - 200) + 90, left: 24, right: 130 } : { top: 110, bottom: height * 0.48 + 24, left: 40, right: 40 };
+      const camera = map.cameraForBounds(toBounds(box), { padding, maxZoom: 14 });
+      if (!camera?.center) return;
+      const [sw, ne] = [map.project([box[1], box[0]]), map.project([box[3], box[2]])];
+      const edge = typeof padding === "number" ? { top: 20, bottom: 20, left: 20, right: 20 } : padding;
+      const seen = sw.x >= edge.left && ne.x <= width - edge.right && ne.y >= edge.top && sw.y <= height - edge.bottom;
+      // Уже видно и не мелко: вид, который выбрал человек, не трогаем.
+      if (seen && map.getZoom() >= Math.min(12, camera.zoom! - 1.5)) return;
+      map.easeTo({ ...camera, animate: !calm(), duration: 500 });
     };
 
     const spot = (o: RealtObject | null) => {
@@ -263,13 +286,19 @@ export default function MapView({ onReady }: { onReady: () => void }) {
       const areas = layer.areas.filter((r) => !district.value || area(r.area_id)?.district === district.value);
       return { file: state.value, layer: { ...layer, areas } };
     };
-    /** Всё, что сейчас на карте: подходящие объекты или районы с ценами. */
+    const planned = computed(() => {
+      const state = plansFile.signal.value;
+      return mapLayer.value === "plans" && state.state === "ready" ? planItems(state.value, planGroup.value, district.value) : null;
+    });
+    /** Всё, что сейчас на карте: подходящие объекты, районы с ценами или планы. Заповедник и база больше городов, по ним не равняемся. */
     const everything = (): Box | null => {
+      if (planned.value) return planBox(planned.value.filter((x) => x.role !== "limit" || planGroup.value === "limits").map((x) => x.it.geometry));
       const shown = heat();
       return shown ? boundsOf(shown.layer.areas, area, district.value, shown.file.grid) : boxOf(matched.value);
     };
 
     let shownFocus: string | null = null;
+    let shownPlan: string | null = null;
     let shownScope = `${filters.peek().district}|${filters.peek().areas}`;
     let shownObject: number | null = null;
     let shownTheme = theme.peek();
@@ -284,7 +313,7 @@ export default function MapView({ onReady }: { onReady: () => void }) {
           for (const { marker } of markers.values()) marker.remove();
           markers.clear();
         }
-        clusters = new Clusters(mapLayer.value === "prices" ? [] : matched.value, basis.value);
+        clusters = new Clusters(mapLayer.value === "objects" ? matched.value : [], basis.value);
         render();
       }),
       effect(() => {
@@ -296,6 +325,16 @@ export default function MapView({ onReady }: { onReady: () => void }) {
         shownFocus = chosen;
         // Область попадает в адрес: переключив слой на объекты, человек увидит те, что рядом с этим районом.
         if (center) approach([center[0]!, center[1]!], 11, 12, 200, false);
+      }),
+      effect(() => {
+        const items = planned.value;
+        if (!ready.value) return;
+        const chosen = items && focus.value;
+        plans.show(items && { items, chosen, theme: theme.value });
+        const state = plansFile.signal.peek();
+        const item = chosen && chosen !== shownPlan && state.state === "ready" ? planItem(state.value, chosen) : null;
+        shownPlan = chosen;
+        if (item) reveal(planBox([item.it.geometry], 0.002)!);
       }),
       effect(() => {
         const target = settled || !ready.value ? null : everything();
@@ -332,7 +371,7 @@ export default function MapView({ onReady }: { onReady: () => void }) {
         if (theme.value === shownTheme) return;
         shownTheme = theme.value;
         map.setStyle(mapStyle(shownTheme));
-        map.once("styledata", () => { const p = page.peek(); spot(p.name === "object" ? (byId.peek().get(p.id) ?? null) : null); prices.paint(); });
+        map.once("styledata", () => { const p = page.peek(); spot(p.name === "object" ? (byId.peek().get(p.id) ?? null) : null); prices.paint(); plans.paint(); });
       }),
     ];
     const zoom = (event: Event) => {
@@ -356,7 +395,7 @@ export default function MapView({ onReady }: { onReady: () => void }) {
         <button type="button" class="tool" aria-label="Отдалить" onClick={() => holder.current?.dispatchEvent(new CustomEvent("realt:zoom", { detail: -1 }))}>−</button>
         <button type="button" class="tool tool-wide" onClick={() => (setFilters({ ...filters.peek(), box: null, at: null }), showAll.value++)}>Показать всё</button>
       </div>
-      {mapLayer.value === "prices" ? <PriceLegend /> : <Legend />}
+      {mapLayer.value === "prices" ? <PriceLegend /> : mapLayer.value === "plans" ? <PlanLegend /> : <Legend />}
     </div>
   );
 }

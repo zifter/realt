@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync }
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "vite";
+import { readPlans } from "./plans.mjs";
 import { unpackTiles } from "./tiles.mjs";
 import { validateExport } from "./validate.mjs";
 
@@ -24,6 +25,9 @@ if (errors.length) {
   process.exit(1);
 }
 
+// Ошибка в планах останавливает сборку до того, как тронут готовый сайт.
+const plans = readPlans();
+
 const draft = `${out}.next`;
 rmSync(draft, { recursive: true, force: true });
 await build({ root: web, configFile: join(web, "vite.config.ts"), logLevel: "warn", build: { outDir: draft, emptyOutDir: true } });
@@ -32,6 +36,7 @@ const tiles = unpackTiles(join(draft, "tiles"));
 const { cards, ...files } = data;
 mkdirSync(join(draft, "data/objects"), { recursive: true });
 for (const [name, value] of Object.entries(files)) writeFileSync(join(draft, "data", `${name}.json`), JSON.stringify(value));
+writeFileSync(join(draft, "data/plans.json"), JSON.stringify(plans));
 for (const card of cards) writeFileSync(join(draft, "data/objects", `${card.object.id}.json`), JSON.stringify(card));
 
 writeFileSync(join(draft, "_headers"), `/*

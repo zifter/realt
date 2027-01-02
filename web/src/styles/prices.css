@@ -4,6 +4,7 @@
 .layer-switch.on-map button[aria-pressed="true"] { background: var(--ink); color: var(--surface); box-shadow: none; }
 .only-list { display: none; }
 .price-bar .segments { flex: none; }
+.price-filters { display: flex; gap: 8px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
 
 .price-pin {
   padding: 4px 8px; border: 0; border-radius: 7px; font-size: 13px; line-height: 20px; font-weight: 650; white-space: nowrap; font-variant-numeric: tabular-nums;
@@ -64,7 +65,7 @@
 @media (max-width: 719px) {
   .home:not([data-view="map"]) .only-list { display: inline-flex; }
   .price-bar { flex-wrap: wrap; }
-  .price-bar .segments button { padding-inline: 8px; font-size: 14px; }
+  .price-bar .segments button { padding-inline: clamp(5px, 1.8vw, 8px); font-size: 14px; }
   .price-list { padding: 16px 12px calc(90px + env(safe-area-inset-bottom, 0px)); }
   /* Выбранная строка встаёт заметно выше плавающей кнопки, иначе следующая целиком под ней. */
   .price-row { scroll-margin-bottom: calc(90px + env(safe-area-inset-bottom, 0px)); }

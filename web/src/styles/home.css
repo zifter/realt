@@ -240,7 +240,7 @@ html:has(.sheet[open]) { overflow: hidden; }
   #app:has(> .home[data-view="map"]) { display: flex; height: 100dvh; }
   html:has(.home[data-view="map"]) { overscroll-behavior: none; }
   .home[data-view="map"] { display: grid; }
-  .home[data-view="map"] .split { display: grid; grid-template-columns: 1fr; }
+  .home[data-view="map"] .split { display: grid; grid-template-columns: 1fr; min-height: 0; }
   .home[data-view="map"] .map-slot { display: block; }
   .home[data-view="map"] .list-pane, .home[data-view="map"] .object-pane { display: none; }
   .peek { display: flex; }

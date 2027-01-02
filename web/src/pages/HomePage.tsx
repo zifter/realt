@@ -1,17 +1,28 @@
 import type { ComponentType } from "preact";
+import { lazy, Suspense } from "preact/compat";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { areasFile, heatFile, objectsFile } from "../lib/data";
+import { areasFile, heatFile, objectsFile, plansFile } from "../lib/data";
 import { num } from "../lib/format";
 import { title } from "../lib/labels";
 import { filters, focus, go, hrefFor, mapLayer, mobileView, objectHref, page, setFilters, setMobileView } from "../lib/route";
 import { narrow, refocus } from "../lib/screen";
 import { byId, listed } from "../lib/state";
-import { Icon, Notice, Scale, VerdictText } from "../ui/bits";
+import { Icon, Notice, Scale, Skeleton, VerdictText } from "../ui/bits";
 import { FilterBar } from "../ui/FilterBar";
 import { ObjectList } from "../ui/ObjectList";
 import { PriceLine, where } from "../ui/ObjectRow";
-import { LayerSwitch, PriceBar, PriceCard, PriceList } from "../ui/Prices";
+import { LayerSwitch, PlanBar, PriceBar, PriceCard, PriceList } from "../ui/Prices";
 import { ObjectPage } from "./ObjectPage";
+
+// Планы нужны не всем: код и данные приходят, только когда слой открыли.
+const PlanList = lazy(() => import("../ui/Plans").then((m) => ({ default: m.PlanList })));
+const PlanCard = lazy(() => import("../ui/Plans").then((m) => ({ default: m.PlanCard })));
+/** Слой карты: фильтры, заголовок страницы и название кнопки «Список» на телефоне. */
+const LAYERS = {
+  objects: { Bar: FilterBar, title: "Жильё на продажу", list: null },
+  prices: { Bar: PriceBar, title: "Цены на жильё по районам", list: "Список районов" },
+  plans: { Bar: PlanBar, title: "Планы развития", list: "Список планов" },
+} as const;
 
 type MapComponent = ComponentType<{ onReady: () => void }>;
 
@@ -75,8 +86,10 @@ export function HomePage() {
   const p = page.value;
   const id = p.name === "object" ? p.id : null;
   const view = mobileView.value;
-  const prices = mapLayer.value === "prices";
-  if (prices) heatFile.load();
+  const layer = mapLayer.value;
+  const { Bar, title: heading, list } = LAYERS[layer];
+  if (layer === "prices") heatFile.load();
+  if (layer === "plans") plansFile.load();
   const last = useRef<number | null>(null);
   useEffect(() => {
     // Закрыли карточку: фокус возвращается на строку, с которой её открыли.
@@ -98,16 +111,16 @@ export function HomePage() {
     return () => document.removeEventListener("realt:stack", stack);
   }, []);
   return (
-    <div class="home" data-view={view} data-object={id == null ? undefined : ""} data-prices={prices ? "" : undefined}>
-      {prices ? <PriceBar /> : <FilterBar />}
+    <div class="home" data-view={view} data-object={id == null ? undefined : ""} data-layer={layer}>
+      <Bar />
       <main class="split" id="main">
-        {id == null ? <h1 class="sr-only">{prices ? "Цены на жильё по районам" : "Жильё на продажу"}: Пафос и Лимассол</h1> : null}
-        <div class="list-pane" hidden={id != null}>{prices ? <PriceList /> : <ObjectList />}</div>
+        {id == null ? <h1 class="sr-only">{heading}: Пафос и Лимассол</h1> : null}
+        <div class="list-pane" hidden={id != null}>{layer === "objects" ? <ObjectList /> : layer === "prices" ? <PriceList /> : <Suspense fallback={<Skeleton rows={8} />}><PlanList /></Suspense>}</div>
         {id == null ? null : <div class="object-pane" key={id}><ObjectPage id={id} /></div>}
-        <section class="map-slot" aria-label="Карта"><MapSlot />{id == null ? <LayerSwitch className="on-map" /> : null}<div aria-live="polite">{prices && focus.value ? <PriceCard /> : null}</div>{id != null && view === "map" ? <Peek id={id} /> : null}</section>
+        <section class="map-slot" aria-label="Карта"><MapSlot />{id == null ? <LayerSwitch className="on-map" /> : null}<div aria-live="polite">{!focus.value ? null : layer === "prices" ? <PriceCard /> : layer === "plans" ? <Suspense fallback={null}><PlanCard /></Suspense> : null}</div>{id != null && view === "map" ? <Peek id={id} /> : null}</section>
       </main>
       <button type="button" class="switch only-narrow" onClick={() => setMobileView(view === "map" ? "list" : "map")}>
-        <Icon name={view === "map" ? "list" : "map"} />{view !== "map" ? "Карта" : prices ? "Список районов" : `Список · ${num(listed.value.length)}`}
+        <Icon name={view === "map" ? "list" : "map"} />{view !== "map" ? "Карта" : (list ?? `Список · ${num(listed.value.length)}`)}
       </button>
     </div>
   );

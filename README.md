@@ -85,3 +85,6 @@ $R restore /tmp/realt-restored.sqlite3 --local    # или с этого ком�
 
 Геоданные © участники [OpenStreetMap](https://www.openstreetmap.org/copyright), ODbL 1.0. Шрифт карточек — Onest, OFL 1.1.
 Факты об объектах принадлежат источникам, на каждый стоит ссылка.
+
+Линии и контуры в `web/plans/plans.json` нарисованы по OpenStreetMap и открыты на тех же условиях, ODbL 1.0. Тексты там
+наши, чужие карты и картинки не скопированы, у каждого факта есть ссылка.

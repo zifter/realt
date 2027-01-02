@@ -9,6 +9,7 @@ export type Page =
   | { name: "area"; id: string }
   | { name: "market" }
   | { name: "picks"; district: District }
+  | { name: "plans" }
   | { name: "about" }
   | { name: "missing" };
 
@@ -26,6 +27,7 @@ export function pageOf(path: string): Page {
   const picks = /^\/picks(?:\/(paphos|limassol))?$/.exec(clean);
   if (picks) return { name: "picks", district: (picks[1] as District | undefined) ?? "paphos" };
   if (clean === "/market") return { name: "market" };
+  if (clean === "/plans") return { name: "plans" };
   if (clean === "/about") return { name: "about" };
   return { name: "missing" };
 }
@@ -37,9 +39,14 @@ export const filters = computed(() => parse(place.value.search));
 /** На телефоне экран показывает либо список, либо карту. */
 export const mobileView = computed<"list" | "map">(() => (query.value.get("view") === "map" ? "map" : "list"));
 
-/** Что показывает карта: объекты или цены по районам. У открытой карточки слой всегда с объектами. */
-export const mapLayer = computed<"objects" | "prices">(() => (page.value.name === "map" && query.value.get("layer") === "prices" ? "prices" : "objects"));
-/** Район, выбранный на карте цен. */
+export type Layer = "objects" | "prices" | "plans";
+/** Какие планы показать: всё сразу или одну группу. */
+export type PlanGroup = "projects" | "growth" | "limits";
+const one = <T extends string>(key: string, values: readonly T[]): T | null => values.find((v) => v === query.value.get(key)) ?? null;
+/** Что показывает карта: объекты, цены по районам или планы развития. У открытой карточки слой всегда с объектами. */
+export const mapLayer = computed<Layer>(() => (page.value.name === "map" ? one("layer", ["prices", "plans"] as const) : null) ?? "objects");
+export const planGroup = computed(() => one<PlanGroup>("show", ["projects", "growth", "limits"]));
+/** Район, выбранный на карте цен, или объект на карте планов. */
 export const focus = computed(() => (/^[a-z0-9_-]+$/.exec(query.value.get("focus") ?? "")?.[0] ?? null));
 
 interface Entry { y?: number; fromList?: boolean }
@@ -67,10 +74,10 @@ export function closeObject(): void {
   else go(`/${window.location.search}`);
 }
 
-type View = { view: "map" | null; layer: "prices" | null; focus: string | null };
+type View = { view: "map" | null; layer: Exclude<Layer, "objects"> | null; show: PlanGroup | null; focus: string | null };
 const extras = (): View => {
-  const layer = query.value.get("layer") === "prices" ? "prices" : null;
-  return { view: query.value.get("view") === "map" ? "map" : null, layer, focus: layer && focus.value };
+  const layer = one("layer", ["prices", "plans"] as const);
+  return { view: query.value.get("view") === "map" ? "map" : null, layer, show: layer === "plans" ? planGroup.value : null, focus: layer && focus.value };
 };
 export const hrefFor = (f: Filters, path = "/") => `${path}${format(f, extras())}`;
 export const objectHref = (id: number) => `/o/${id}${search.value}`;
@@ -84,8 +91,9 @@ const setView = (patch: Partial<View>, filter: Partial<Filters> = {}, push = fal
   go(`${window.location.pathname}${format({ ...filters.value, ...filter }, { ...extras(), ...patch })}`, { replace: !push });
 
 export const setMobileView = (view: "list" | "map", { push = false } = {}) => setView({ view: view === "map" ? "map" : null }, {}, push);
-export const setMapLayer = (layer: "objects" | "prices") => setView({ layer: layer === "prices" ? "prices" : null, focus: null }, { at: null });
-export const setFocus = (id: string | null, patch: Partial<{ view: "map" }> = {}) => setView({ focus: id, ...patch });
+export const setMapLayer = (layer: Layer) => setView({ layer: layer === "objects" ? null : layer, show: null, focus: null }, { at: null });
+export const setPlanGroup = (show: PlanGroup | null) => setView({ show, focus: null });
+export const setFocus = (id: string | null, patch: Partial<Pick<View, "view" | "show">> = {}) => setView({ focus: id, ...patch });
 
 export function startRouter(): void {
   history.scrollRestoration = "manual";

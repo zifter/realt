@@ -1,4 +1,5 @@
 import { signal, type ReadonlySignal } from "@preact/signals";
+import type { Plans } from "../plans-contract";
 import type { AreasFile, Export, FeedFile, HeatFile, Manifest, MarketFile, MethodFile, ObjectFile, ObjectsFile, OfficialFile, SourcesFile, TrendsFile } from "../contract";
 
 export type Loaded<T> = { state: "loading" } | { state: "ready"; value: T } | { state: "missing" } | { state: "error" };
@@ -51,6 +52,8 @@ export const trendsFile = resource<TrendsFile>("trends.json");
 export const officialFile = resource<OfficialFile>("official.json");
 export const methodFile = resource<MethodFile>("method.json");
 export const sourcesFile = resource<SourcesFile>("sources.json");
+/** Планы развития: файл из репозитория, с ежедневной выгрузкой не связан. */
+export const plansFile = resource<Plans>("plans.json");
 
 const cards = new Map<number, Resource<ObjectFile>>();
 export function card(id: number): Resource<ObjectFile> {

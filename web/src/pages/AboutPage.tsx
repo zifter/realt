@@ -30,6 +30,7 @@ export function AboutPage() {
           <li>Советов покупать. Оценка сравнивает объявления между собой и не заменяет осмотр, юриста и оценщика.</li>
         </ul>
         {manifest.signal.value.state === "ready" ? <p class="hint">Карта, районы и расстояния: {manifest.signal.value.value.geo_source}. Подложка карты: Protomaps.</p> : null}
+        <p class="hint">Планы развития собраны вручную из документов и новостей: <a href="/plans">обзор и источники</a>.</p>
       </section>
     </main>
   );
