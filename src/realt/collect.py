@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from realt.db import connect, now, tx
-from realt.http import Blocked, BudgetExceeded, Client, FetchError, backoff_left, mark_ok, set_backoff
+from realt.http import Blocked, BudgetExceeded, Client, FetchError, Silent, backoff_left, mark_ok, set_backoff
 from realt.ingest import Ingest
 from realt.jobs import StepFailed
 from realt.model import Gone, Observation, Segment
@@ -35,6 +35,7 @@ MANY_FAILED = 8  # то же про непрочитанные карточки
 # Каталог показывал объявление меньше суток назад, а карточка не открылась: это ещё не снятие. Каталог части сайтов
 # обходим раз в сутки, и без этого объявление с неработающей ссылкой утром «снималось», а вечером «возвращалось».
 CATALOG_HOURS = 24
+SERVER_PAUSE = 3.0  # между сайтами одного сервера, как между запросами
 
 
 @dataclass(frozen=True)
@@ -46,6 +47,14 @@ class Limits:
     requests: int = 1500
     workers: int = 2
     force: bool = False
+
+
+@dataclass
+class Server:
+    """Сайты, которые стоят на одних серверах. Для сервера мы — один посетитель, сколько бы адресов ни обходили."""
+
+    names: list[str]
+    silent: str | None = None  # сайт, на котором сервер в этом прогоне перестал отвечать
 
 
 def collect(path: Path, only: Iterable[str] | None = None, limits: Limits | None = None) -> dict[str, Any]:
@@ -71,9 +80,12 @@ def collect(path: Path, only: Iterable[str] | None = None, limits: Limits | None
                 "INSERT INTO run(kind, started_at) VALUES ('collect', ?)", (started,)
             ).lastrowid
         assert run_id
-        # Разные сайты можно обходить одновременно: каждый всё равно видит по одному запросу с паузами.
+        # Разные серверы можно обходить одновременно: каждый всё равно видит по одному запросу с паузами.
         with ThreadPoolExecutor(max_workers=limits.workers) as pool:
-            results = dict(zip(names, pool.map(lambda n: _one(path, run_id, n, limits), names), strict=True))
+            found: dict[str, str] = {}
+            for part in pool.map(lambda s: _server(path, run_id, s, limits), _servers(names)):
+                found |= part
+        results = {name: found[name] for name in names}
         usage = resource.getrusage(resource.RUSAGE_SELF)
         got = set(results.values())  # пауза после отказа — не беда, но и не свежие данные
         status = "failed" if not got & {"ok", "partial"} else "ok" if got <= {"ok", "backoff"} else "partial"
@@ -96,7 +108,23 @@ def collect(path: Path, only: Iterable[str] | None = None, limits: Limits | None
         db.close()
 
 
-def _one(path: Path, run_id: int, name: str, limits: Limits) -> str:
+def _servers(names: Iterable[str]) -> list[Server]:
+    groups: dict[str, Server] = {}
+    for name in names:
+        groups.setdefault(getattr(WEB.get(name), "server", "") or name, Server([])).names.append(name)
+    return list(groups.values())
+
+
+def _server(path: Path, run_id: int, server: Server, limits: Limits) -> dict[str, str]:
+    results: dict[str, str] = {}
+    for name in server.names:
+        if results:
+            time.sleep(SERVER_PAUSE)
+        results[name] = _one(path, run_id, name, limits, server)
+    return results
+
+
+def _one(path: Path, run_id: int, name: str, limits: Limits, server: Server) -> str:
     db = connect(path)
     try:
         with tx(db):
@@ -109,6 +137,8 @@ def _one(path: Path, run_id: int, name: str, limits: Limits) -> str:
         try:
             if left := backoff_left(db, name):
                 status, error = "backoff", f"пауза ещё {round(left.total_seconds() / 3600, 1)} ч"
+            elif server.silent:  # своей паузы не ставим: в другой раз молчать может только один из сайтов
+                status, error = "backoff", f"сервер общий с {server.silent}, и он не отвечает"
             elif name in telegram.GROUPS:
                 requests = collect_group(db, ingest, telegram.GROUPS[name])
             else:
@@ -125,6 +155,8 @@ def _one(path: Path, run_id: int, name: str, limits: Limits) -> str:
             if status != "backoff" and requests:
                 mark_ok(db, name)
         except Blocked as problem:
+            if isinstance(problem, Silent):
+                server.silent = name
             until = set_backoff(db, name, problem)
             status, error = "blocked", f"{problem}; пауза до {until.isoformat(timespec='minutes')}"
         except FetchError as problem:

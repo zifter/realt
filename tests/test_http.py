@@ -6,7 +6,17 @@ from collections.abc import Callable
 import httpx
 import pytest
 
-from realt.http import AGENT, Blocked, BudgetExceeded, Client, FetchError, backoff_left, mark_ok, set_backoff
+from realt.http import (
+    AGENT,
+    Blocked,
+    BudgetExceeded,
+    Client,
+    FetchError,
+    Silent,
+    backoff_left,
+    mark_ok,
+    set_backoff,
+)
 from realt.robots import Robots
 
 Handler = Callable[[httpx.Request], httpx.Response]
@@ -116,3 +126,34 @@ def test_long_retry_after_stops_the_source(db: sqlite3.Connection) -> None:
     with pytest.raises(Blocked) as caught:
         client(db, handle).get("https://example.org/a")
     assert caught.value.retry_after == 3600
+
+
+@pytest.mark.parametrize(
+    ("failure", "silent"),
+    [(httpx.ConnectTimeout, True), (httpx.ConnectError, False), (httpx.ReadTimeout, False)],
+)
+def test_silence_is_treated_as_refusal(
+    db: sqlite3.Connection, failure: type[httpx.TransportError], silent: bool
+) -> None:
+    """Сервер молчит — отступаем. Нет сети у нас (ConnectError) или оборвался ответ — обычная ошибка без паузы."""
+    asked: list[str] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        asked.append(request.url.path)
+        raise failure("-")
+
+    with pytest.raises(FetchError) as caught:
+        client(db, handle).get("https://example.org/a")
+    assert isinstance(caught.value, Silent) is isinstance(caught.value, Blocked) is silent
+    assert asked == ["/robots.txt"] * 3
+
+
+def test_one_lost_connection_is_not_silence(db: sqlite3.Connection) -> None:
+    answers = iter([httpx.ConnectTimeout("-"), None, httpx.ConnectTimeout("-"), None])
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        if (failure := next(answers)) is not None:
+            raise failure
+        return httpx.Response(200, text="ok")
+
+    assert client(db, handle).get("https://example.org/a").status == 200

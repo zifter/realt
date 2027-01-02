@@ -41,6 +41,8 @@ _FURNISHED = {"unfurnished": "none", "furnished": "full", "fully furnished": "fu
 
 
 class Estatebud(Source):
+    # Сайты разных агентств, но серверы одни и те же — платформы. 30 декабря 2026 все шесть замолчали для нас вместе.
+    server = "labify"
     base: str
     district_ids: dict[str, str]
     interval = 2.5
@@ -361,6 +363,7 @@ class Kadis(EstatebudWordPress):
         checked_on="2026-12-22",
     )
     hosts = frozenset({"kadis.com.cy"})
+    server = ""  # сайт отвечает через Cloudflare, а не с серверов платформы
     base = "https://kadis.com.cy"
     catalog = "https://kadis.com.cy/properties/buy/"
     district_ids = {"limassol": "23", "paphos": "53"}  # noqa: RUF012

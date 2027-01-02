@@ -37,6 +37,10 @@ class Blocked(FetchError):
         self.retry_after = retry_after
 
 
+class Silent(Blocked):
+    """Сервер не отвечает на соединение. Закрыл он доступ или сломался, отсюда не видно, поэтому отступаем, как при отказе."""
+
+
 class BudgetExceeded(FetchError):
     """Исчерпан лимит запросов или времени на прогон."""
 
@@ -144,11 +148,13 @@ class Client:
         raise FetchError("слишком много редиректов")
 
     def _with_retries(self, url: str, headers: dict[str, str]) -> httpx.Response:
+        unanswered = 0
         for attempt in range(3):
             try:
                 response = self._once(url, headers)
             except httpx.HTTPError as error:
                 problem = type(error).__name__
+                unanswered += isinstance(error, httpx.ConnectTimeout)
                 self._last = time.monotonic()
             else:
                 code = response.status_code
@@ -163,6 +169,9 @@ class Client:
                 problem = f"HTTP {code}"
             if attempt < 2:
                 self.sleep(5 * 3**attempt)
+        # Без сети у нас самих не находится адрес сайта, и это другая ошибка — ConnectError.
+        if unanswered == 3:
+            raise Silent("сервер не отвечает на соединение (ConnectTimeout)")
         raise FetchError(problem)
 
 

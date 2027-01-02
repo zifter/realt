@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
+import time
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -14,11 +15,12 @@ import pytest
 from realt import collect as collector
 from realt.collect import Crawl, Limits
 from realt.db import connect
-from realt.http import Client, FetchError
+from realt.http import Client, FetchError, Silent
 from realt.ingest import Ingest
 from realt.jobs import StepFailed
 from realt.model import Gone, ListPage, Observation, Segment, SourceMeta
 from realt.sources.base import Source
+from realt.sources.registry import WEB
 
 
 class Shop(Source):
@@ -226,7 +228,8 @@ def test_source_waiting_for_permission_is_never_crawled(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     asked: list[str] = []
-    monkeypatch.setattr(collector, "_one", lambda _path, _run, name, _limits: asked.append(name) or "ok")
+    monkeypatch.setattr(collector, "_one", lambda _path, _run, name, *_: asked.append(name) or "ok")
+    monkeypatch.setattr(collector, "SERVER_PAUSE", 0)
     collector.collect(tmp_path / "x.sqlite3")
     assert "olugio" in asked and "buycyprus" not in asked
     asked.clear()
@@ -243,3 +246,89 @@ def test_target_prices_are_refreshed_before_neighbours_are_read(db: sqlite3.Conn
     shop.detail_budget = 1
     crawl(db, shop)
     assert shop.opened == ["5"]
+
+
+def neighbours(monkeypatch: pytest.MonkeyPatch, **servers: str) -> dict[str, Shop]:
+    """Несколько придуманных сайтов; одинаковое слово — одни и те же серверы."""
+    shops = {}
+    for name, server in servers.items():
+        made = type(name, (Shop,), {"meta": Shop.meta.model_copy(update={"id": name}), "server": server})
+        shops[name] = made()
+        monkeypatch.setattr(shops[name], "card", lambda key, price, name=name: card(name, key, price))
+        shops[name].catalog = {"1": 300_000}
+    monkeypatch.setattr(collector, "WEB", {n: Ready(s) for n, s in shops.items()})
+    monkeypatch.setattr(collector, "SERVER_PAUSE", 0)
+    return shops
+
+
+class Ready:
+    """Вместо класса источника — уже собранный."""
+
+    def __init__(self, shop: Shop) -> None:
+        self.shop, self.server = shop, shop.server
+
+    def __call__(self) -> Shop:
+        return self.shop
+
+
+def card(source: str, key: str, price: int) -> Observation:
+    obs = Observation(source=source, key=key, url=f"https://shop.test/{key}")
+    for name, value in {"price_eur": price, "bedrooms": 2, "district": "paphos"}.items():
+        obs.add(name, value)
+    return obs
+
+
+def silence(*_: Any) -> Iterator[ListPage]:
+    raise Silent("сервер не отвечает на соединение (ConnectTimeout)")
+
+
+def test_silent_server_is_left_alone(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Замолчал один сайт — остальных на том же сервере в этом прогоне не трогаем, а объявления остаются живыми."""
+    path = tmp_path / "x.sqlite3"
+    shops = neighbours(monkeypatch, one="shared", two="shared", three="shared", other="")
+    names = list(shops)
+    assert collector.collect(path, names)["sources"] == dict.fromkeys(names, "ok")
+    for name in ("two", "three"):
+        monkeypatch.setattr(shops[name], "scan", silence)
+
+    first = collector.collect(path, names)
+    assert first["sources"] == {"one": "ok", "two": "blocked", "three": "backoff", "other": "ok"}
+    # Пауза есть только у того, кого спрашивали; в следующий раз очередь пробовать — у соседа.
+    second = collector.collect(path, names)
+    assert second["sources"] == {"one": "ok", "two": "backoff", "three": "blocked", "other": "ok"}
+    third = collector.collect(path, names)
+    assert third["sources"] == {"one": "ok", "two": "backoff", "three": "backoff", "other": "ok"}
+
+    db = connect(path)
+    assert [tuple(r) for r in db.execute("SELECT DISTINCT status FROM listing")] == [("active",)]
+    assert db.execute("SELECT COUNT(*) FROM event WHERE kind IN ('missing','removed')").fetchone()[0] == 0
+    db.close()
+
+
+def test_sites_on_one_server_are_crawled_in_turn(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    shops = neighbours(monkeypatch, one="shared", two="shared", three="shared")
+    busy: list[int] = [0]
+    most: list[int] = []
+
+    def slow(client: Client, segment: Segment, *, shop: Shop) -> Iterator[ListPage]:
+        busy[0] += 1
+        most.append(busy[0])
+        time.sleep(0.05)
+        busy[0] -= 1
+        yield from Shop.scan(shop, client, segment)
+
+    for shop in shops.values():
+        monkeypatch.setattr(shop, "scan", lambda c, s, shop=shop: slow(c, s, shop=shop))
+    result = collector.collect(tmp_path / "x.sqlite3", list(shops), Limits(workers=3))
+    assert set(result["sources"].values()) == {"ok"}
+    assert most == [1, 1, 1]
+
+
+def test_platform_sites_share_one_server() -> None:
+    shared = {name for name, source in WEB.items() if source.server == "labify"}
+    assert shared == {"vivo", "option", "purple", "fox", "domus", "cyprusproperties"}
+    assert [s.names for s in collector._servers(["kadis", "vivo", "offer", "fox"])] == [
+        ["kadis"],
+        ["vivo", "fox"],
+        ["offer"],
+    ]

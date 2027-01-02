@@ -28,6 +28,7 @@ class ParseError(FetchError):
 class Source(ABC):
     meta: SourceMeta
     hosts: frozenset[str]
+    server: str = ""  # общие серверы нескольких сайтов: такие обходим по очереди; пусто — сервер свой
     interval: float = 2.0
     detail_budget: int = 200
 
