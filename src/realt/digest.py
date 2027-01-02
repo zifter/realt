@@ -26,7 +26,7 @@ from realt.jobs import Skipped, StepFailed
 from realt.publish import SITE, live_object
 from realt.settings import Settings
 from realt.sources.base import CORE
-from realt.sources.registry import CHANGE, all_meta
+from realt.sources.registry import CHANGE, WAITING, WEB, all_meta
 from realt.telegram_bot import Bot, enqueue, flush
 
 if TYPE_CHECKING:
@@ -36,6 +36,7 @@ log = logging.getLogger("realt.digest")
 CYPRUS = ZoneInfo("Asia/Nicosia")
 OPENS, CLOSES = 9, 11  # карточки нужны утром; позже данные уже не «сегодняшние»
 FRESH_HOURS = 5
+UNREAD_DAYS = 2  # часть каталогов читаем раз в сутки: один неудачный обход ещё ничего не значит
 PHOTO_HOSTS = frozenset({"www.offer.com.cy", "estbd.io"})
 MONTHS = [
     "января",
@@ -58,6 +59,7 @@ SUBTYPES = {
     "detached": "Отдельный дом",
 }  # fmt: skip
 DISTRICTS = {"paphos": "Пафос", "limassol": "Лимассол"}
+GAPS = "Числа новых, подешевевших и снятых неполные: часть агентств последние дни не обновлялась."
 
 
 def plural(n: int, one: str, few: str, many: str) -> str:
@@ -249,6 +251,24 @@ def reachable(ident: int, sleep: Callable[[float], None]) -> bool:
     return False
 
 
+def unread(db: sqlite3.Connection, moment: datetime) -> set[str]:
+    """Сайты, чей каталог уже несколько дней не удаётся прочитать целиком: их новое и снятое в обзор не попало."""
+    since = (moment - timedelta(days=UNREAD_DAYS)).astimezone(UTC).isoformat(timespec="seconds")
+    read = {
+        (r["source"], r["segment"]): r["at"]
+        for r in db.execute(
+            """SELECT source, segment, MAX(finished_at) AS at FROM segment_scan WHERE complete=1
+               GROUP BY source, segment"""
+        )
+    }
+    return {
+        name
+        for name in {source for source, _ in read} & (WEB.keys() - WAITING)
+        for segment in WEB[name]().segments()
+        if segment.price_min == CORE[0] and read.get((name, segment.id), "") < since
+    }
+
+
 def weekly(db: sqlite3.Connection, analysis: Analysis, moment: datetime) -> str | None:
     """Обзор недели одним сообщением. Цифры — цены предложения, рядом размер выборки."""
     since = (moment - timedelta(days=7)).astimezone(UTC).isoformat(timespec="seconds")
@@ -273,6 +293,7 @@ def weekly(db: sqlite3.Connection, analysis: Analysis, moment: datetime) -> str 
     lines = [
         f"<b>Обзор недели · {date(moment)}</b>",
         f"В продаже от 200 до 450 тыс. €: {len(alive)}. Новых за неделю: {fresh}, подешевели: {len(cheaper)}, сняты: {gone}.",
+        *([GAPS] if unread(db, moment) else []),
         f"Вместе с НДС дороже 450 тыс. €: {over}.",
         *([CHANGE.text] if since[:10] <= CHANGE.day.isoformat() <= moment.date().isoformat() else []),
         "",

@@ -265,6 +265,49 @@ def test_week_in_review_counts_only_the_chosen_prices(db: sqlite3.Connection) ->
         assert (CHANGE.text in (digest.weekly(db, analysis, moment) or "")) is told
 
 
+@pytest.mark.parametrize(
+    ("hours", "told"),
+    [
+        ({}, False),
+        ({"limassol/house": 38}, False),  # один обход не удался
+        ({"limassol/house": 72}, True),  # одна часть каталога не читается, остальные читаются
+        (
+            dict.fromkeys(("paphos/apartment", "paphos/house", "limassol/apartment", "limassol/house"), 200),
+            True,
+        ),
+    ],
+)
+def test_week_in_review_admits_gaps(db: sqlite3.Connection, hours: dict[str, int], told: bool) -> None:
+    """Агентство не читается несколько дней — обзор говорит, что числа неполные. Неудачные попытки чтением не считаем."""
+
+    def scan(source: str, part: str, ago: float, complete: int) -> None:
+        at = (MORNING - timedelta(hours=ago)).astimezone(UTC).isoformat(timespec="seconds")
+        run = db.execute("INSERT INTO run(kind, started_at) VALUES ('collect', ?)", (at,)).lastrowid
+        db.execute(
+            "INSERT INTO segment_scan(source, segment, run_id, started_at, finished_at, complete) VALUES (?,?,?,?,?,?)",
+            (source, f"{part}/200000-450000", run, at, at, complete),
+        )
+
+    for part in ("paphos/apartment", "paphos/house", "limassol/apartment", "limassol/house"):
+        scan("offer", part, 2, 1)
+        scan("vivo", part, hours.get(part, 2), 1)
+        scan("vivo", part, 1, int(part not in hours))
+        scan("buycyprus", part, 500, 1)  # выключен: его молчание обзор не портит
+    live = [
+        flat(n, district=district, bedrooms=beds, price_eur=300_000, vat="extra", covered_m2=80)
+        for n, (district, beds) in enumerate([(d, b) for d in ("paphos", "limassol") for b in (2, 3)] * 10)
+    ]
+    analysis: Any = SimpleNamespace(on_sale=live, items=dict(enumerate(live)))
+    text = digest.weekly(db, analysis, MORNING)
+    assert text
+    assert (digest.GAPS in text) is told
+    if told:  # сразу под числами, о которых речь
+        lines = text.split("\n")
+        assert "сняты: " in lines[lines.index(digest.GAPS) - 1]
+    # Самый длинный обзор, даже с пояснением о новых источниках, короче подписи к картинке, а не только сообщения.
+    assert len(text) + len(CHANGE.text) < 1024
+
+
 def test_health_sees_stale_and_broken_steps(db: sqlite3.Connection, tmp_path: Path) -> None:
     settings = Settings(tmp_path)
     assert len(health.report(db, settings)["problems"]) == len(health.JOB_LIMITS)
